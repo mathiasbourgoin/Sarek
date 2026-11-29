@@ -534,7 +534,14 @@ let test_strict_barrier_helper_in_mut () =
     "helper defined inside the let mut"
     (let_m
        (let_rec "h" [tparam "x" 4] h_body
-          (seq [assign (call "h" [int 0]); guarded_barrier])))
+          (seq [assign (call "h" [int 0]); guarded_barrier]))) ;
+  (* The write happens INSIDE the helper body: h assigns the CAPTURED mutable
+     a thread-dependent value, and the continuation only calls h. *)
+  barrier_refused
+    "helper body writes the captured mutable"
+    (let_m
+       (let_rec "h" [tparam "x" 4] (seq [assign tid_x])
+          (seq [call "h" [int 0]; guarded_barrier])))
 
 let test_strict_barrier_while_condition () =
   (* while (barrier; thread_idx_x > 0) do () : the condition is re-evaluated by
