@@ -391,8 +391,17 @@ and eval_app state env fn_expr args =
             (fun param arg -> bind_var local_env param arg)
             hf.hf_params
             arg_vals ;
-          (* Execute function body and get return value *)
-          exec_stmt_for_return state local_env hf.hf_body
+          Effect.Deep.match_with
+            (fun () -> exec_stmt_for_return state local_env hf.hf_body)
+            ()
+            {
+              retc = (fun () -> VUnit);
+              exnc = raise;
+              effc = (fun (type a) (eff : a Effect.t) ->
+                match eff with
+                | Return v -> Some (fun (_ : (a, _) Effect.Deep.continuation) -> v)
+                | _ -> None);
+            }
       | None -> Interp_error.raise_error (Unknown_function {name = v.var_name}))
   | _ ->
       Interp_error.raise_error
@@ -462,7 +471,7 @@ and exec_stmt state env stmt =
         | (PWild, body) :: _ -> body
       in
       exec_stmt state env (find_case cases)
-  | SReturn _ -> () (* Return handled by exec_stmt_for_return *)
+  | SReturn e -> Effect.perform (Return (eval_expr state env e))
   | SBarrier -> Effect.perform Barrier
   | SWarpBarrier -> Effect.perform Warp_barrier
   | SExpr e ->
@@ -986,12 +995,22 @@ and assign_lvalue state env lv value =
                      (Sarek_value.value_type_name v);
                }))
 
+(** Execute a statement that is being tracked for control flow. Unlike
+    {!exec_stmt}, any [SReturn] encountered — including ones nested inside
+    [SSeq], [SIf] or loops — performs the {!Return} effect with the returned
+    value, aborting the remainder of the enclosing body.
+
+    The function itself returns [unit]: the value only ever escapes through
+    the {!Return} effect, which the helper-call site
+    (see [eval_app]) delivers to the caller via [Effect.Deep.match_with]. *)
 and exec_stmt_for_return state env stmt =
   match stmt with
-  | SReturn e -> eval_expr state env e
+  | SReturn e ->
+      let v = eval_expr state env e in
+      Effect.perform (Return v)
   | SSeq stmts ->
       let rec exec = function
-        | [] -> VUnit
+        | [] -> ()
         | [s] -> exec_stmt_for_return state env s
         | s :: rest ->
             exec_stmt state env s ;
@@ -1004,7 +1023,7 @@ and exec_stmt_for_return state env stmt =
       else
         match else_s with
         | Some s -> exec_stmt_for_return state env s
-        | None -> VUnit)
+        | None -> ())
   | SLet (v, e, body) -> (
       (* Special handling for shared memory arrays *)
       match e with
@@ -1026,9 +1045,7 @@ and exec_stmt_for_return state env stmt =
       let value = eval_expr state env e in
       bind_var env v value ;
       exec_stmt_for_return state env body
-  | _ ->
-      exec_stmt state env stmt ;
-      VUnit
+  | _ -> exec_stmt state env stmt
 
 (** {1 Kernel Execution} *)
 
@@ -1054,6 +1071,13 @@ let thread_handler (waiting : parked option array) num_completed tid :
             Some
               (fun (k : (a, unit) Effect.Deep.continuation) ->
                 waiting.(tid) <- Some (k, false))
+
+        | Return _ ->
+            (* A thread-level return abandons the rest of the kernel body;
+               discarding the continuation is the early-return semantics and
+               [retc] will count the thread as completed. *)
+            Some (fun (_ : (a, unit) Effect.Deep.continuation) -> ())
+
         | _ -> None);
   }
 

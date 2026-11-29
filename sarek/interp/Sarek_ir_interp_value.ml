@@ -24,6 +24,24 @@ type value = Sarek_value.value =
 
 type _ Effect.t += Barrier : unit Effect.t
 
+(** {1 Return Effect}
+    Early-return control flow for the interpreter. Raised by [SReturn] wherever
+    it appears (not only as the last statement of a body) so the enclosing
+    sequence aborts immediately.
+
+    The effect's answer type is [unit]: [Effect.perform (Return v)] never
+    yields a value to the code that performed it. The payload is consumed by
+    the handlers that catch it:
+    - {!Sarek_ir_interp_eval.thread_handler} treats it as thread completion and
+      discards the continuation (the rest of the kernel body never runs);
+    - the helper-call site wraps {!Sarek_ir_interp_eval.exec_stmt_for_return}
+      with [Effect.Deep.match_with] and delivers [v] as the helper's result.
+
+    A deep handler installed around a computation that can perform [Return]
+    MUST handle it, otherwise [Effect.Unhandled] is raised. *)
+
+type _ Effect.t += Return : value -> unit Effect.t
+
 (** A warp-scope barrier. Released with the same superstep as {!Barrier} (the
     interpreter does not model warps for barriers), but a thread parked on it is
     not evidence of a block-wide deadlock: the rest of the block may legally
