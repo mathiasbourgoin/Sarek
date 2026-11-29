@@ -484,6 +484,61 @@ let test_stmt_let () =
   | VInt32 n -> check int32 "let binding" 42l n
   | _ -> fail "expected VInt32"
 
+(* Issue #441: an [SReturn] nested inside an [SIf] must abort the REST of the
+   kernel body, not merely skip itself. Before the Return effect the
+   interpreter treated a nested [SReturn] as a no-op, so execution fell through
+   to the following statement and thread 0 wrote [x.(0) <- 1]. *)
+let test_early_return_in_if () =
+  let x =
+    {var_name = "x"; var_id = 0; var_type = TVec TInt32; var_mutable = false}
+  in
+  let tid = EIntrinsic ([], "thread_idx_x", []) in
+  let ir =
+    {
+      default_kernel with
+      kern_name = "p1_sreturn";
+      kern_params =
+        [DParam (x, Some {arr_elttype = TInt32; arr_memspace = Global})];
+      kern_body =
+        SSeq
+          [
+            SIf
+              (EBinop (Eq, tid, EConst (CInt32 0l)), SReturn (EConst CUnit), None);
+            SAssign (LArrayElem ("x", tid), EConst (CInt32 1l));
+          ];
+    }
+  in
+  let arr = Array.make 4 (VInt32 0l) in
+  run_kernel ir ~block:(4, 1, 1) ~grid:(1, 1, 1) [("x", ArgArray arr)] ;
+  check
+    (module struct
+      type t = value
+
+      let pp fmt = function
+        | VInt32 n -> Format.fprintf fmt "VInt32 %ld" n
+        | _ -> Format.fprintf fmt "<other>"
+
+      let equal a b =
+        match (a, b) with VInt32 x, VInt32 y -> x = y | _ -> false
+    end)
+    "thread 0 returned before the store"
+    (VInt32 0l)
+    arr.(0) ;
+  check
+    (module struct
+      type t = value
+
+      let pp fmt = function
+        | VInt32 n -> Format.fprintf fmt "VInt32 %ld" n
+        | _ -> Format.fprintf fmt "<other>"
+
+      let equal a b =
+        match (a, b) with VInt32 x, VInt32 y -> x = y | _ -> false
+    end)
+    "other threads stored"
+    (VInt32 1l)
+    arr.(3)
+
 let test_stmt_if () =
   let env = make_env () in
   let state = make_state () in
@@ -606,6 +661,7 @@ let () =
           test_case "error_has_printer" `Quick test_interp_error_has_printer;
           test_case "let_binding" `Quick test_stmt_let;
           test_case "if_stmt" `Quick test_stmt_if;
+          test_case "early_return_in_if" `Quick test_early_return_in_if;
           test_case "while_loop" `Quick test_stmt_while;
           test_case "for_loop" `Quick test_stmt_for;
         ] );
