@@ -1069,6 +1069,12 @@ let thread_handler (waiting : parked option array) num_completed tid :
         | _ -> None);
   }
 
+(** Internal cancellation raised inside parked continuations when the block is
+    abandoned by a BSP_deadlock report: unwinds the parked fiber (no statement
+    after the barrier runs) and is swallowed at the discontinue site. Not part
+    of the interpreter's API. *)
+exception Barrier_deadlock_cancel
+
 (** A block-wide barrier releases only when EVERY thread of the block has
     arrived. After a round of execution each thread is either parked or
     finished, so a block barrier with parked threads AND finished ones can never
@@ -1136,15 +1142,37 @@ let run_block env body block_idx block_dim grid_dim =
     | None -> ()
   in
 
+  (* Raising BSP_deadlock abandons the block: every parked continuation must be
+     discontinued (with [Barrier_deadlock_cancel], so no statement after its
+     barrier runs) or its fiber leaks. [discontinue] raises the cancellation
+     exception out of the abandoned fiber, which is swallowed here. *)
+  let release_parked () =
+    for tid = 0 to num_threads - 1 do
+      match waiting.(tid) with
+      | Some (k, _) ->
+          waiting.(tid) <- None ;
+          (try Effect.Deep.discontinue k Barrier_deadlock_cancel
+           with Barrier_deadlock_cancel -> ())
+      | None -> ()
+    done
+  in
+  let check_release () =
+    try check_barrier_can_release waiting ~num_completed:!num_completed
+    with
+    | Interp_error.Interpreter_error (Interp_error.BSP_deadlock _) as exn ->
+        release_parked () ;
+        raise exn
+  in
+
   for tid = 0 to num_threads - 1 do
     start_thread tid
   done ;
-  check_barrier_can_release waiting ~num_completed:!num_completed ;
+  check_release () ;
   while Array.exists Option.is_some waiting do
     for tid = 0 to num_threads - 1 do
       resume_thread tid
     done ;
-    check_barrier_can_release waiting ~num_completed:!num_completed
+    check_release ()
   done
 
 (** Run all blocks in a grid (sequential) *)
