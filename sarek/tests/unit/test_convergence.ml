@@ -541,7 +541,20 @@ let test_strict_barrier_helper_in_mut () =
     "helper body writes the captured mutable"
     (let_m
        (let_rec "h" [tparam "x" 4] (seq [assign tid_x])
-          (seq [call "h" [int 0]; guarded_barrier])))
+          (seq [call "h" [int 0]; guarded_barrier]))) ;
+  (* The assignment goes through an ALIAS: let g = h; m := g 0. The scan must
+     resolve g to h's thread-dependent body, not leave m uniform. *)
+  barrier_refused
+    "helper alias inside the let mut"
+    (let_m
+       (let_rec "h" [tparam "x" 4] h_body
+          (mk_texpr
+             (TELet
+                ( "g",
+                  7,
+                  mk_texpr (TEVar ("h", 2)) helper_ty,
+                  seq [assign (call "g" [int 0]); guarded_barrier] ))
+             typ_unit)))
 
 let test_strict_barrier_while_condition () =
   (* while (barrier; thread_idx_x > 0) do () : the condition is re-evaluated by

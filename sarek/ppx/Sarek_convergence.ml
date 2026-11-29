@@ -332,9 +332,23 @@ and alias_def vi name (value : texpr) =
     | Some f when f <> name -> (
         match List.assoc_opt f vi.defs with
         | Some def ->
-            {vi with defs = (name, def) :: List.remove_assoc name vi.defs}
+            let defs = (name, def) :: remove_def name vi.defs in
+            {vi with defs}
         | None -> vi)
     | _ -> vi
+
+(** [defs] without [name], PHYSICALLY [l] itself when [name] is absent.
+    [List.remove_assoc] rebuilds the spine even when nothing is removed; a
+    rebuilt scope never shares a tail with its source, so [same_defs]'s
+    recursive comparison of the [hd_defs] tails and the list tail would
+    re-descend into the same earlier scopes through two unshared copies —
+    exponential in the nesting of re-registered helpers (re-walking the same
+    body rebuilds the whole chain). Keeping the original list when the name is
+    absent makes the two tails converge on shared physical prefixes, and
+    [same_defs]'s top [==] short-circuits them in linear time. *)
+and remove_def name (l : (string * helper_def) list) :
+    (string * helper_def) list =
+  if List.mem_assoc name l then List.remove_assoc name l else l
 
 (** Register a nested helper. *)
 and add_def vi env name (params : tparam list) body =
@@ -343,11 +357,11 @@ and add_def vi env name (params : tparam list) body =
       hd_self = name;
       hd_params = List.map (fun p -> p.tparam_name) params;
       hd_body = body;
-      hd_defs = List.remove_assoc name vi.defs;
+      hd_defs = remove_def name vi.defs;
       hd_captured = env;
     }
   in
-  {vi with defs = (name, def) :: List.remove_assoc name vi.defs}
+  {vi with defs = (name, def) :: remove_def name vi.defs}
 
 (** Strict analysis: does a call to a known helper return a thread-dependent
     value, given which arguments vary? The body is unfolded once per call (a
@@ -419,7 +433,10 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
         scan mode vi env value
         || scan
              mode
-             vi
+             (* [let g = h]: g is another name for h; the continuation's
+                 assignments resolve through it. Without the alias, m := g 0
+                 would be read as uniform. *)
+             (alias_def vi n value)
              (if varying vi env value then StringSet.add n env else env)
              b
     | TELetRec (n, _, params, fn_body, cont) ->
