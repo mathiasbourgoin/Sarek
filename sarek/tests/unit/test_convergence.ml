@@ -361,6 +361,9 @@ let helper_ty = Sarek_types.TFun ([typ_int32], typ_int32)
 let call name args =
   mk_texpr (TEApp (mk_texpr (TEVar (name, 2)) helper_ty, args)) typ_int32
 
+(* A helper passed AS AN ARGUMENT: k f = f 0 applied to a helper reference. *)
+let helper_ref name = mk_texpr (TEVar (name, 2)) helper_ty
+
 let if_ c t = mk_texpr (TEIf (c, t, None)) typ_unit
 
 let seq es = mk_texpr (TESeq es) typ_unit
@@ -715,7 +718,28 @@ let test_strict_barrier_helper_in_mut () =
     "parameter shadows the helper name"
     (let_m
        (let_rec "h" [tparam "h" 4] (seq [assign (call "h" [int 0]); tid_x])
-          (seq [call "h" [int 0]; guarded_barrier])))
+          (seq [call "h" [int 0]; guarded_barrier]))) ;
+  (* A helper-typed PARAMETER must resolve to the helper its ARGUMENT names,
+     never to an outer helper of the same name: k f = f 0 applied to a uniform
+     helper is uniform, applied to a thread-dependent one varies. *)
+  accepted
+    "helper argument uniform through a shadowed param name"
+    (let_m
+       (let_rec "f" [tparam "x" 3] tid_x
+          (let_rec "k" [tparam "f" 4] (call "f" [int 0])
+             (let_rec "uniform" [tparam "x" 5] (int 0)
+                (seq
+                   [ assign (call "k" [helper_ref "uniform"]);
+                     guarded_barrier ]))))) ;
+  barrier_refused
+    "helper argument thread-dependent through a shadowed param name"
+    (let_m
+       (let_rec "f" [tparam "x" 3] tid_x
+          (let_rec "k" [tparam "f" 4] (call "f" [int 0])
+             (let_rec "uniform" [tparam "x" 5] (int 0)
+                (seq
+                   [ assign (call "k" [helper_ref "f"]);
+                     guarded_barrier ])))))
 
 let test_strict_barrier_while_condition () =
   (* while (barrier; thread_idx_x > 0) do () : the condition is re-evaluated by
