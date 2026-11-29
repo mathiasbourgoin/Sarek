@@ -24,23 +24,27 @@ type value = Sarek_value.value =
 
 type _ Effect.t += Barrier : unit Effect.t
 
-(** {1 Return Effect}
-    Early-return control flow for the interpreter. Raised by [SReturn] wherever
-    it appears (not only as the last statement of a body) so the enclosing
-    sequence aborts immediately.
+(** {1 Return Control Flow}
+    Early-return control flow for the interpreter. [SReturn] raises this
+    exception wherever it appears (not only as the last statement of a body),
+    so the enclosing sequence aborts immediately. Carrying the returned value
+    as the payload lets the boundary that belongs to the return deliver it:
+    - the helper-call site (see {!Sarek_ir_interp_eval.eval_app}) catches it
+      and hands [v] to the caller as the helper's result;
+    - the thread boundaries in {!Sarek_ir_interp_eval.run_block} catch it and
+      count the thread as completed, the same accounting [retc] does for a
+      thread that runs to the end of its body.
 
-    The effect's answer type is [unit]: [Effect.perform (Return v)] never
-    yields a value to the code that performed it. The payload is consumed by
-    the handlers that catch it:
-    - {!Sarek_ir_interp_eval.thread_handler} treats it as thread completion and
-      discards the continuation (the rest of the kernel body never runs);
-    - the helper-call site wraps {!Sarek_ir_interp_eval.exec_stmt_for_return}
-      with [Effect.Deep.match_with] and delivers [v] as the helper's result.
+    An exception rather than an effect on purpose: a [Return] never resumes —
+    it only unwinds — and raising never captures a continuation, so there is
+    nothing to leak or double-resume.
 
-    A deep handler installed around a computation that can perform [Return]
-    MUST handle it, otherwise [Effect.Unhandled] is raised. *)
+    INTERNAL: this constructor is part of the interpreter's control flow, not
+    of its API. Only the two boundaries above may catch it; anything in
+    between (notably [SNative] host implementations) must re-raise or filter
+    it explicitly. *)
 
-type _ Effect.t += Return : value -> unit Effect.t
+exception Return_exn of value
 
 (** A warp-scope barrier. Released with the same superstep as {!Barrier} (the
     interpreter does not model warps for barriers), but a thread parked on it is
