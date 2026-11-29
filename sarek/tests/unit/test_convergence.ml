@@ -705,7 +705,17 @@ let test_strict_barrier_helper_in_mut () =
                   7,
                   mk_texpr (TEVar ("h", 2)) helper_ty,
                   seq [assign (call "g" [int 0]); guarded_barrier] ))
-             typ_unit)))
+             typ_unit))) ;
+  (* A parameter named like the helper shadows it inside the body: h 0 there
+     calls the PARAMETER, whose variance is unknowable and treated as uniform.
+     Resolving it to the registered helper would unfold h's own body, whose
+     result is thread_idx_x — a thread-dependent write into m that the real
+     program never performs, falsely marking m varying. *)
+  accepted
+    "parameter shadows the helper name"
+    (let_m
+       (let_rec "h" [tparam "h" 4] (seq [assign (call "h" [int 0]); tid_x])
+          (seq [call "h" [int 0]; guarded_barrier])))
 
 let test_strict_barrier_while_condition () =
   (* while (barrier; thread_idx_x > 0) do () : the condition is re-evaluated by

@@ -489,7 +489,22 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
             param shadowing the mutable name would falsely match, which the
             pre-arm scan did as well. *)
         let vi' = add_def vi env n params fn_body in
-        scan mode vi' env fn_body || scan mode vi' env cont
+        (* Inside the body, a parameter named like a registered helper shadows
+            it: [let h h = ...] — the call [h 0] there refers to the PARAMETER,
+            whose variance is unknowable here, so the helper must not resolve
+            it (a false rejection is new in this PR, where the helper used not
+            to be registered at all). The continuation keeps [vi'] unshadowed. *)
+        let vi_body =
+          {
+            vi' with
+            defs =
+              List.fold_left
+                (fun ds p -> remove_def p.tparam_name ds)
+                vi'.defs
+                params;
+          }
+        in
+        scan mode vi_body env fn_body || scan mode vi' env cont
     | TELetMut (n, _, value, b) ->
         scan mode vi env value
         || n <> name
