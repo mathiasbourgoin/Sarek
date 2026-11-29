@@ -668,6 +668,25 @@ let test_strict_barrier_if_value () =
        (TELet ("c", 6, value, if_ (gt (var "c") (int 0)) barrier_call))
        typ_unit)
 
+(* Issue #565: a helper defined INSIDE the body of a [let mut] must be visible
+   to the mutable analysis when the scan asks whether a value assigned to that
+   mutable varies. Both programs assign [m := h 0] with [h x = thread_idx_x],
+   so both barriers are divergent and must be refused. *)
+let test_strict_barrier_helper_in_mut () =
+  let assign v = mk_texpr (TEAssign ("m", 5, v)) typ_unit in
+  let h_body = tid_x in
+  let guarded_barrier = if_ (gt (var "m") (int 0)) barrier_call in
+  let let_m body = mk_texpr (TELetMut ("m", 5, int 0, body)) typ_unit in
+  barrier_refused
+    "helper defined outside the let mut"
+    (let_rec "h" [tparam "x" 4] h_body
+       (let_m (seq [assign (call "h" [int 0]); guarded_barrier]))) ;
+  barrier_refused
+    "helper defined inside the let mut"
+    (let_m
+       (let_rec "h" [tparam "x" 4] h_body
+          (seq [assign (call "h" [int 0]); guarded_barrier])))
+
 let test_strict_barrier_while_condition () =
   (* while (barrier; thread_idx_x > 0) do () : the condition is re-evaluated by
      the threads still looping only. *)
@@ -1410,6 +1429,10 @@ let () =
             "strict barrier: while condition"
             `Quick
             test_strict_barrier_while_condition;
+          test_case
+            "strict barrier: helper in mutable"
+            `Quick
+            test_strict_barrier_helper_in_mut;
           test_case
             "strict barrier: superstep"
             `Quick

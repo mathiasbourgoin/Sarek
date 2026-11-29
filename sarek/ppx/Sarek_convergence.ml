@@ -401,54 +401,64 @@ and assigned_varying vi env name (body : texpr) : bool =
       result
 
 and assigned_varying_scan vi env name (body : texpr) : bool =
-  let rec scan mode env (e : texpr) : bool =
+  (* [vi] is a parameter of [scan], not only a closure over the outer one: a
+      helper registered on a TELetRec inside the body (issue #565) must be
+      visible to the recursive walk of the continuation. *)
+  let rec scan mode vi env (e : texpr) : bool =
     match e.te with
     | TEAssign (n, _, value) ->
         (n = name && (mode = Diverged || varying vi env value))
-        || scan mode env value
+        || scan mode vi env value
     | TEIf (cond, t, el) -> (
         let inner = if varying vi env cond then Diverged else mode in
-        scan mode env cond || scan inner env t
-        || match el with Some e -> scan inner env e | None -> false)
+        scan mode vi env cond || scan inner vi env t
+        || match el with Some e -> scan inner vi env e | None -> false)
     | TEWhile (cond, b) ->
         let inner = if varying vi env cond then Diverged else mode in
-        scan mode env cond || scan inner env b
+        scan mode vi env cond || scan inner vi env b
     | TEFor (_, _, lo, hi, _, b) ->
         let inner =
           if varying vi env lo || varying vi env hi then Diverged else mode
         in
-        scan mode env lo || scan mode env hi || scan inner env b
+        scan mode vi env lo || scan mode vi env hi || scan inner vi env b
     | TEMatch (s, cases) ->
         let inner = if varying vi env s then Diverged else mode in
-        scan mode env s || List.exists (fun (_, e) -> scan inner env e) cases
+        scan mode vi env s
+        || List.exists (fun (_, e) -> scan inner vi env e) cases
     | TESeq es ->
         let rec go mode = function
           | [] -> false
           | e :: rest ->
-              scan mode env e
+              scan mode vi env e
               || go
                    (if has_varying_return_with vi env e then Diverged else mode)
                    rest
         in
         go mode es
     | TELet (n, _, value, b) ->
-        scan mode env value
+        scan mode vi env value
         || scan
              mode
+             vi
              (if varying vi env value then StringSet.add n env else env)
              b
+    | TELetRec (n, _, params, fn_body, cont) ->
+        (* Register the helper so calls to it in [cont] resolve; see #565. *)
+        let vi' = add_def vi env n params fn_body in
+        scan mode vi' env cont
     | TELetMut (n, _, value, b) ->
-        scan mode env value
+        scan mode vi env value
         || n <> name
            && scan
                 mode
+                vi
                 (if varying vi env value || assigned_varying vi env n b then
                    StringSet.add n env
                  else env)
                 b
-    | _ -> List.exists (scan mode env) (sub_exprs e)
+    | _ -> List.exists (scan mode vi env) (sub_exprs e)
   in
-  scan Converged env body
+  scan Converged vi env body
 
 (** True if [e] contains a return reachable under a thread-varying condition
     (some threads exit early). *)
