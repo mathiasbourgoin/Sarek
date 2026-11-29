@@ -366,6 +366,39 @@ and add_def vi env name (params : tparam list) body =
 (** Strict analysis: does a call to a known helper return a thread-dependent
     value, given which arguments vary? The body is unfolded once per call (a
     recursion guard stops cycles). *)
+(** The helper scope a call is unfolded against: the definition's own scope,
+    with every parameter name bound to the helper its ARGUMENT names ([let k f
+    = f 0 in k uniform]: [f] must resolve to [uniform]'s definition, never to
+    an outer helper of the same name the parameter shadows) and dropped when
+    its argument does not name a helper in scope (the parameter shadows the
+    outer name; the call is then unresolvable, i.e. uniform, rather than
+    resolving to the outer helper). A thread-dependent argument still makes
+    the call vary: [k g] binds [f] to [g]'s definition. Bindings shadow, so
+    they come first. *)
+and call_defs (vi : variance) (def : helper_def) (args : texpr list) :
+    (string * helper_def) list =
+  let base_defs =
+    List.fold_left
+      (fun ds p -> remove_def p ds)
+      (body_defs def)
+      def.hd_params
+  in
+  let rec zip xs ys =
+    match (xs, ys) with
+    | [], _ | _, [] -> []
+    | x :: xs', y :: ys' -> (x, y) :: zip xs' ys'
+  in
+  List.fold_left
+    (fun ds (p, a) ->
+      match helper_name a with
+      | Some g -> (
+          match List.assoc_opt g vi.defs with
+          | Some d -> (p, d) :: ds
+          | None -> ds)
+      | None -> ds)
+    base_defs
+    (zip def.hd_params args)
+
 and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
   match helper_name f with
   | Some name when not (List.mem name vi.visiting) -> (
@@ -373,7 +406,7 @@ and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
       | Some def ->
           let flags = List.map (varying vi env) args in
           let vi' =
-            {vi with visiting = name :: vi.visiting; defs = body_defs def}
+            {vi with visiting = name :: vi.visiting; defs = call_defs vi def args}
           in
           varying vi' (helper_call_env def flags) def.hd_body
       | None -> false)
@@ -778,7 +811,10 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
               {
                 ctx with
                 varying_vars = helper_call_env def flags;
-                variance = {ctx.variance with defs = body_defs def};
+                (* Parameters bind to their argument helpers, never to outer
+                   helpers the parameter names shadow — see call_defs. *)
+                variance =
+                  {ctx.variance with defs = call_defs ctx.variance def args};
                 call_stack = name :: ctx.call_stack;
               }
             in
