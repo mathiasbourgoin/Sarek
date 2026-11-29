@@ -85,12 +85,34 @@ type assigned_entry = {
 
 let assigned_memo : (string, assigned_entry list) Hashtbl.t = Hashtbl.create 64
 
+(** Equivalence of two helper scopes. A fresh re-registration of the SAME
+    [TELetRec] nodes (the mutable scan re-walks the same body for every
+    enclosing [let mut]) rebuilds [defs] as a physically new list, so the memo
+    cannot compare it with [==] or every re-walk misses. Nodes of the same walk
+    are the same pointers, so helper BODIES are compared physically; names,
+    parameters and captured environments decide the rest. [hd_defs] is compared
+    recursively — it is itself rebuilt fresh on every registration. *)
+let rec same_defs a b =
+  a == b
+  ||
+  match (a, b) with
+  | [], [] -> true
+  | (n1, d1) :: t1, (n2, d2) :: t2 ->
+      n1 = n2
+      && d1.hd_self = d2.hd_self
+      && d1.hd_params = d2.hd_params
+      && d1.hd_body == d2.hd_body
+      && StringSet.equal d1.hd_captured d2.hd_captured
+      && same_defs d1.hd_defs d2.hd_defs
+      && same_defs t1 t2
+  | _ -> false
+
 let find_assigned vi env name body =
   List.find_opt
     (fun e ->
       e.ae_body == body
       && StringSet.equal e.ae_env env
-      && e.ae_vi.defs == vi.defs
+      && same_defs e.ae_vi.defs vi.defs
       && e.ae_vi.visiting = vi.visiting
       && e.ae_vi.strict = vi.strict)
     (Option.value ~default:[] (Hashtbl.find_opt assigned_memo name))
@@ -443,9 +465,14 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
              (if varying vi env value then StringSet.add n env else env)
              b
     | TELetRec (n, _, params, fn_body, cont) ->
-        (* Register the helper so calls to it in [cont] resolve; see #565. *)
+        (* Register the helper so calls to it in [cont] resolve; see #565. The
+            body itself is scanned too: it can assign a CAPTURED mutable, and
+            the generic traversal used to see those writes before this arm
+            existed. Helper parameters are not in [env], exactly as before — a
+            param shadowing the mutable name would falsely match, which the
+            pre-arm scan did as well. *)
         let vi' = add_def vi env n params fn_body in
-        scan mode vi' env cont
+        scan mode vi' env fn_body || scan mode vi' env cont
     | TELetMut (n, _, value, b) ->
         scan mode vi env value
         || n <> name
