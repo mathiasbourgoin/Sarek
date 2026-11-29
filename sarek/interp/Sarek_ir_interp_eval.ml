@@ -391,17 +391,12 @@ and eval_app state env fn_expr args =
             (fun param arg -> bind_var local_env param arg)
             hf.hf_params
             arg_vals ;
-          Effect.Deep.match_with
-            (fun () -> exec_stmt_for_return state local_env hf.hf_body)
-            ()
-            {
-              retc = (fun () -> VUnit);
-              exnc = raise;
-              effc = (fun (type a) (eff : a Effect.t) ->
-                match eff with
-                | Return v -> Some (fun (_ : (a, _) Effect.Deep.continuation) -> v)
-                | _ -> None);
-            }
+          (* Execute function body and get return value. A nested [SReturn]
+             raises [Return_exn v]; the innermost helper call catches it, so an
+             early return in a helper delivers [v] to THIS call and does not
+             unwind past it. A body with no return yields the unit value. *)
+          (try exec_stmt_for_return state local_env hf.hf_body
+           with Return_exn v -> v)
       | None -> Interp_error.raise_error (Unknown_function {name = v.var_name}))
   | _ ->
       Interp_error.raise_error
@@ -471,7 +466,7 @@ and exec_stmt state env stmt =
         | (PWild, body) :: _ -> body
       in
       exec_stmt state env (find_case cases)
-  | SReturn e -> Effect.perform (Return (eval_expr state env e))
+  | SReturn e -> raise (Return_exn (eval_expr state env e))
   | SBarrier -> Effect.perform Barrier
   | SWarpBarrier -> Effect.perform Warp_barrier
   | SExpr e ->
@@ -997,20 +992,17 @@ and assign_lvalue state env lv value =
 
 (** Execute a statement that is being tracked for control flow. Unlike
     {!exec_stmt}, any [SReturn] encountered — including ones nested inside
-    [SSeq], [SIf] or loops — performs the {!Return} effect with the returned
-    value, aborting the remainder of the enclosing body.
+    [SSeq], [SIf] or loops — raises {!Return_exn} with the returned value,
+    aborting the remainder of the enclosing body.
 
-    The function itself returns [unit]: the value only ever escapes through
-    the {!Return} effect, which the helper-call site
-    (see [eval_app]) delivers to the caller via [Effect.Deep.match_with]. *)
+    The function returns [VUnit] on the no-return path: a body that completes
+    without [SReturn] yields the unit value to the helper's caller. *)
 and exec_stmt_for_return state env stmt =
   match stmt with
-  | SReturn e ->
-      let v = eval_expr state env e in
-      Effect.perform (Return v)
+  | SReturn e -> raise (Return_exn (eval_expr state env e))
   | SSeq stmts ->
       let rec exec = function
-        | [] -> ()
+        | [] -> VUnit
         | [s] -> exec_stmt_for_return state env s
         | s :: rest ->
             exec_stmt state env s ;
@@ -1023,7 +1015,7 @@ and exec_stmt_for_return state env stmt =
       else
         match else_s with
         | Some s -> exec_stmt_for_return state env s
-        | None -> ())
+        | None -> VUnit)
   | SLet (v, e, body) -> (
       (* Special handling for shared memory arrays *)
       match e with
@@ -1045,7 +1037,9 @@ and exec_stmt_for_return state env stmt =
       let value = eval_expr state env e in
       bind_var env v value ;
       exec_stmt_for_return state env body
-  | _ -> exec_stmt state env stmt
+  | _ ->
+      exec_stmt state env stmt ;
+      VUnit
 
 (** {1 Kernel Execution} *)
 
@@ -1071,12 +1065,6 @@ let thread_handler (waiting : parked option array) num_completed tid :
             Some
               (fun (k : (a, unit) Effect.Deep.continuation) ->
                 waiting.(tid) <- Some (k, false))
-
-        | Return _ ->
-            (* A thread-level return abandons the rest of the kernel body;
-               discarding the continuation is the early-return semantics and
-               [retc] will count the thread as completed. *)
-            Some (fun (_ : (a, unit) Effect.Deep.continuation) -> ())
 
         | _ -> None);
   }
@@ -1119,10 +1107,18 @@ let run_block env body block_idx block_dim grid_dim =
     let tz = tid / (bx * by) in
     let state = {thread_idx = (tx, ty, tz); block_idx; block_dim; grid_dim} in
     let thread_env = copy_env env in
-    Effect.Deep.match_with
-      (fun () -> exec_stmt state thread_env body)
-      ()
-      (thread_handler waiting num_completed tid)
+    try
+      Effect.Deep.match_with
+        (fun () -> exec_stmt state thread_env body)
+        ()
+        (thread_handler waiting num_completed tid)
+    with
+    (* A thread-level [SReturn] aborts the body before [retc] can run, so the
+       completion count is incremented here — exactly what a thread finishing
+       normally gets through [retc]. Without it, [check_barrier_can_release]
+       would treat a returned thread as still to come and release a barrier it
+       will never reach instead of reporting the deadlock. *)
+    | Return_exn _ -> incr num_completed
   in
 
   (* The deep handler installed by [start_thread] persists across [continue], so
@@ -1134,7 +1130,9 @@ let run_block env body block_idx block_dim grid_dim =
     match waiting.(tid) with
     | Some (k, _) ->
         waiting.(tid) <- None ;
-        Effect.Deep.continue k ()
+        (* Same accounting as [start_thread]: a thread resumed from a barrier
+           can still return early, and its completion must be counted. *)
+        (try Effect.Deep.continue k () with Return_exn _ -> incr num_completed)
     | None -> ()
   in
 

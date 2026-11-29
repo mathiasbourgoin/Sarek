@@ -489,6 +489,7 @@ let test_stmt_let () =
    interpreter treated a nested [SReturn] as a no-op, so execution fell through
    to the following statement and thread 0 wrote [x.(0) <- 1]. *)
 let test_early_return_in_if () =
+
   let x =
     {var_name = "x"; var_id = 0; var_type = TVec TInt32; var_mutable = false}
   in
@@ -538,6 +539,40 @@ let test_early_return_in_if () =
     "other threads stored"
     (VInt32 1l)
     arr.(3)
+
+(* A thread that returns early is finished and will never arrive at a later
+   block barrier. The completion accounting must reflect that, so the barrier
+   reports BSP_deadlock instead of releasing for a thread that already exited.
+   Kernel: if tid = 0 then return; barrier; x.(tid) <- 1 with two threads. *)
+let test_early_return_then_barrier_deadlock () =
+  let x =
+    {var_name = "x"; var_id = 0; var_type = TVec TInt32; var_mutable = false}
+  in
+  let tid = EIntrinsic ([], "thread_idx_x", []) in
+  let ir =
+    {
+      default_kernel with
+      kern_name = "p1_sreturn_barrier";
+      kern_params =
+        [DParam (x, Some {arr_elttype = TInt32; arr_memspace = Global})];
+      kern_body =
+        SSeq
+          [
+            SIf
+              (EBinop (Eq, tid, EConst (CInt32 0l)), SReturn (EConst CUnit), None);
+            SBarrier;
+            SAssign (LArrayElem ("x", tid), EConst (CInt32 1l));
+          ];
+    }
+  in
+  let arr = Array.make 2 (VInt32 0l) in
+  (try
+     run_kernel ir ~block:(2, 1, 1) ~grid:(1, 1, 1) [("x", ArgArray arr)] ;
+     fail "expected BSP_deadlock: thread 0 returned before the barrier"
+   with
+   | Sarek.Interp_error.Interpreter_error
+       (Sarek.Interp_error.BSP_deadlock _) -> ()
+   | e -> fail (Printf.sprintf "expected BSP_deadlock, got %s" (Printexc.to_string e)))
 
 let test_stmt_if () =
   let env = make_env () in
@@ -662,6 +697,10 @@ let () =
           test_case "let_binding" `Quick test_stmt_let;
           test_case "if_stmt" `Quick test_stmt_if;
           test_case "early_return_in_if" `Quick test_early_return_in_if;
+          test_case
+            "early_return_then_barrier_deadlock"
+            `Quick
+            test_early_return_then_barrier_deadlock;
           test_case "while_loop" `Quick test_stmt_while;
           test_case "for_loop" `Quick test_stmt_for;
         ] );
