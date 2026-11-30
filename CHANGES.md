@@ -71,6 +71,48 @@
   as `depopts`, so it is built after them and rebuilt when one is added. The install-tree cram
   test `sarek/plugins/test/install_consumer.t` now declares `(deps (package spoc) (package sarek))`
   instead of the root `@install` alias and no longer sets `OCAMLPATH` itself.
+- CUDA/PTX integer address arithmetic is closer to what NVVM emits for the CUDA/C of the same
+  kernel. On a horizontally fused, shared-memory-staged quantised matvec (sm_75, `ptxas`, same IR)
+  the SASS goes from 1162 to 740 lines against NVRTC's 661, registers 51 to 48 against 61 (the loads,
+  shared accesses and barriers already matched); those figures are generator-output metrics from
+  the CI toolchain (CUDA 12.x). The same probe on a GeForce RTX 2080 Super Max-Q (CC 7.5, driver
+  615.71.09, reported by a contributor on the head of this change before its last test-only
+  commits) gave 740 lines, 48 registers, `IMAD` 145 (23 wide) for SPOC against 653 lines, 61
+  registers, `IMAD` 104 for NVRTC: the SPOC count is identical, the NVRTC count differs by 8 lines
+  between the two toolchains (661 against 653; the CUDA toolkit version of the contributor's
+  machine was not reported, so the cause is not established). (1) The literal part of an array index
+  (`a.(base + 3)`, `xs.(xi + k)`, a variable bound to a literal, `let v = a + c`) is the immediate
+  offset of the load/store instead of a recomputed address, and a constant index needs no address;
+  an unrolled loop reads its counter as `k + j*c` per copy and advances it once, so the copies share
+  one address register. (2) Constant-trip loops (up to 16 iterations, bodies up to 2048 nodes of
+  expansion) are expanded in the IR so the iteration number reaches the index as a literal.
+  (3) A global address is `mul.wide.s32` + `add.u64` (IMAD.WIDE). (4) Division and remainder by a
+  literal power of two are shifts: `ptxas` expanded `div.s32` by a constant held in a register into
+  the generic integer division (about a tenth of that kernel's instructions); the lowering is
+  exact for every int32, and one shift or mask when a range analysis proves the dividend
+  non-negative. No arithmetic on kernel values is reordered, fused or re-rounded: only the form of
+  addresses and of integer division and remainder changes, and the expanded loops were compared
+  with the Interpreter bit for bit on the inputs of `test_ptx_load_batching` (not proved for all
+  inputs). A shared-memory address is exact for any index. A global or local address is computed
+  modulo 2^64 from the sign-extended variable part `p` of the index plus the immediate; it equals
+  the address of the 32-bit index `p + off` of the source exactly when `p + off` does not wrap
+  around int32 (a wrap inside `p` itself is the same wrap the source has, and is harmless). For
+  `off > 0` every in-bounds access satisfies this; for `off < 0` it fails only for an access whose
+  `p` is below `min_int + |off|` (the source wraps to a large positive index, the new address goes
+  below the base), which needs an array of more than `max_int - |off|` elements, at least
+  2^31 - 2^26 since `|off|` is at most 2^26. This is the assumption CUDA/C's signed arithmetic gives NVVM. An out-of-bounds access is
+  undefined as before. One regression: on the synthetic 257-load "staging through shared memory"
+  probe the registers go from 64 to 72 (NVRTC 68) while its SASS shrinks from 1395 to 1139 lines
+  (`LEA` 516 to 1, `IMAD` 6 to 259 of which 258 wide; NVRTC 636 lines, 4 `IMAD`; CI toolchain);
+  whether 72 registers matters is occupancy on hardware, not measured. Hardware, reported by one contributor on one
+  machine (RTX 2080 Super Max-Q, Nsight Compute on the launches of an application workload of
+  quantised matvecs with shared-memory staging, horizontally fused; not reproduced by the
+  maintainers): CUDA/PTX against CUDA/C 50.7 against 51.5 us, 44.3 against 45.5 us and 15.5/26.4
+  against 15.8/26.1 us, i.e. within 1 to 3 % either way, where the main kernel took about 81 us
+  against 46.5 us on CUDA/C before this change (the 81 us figure is from the pull request's own
+  earlier measurement on an RTX 2080, not stated to be the Max-Q); PTX still executes about 20 %
+  more instructions (`IMAD`, `LEA`). With `SAREK_OPT_DISABLE=unroll` the PTX path loses 2 to 3 %.
+  Not a general speedup claim: one workload, one GPU, no other GPU measured.
 - CUDA/PTX keeps more global loads in flight, the property in which `ptxas` fell four times short
   of NVVM on the CUDA/C of the same kernel for an accumulation loop with a runtime trip count and
   several independent global loads per iteration. Three changes in the PTX generator:
@@ -83,8 +125,11 @@
   (2) A global vector parameter that the kernel never writes (no store, atomic, helper call or
   inline native code can reach it) is read with `ld.global.nc`, the same assumption the CUDA/C
   generator already makes with `__restrict__` on every vector parameter: two vector parameters must
-  not overlap. (3) A global or local array address is one `mad.wide.u32` instead of
-  `cvt.u64.u32`/`shl.b64`/`add.u64`; the address is the same. (2) and (3) change the text of every
+  not overlap. (3) A global or local array address was first one `mad.wide.u32` instead of
+  `cvt.u64.u32`/`shl.b64`/`add.u64`; the entry above supersedes this, the final form being
+  `mul.wide.s32` followed by `add.u64` (`ptxas` lowers a single `mad.wide` to two `LEA`s but the
+  pair to `IMAD.WIDE`); the address is the same as the original sequence for a non-negative
+  index. (2) and (3) change the text of every
   kernel that reads a global vector or indexes a local array; the PTX snapshots, digests and
   goldens were updated for it. Not measured on an NVIDIA GPU: the metrics are `ptxas -v` and
   `nvdisasm` on the generated PTX (`sarek/tests/unit/ptx_sass_batching`), and the unrolling is
