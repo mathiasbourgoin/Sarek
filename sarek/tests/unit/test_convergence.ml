@@ -618,7 +618,35 @@ let test_strict_barrier_helper_in_mut () =
                 "uniform"
                 [tparam "x" 5]
                 (int 0)
-                (seq [assign (call "k" [helper_ref "f"]); guarded_barrier])))))
+                (seq [assign (call "k" [helper_ref "f"]); guarded_barrier]))))) ;
+  (* The write happens inside the helper body and goes through its PARAMETER:
+     k g = m := g 0. The registration scan sees [g] unbound (params are not in
+     the definition scope), so the CALL in the continuation must re-scan k's
+     body with [g] bound to the argument's helper. *)
+  barrier_refused
+    "helper body writes the mutable through its param, thread-dependent arg"
+    (let_m
+       (let_rec
+          "f"
+          [tparam "x" 3]
+          tid_x
+          (let_rec
+             "k"
+             [tparam "g" 4]
+             (seq [assign (call "g" [int 0])])
+             (seq [call "k" [helper_ref "f"]; guarded_barrier])))) ;
+  accepted
+    "helper body writes the mutable through its param, uniform arg"
+    (let_m
+       (let_rec
+          "uniform"
+          [tparam "x" 3]
+          (int 0)
+          (let_rec
+             "k"
+             [tparam "g" 4]
+             (seq [assign (call "g" [int 0])])
+             (seq [call "k" [helper_ref "uniform"]; guarded_barrier]))))
 
 let test_strict_barrier_while_condition () =
   (* while (barrier; thread_idx_x > 0) do () : the condition is re-evaluated by
