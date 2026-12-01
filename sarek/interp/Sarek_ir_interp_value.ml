@@ -26,23 +26,23 @@ type _ Effect.t += Barrier : unit Effect.t
 
 (** {1 Return Control Flow}
     Early-return control flow for the interpreter. [SReturn] raises this
-    exception wherever it appears (not only as the last statement of a body),
-    so the enclosing sequence aborts immediately. Carrying the returned value
-    as the payload lets the boundary that belongs to the return deliver it:
-    - the helper-call site (see {!Sarek_ir_interp_eval.eval_app}) catches it
-      and hands [v] to the caller as the helper's result;
+    exception wherever it appears (not only as the last statement of a body), so
+    the enclosing sequence aborts immediately. Carrying the returned value as
+    the payload lets the boundary that belongs to the return deliver it:
+    - the helper-call site (see {!Sarek_ir_interp_eval.eval_app}) catches it and
+      hands [v] to the caller as the helper's result;
     - the thread boundaries in {!Sarek_ir_interp_eval.run_block} catch it and
       count the thread as completed, the same accounting [retc] does for a
       thread that runs to the end of its body.
 
-    An exception rather than an effect on purpose: a [Return] never resumes —
-    it only unwinds — and raising never captures a continuation, so there is
+    An exception rather than an effect on purpose: a [Return] never resumes — it
+    only unwinds — and raising never captures a continuation, so there is
     nothing to leak or double-resume.
 
-    INTERNAL: this constructor is part of the interpreter's control flow, not
-    of its API. Only the two boundaries above may catch it; anything in
-    between (notably [SNative] host implementations) must re-raise or filter
-    it explicitly. *)
+    INTERNAL: this constructor is part of the interpreter's control flow, not of
+    its API. Only the two boundaries above may catch it; anything in between
+    (notably [SNative] host implementations) must re-raise or filter it
+    explicitly. *)
 
 exception Return_exn of value
 

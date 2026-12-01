@@ -383,7 +383,7 @@ and eval_app state env fn_expr args =
       eval_intrinsic_in_env env state path name arg_vals
   | EVar v -> (
       match Hashtbl.find_opt env.funcs v.var_name with
-      | Some hf ->
+      | Some hf -> (
           (* Call helper function *)
           let arg_vals = List.map (eval_expr state env) args in
           let local_env = callee_env env in
@@ -395,8 +395,8 @@ and eval_app state env fn_expr args =
              raises [Return_exn v]; the innermost helper call catches it, so an
              early return in a helper delivers [v] to THIS call and does not
              unwind past it. A body with no return yields the unit value. *)
-          (try exec_stmt_for_return state local_env hf.hf_body
-           with Return_exn v -> v)
+          try exec_stmt_for_return state local_env hf.hf_body
+          with Return_exn v -> v)
       | None -> Interp_error.raise_error (Unknown_function {name = v.var_name}))
   | _ ->
       Interp_error.raise_error
@@ -1065,7 +1065,6 @@ let thread_handler (waiting : parked option array) num_completed tid :
             Some
               (fun (k : (a, unit) Effect.Deep.continuation) ->
                 waiting.(tid) <- Some (k, false))
-
         | _ -> None);
   }
 
@@ -1124,7 +1123,8 @@ let run_block env body block_idx block_dim grid_dim =
        normally gets through [retc]. Without it, [check_barrier_can_release]
        would treat a returned thread as still to come and release a barrier it
        will never reach instead of reporting the deadlock. *)
-    | Return_exn _ -> incr num_completed
+    | Return_exn _ ->
+      incr num_completed
   in
 
   (* The deep handler installed by [start_thread] persists across [continue], so
@@ -1134,11 +1134,11 @@ let run_block env body block_idx block_dim grid_dim =
      thread as completed. *)
   let resume_thread tid =
     match waiting.(tid) with
-    | Some (k, _) ->
+    | Some (k, _) -> (
         waiting.(tid) <- None ;
         (* Same accounting as [start_thread]: a thread resumed from a barrier
            can still return early, and its completion must be counted. *)
-        (try Effect.Deep.continue k () with Return_exn _ -> incr num_completed)
+        try Effect.Deep.continue k () with Return_exn _ -> incr num_completed)
     | None -> ()
   in
 
@@ -1149,10 +1149,10 @@ let run_block env body block_idx block_dim grid_dim =
   let release_parked () =
     for tid = 0 to num_threads - 1 do
       match waiting.(tid) with
-      | Some (k, _) ->
+      | Some (k, _) -> (
           waiting.(tid) <- None ;
-          (try Effect.Deep.discontinue k Barrier_deadlock_cancel
-           with Barrier_deadlock_cancel -> ())
+          try Effect.Deep.discontinue k Barrier_deadlock_cancel
+          with Barrier_deadlock_cancel -> ())
       | None -> ()
     done
   in
@@ -1160,8 +1160,8 @@ let run_block env body block_idx block_dim grid_dim =
     try check_barrier_can_release waiting ~num_completed:!num_completed
     with
     | Interp_error.Interpreter_error (Interp_error.BSP_deadlock _) as exn ->
-        release_parked () ;
-        raise exn
+      release_parked () ;
+      raise exn
   in
 
   for tid = 0 to num_threads - 1 do

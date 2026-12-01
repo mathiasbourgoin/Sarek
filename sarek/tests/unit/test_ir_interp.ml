@@ -489,7 +489,6 @@ let test_stmt_let () =
    interpreter treated a nested [SReturn] as a no-op, so execution fell through
    to the following statement and thread 0 wrote [x.(0) <- 1]. *)
 let test_early_return_in_if () =
-
   let x =
     {var_name = "x"; var_id = 0; var_type = TVec TInt32; var_mutable = false}
   in
@@ -504,7 +503,9 @@ let test_early_return_in_if () =
         SSeq
           [
             SIf
-              (EBinop (Eq, tid, EConst (CInt32 0l)), SReturn (EConst CUnit), None);
+              ( EBinop (Eq, tid, EConst (CInt32 0l)),
+                SReturn (EConst CUnit),
+                None );
             SAssign (LArrayElem ("x", tid), EConst (CInt32 1l));
           ];
     }
@@ -559,20 +560,24 @@ let test_early_return_then_barrier_deadlock () =
         SSeq
           [
             SIf
-              (EBinop (Eq, tid, EConst (CInt32 0l)), SReturn (EConst CUnit), None);
+              ( EBinop (Eq, tid, EConst (CInt32 0l)),
+                SReturn (EConst CUnit),
+                None );
             SBarrier;
             SAssign (LArrayElem ("x", tid), EConst (CInt32 1l));
           ];
     }
   in
   let arr = Array.make 2 (VInt32 0l) in
-  (try
-     run_kernel ir ~block:(2, 1, 1) ~grid:(1, 1, 1) [("x", ArgArray arr)] ;
-     fail "expected BSP_deadlock: thread 0 returned before the barrier"
-   with
-   | Sarek.Interp_error.Interpreter_error
-       (Sarek.Interp_error.BSP_deadlock _) -> ()
-   | e -> fail (Printf.sprintf "expected BSP_deadlock, got %s" (Printexc.to_string e)))
+  try
+    run_kernel ir ~block:(2, 1, 1) ~grid:(1, 1, 1) [("x", ArgArray arr)] ;
+    fail "expected BSP_deadlock: thread 0 returned before the barrier"
+  with
+  | Sarek.Interp_error.Interpreter_error (Sarek.Interp_error.BSP_deadlock _) ->
+      ()
+  | e ->
+      fail
+        (Printf.sprintf "expected BSP_deadlock, got %s" (Printexc.to_string e))
 
 let test_stmt_if () =
   let env = make_env () in
