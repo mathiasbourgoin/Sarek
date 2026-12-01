@@ -547,6 +547,33 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
                    StringSet.add n env
                  else env)
                 b
+    | TEApp (f, args) ->
+        (* A helper call in the continuation may write the mutable through the
+            helper's PARAMETER ([let k g = m := g 0 in k f]): the TELetRec arm
+            scans the body with params out of scope, so that write is invisible
+            there. Unfold the body once with the param bindings of THIS call
+            (see call_defs) and the captured/argument variance of
+            [helper_call_env], as [helper_result_varying] does; the visiting
+            guard stops recursive helpers. A uniform argument leaves the
+            param's write uniform, so safe kernels stay accepted. *)
+        let via_helper =
+          match helper_name f with
+          | Some h when not (List.mem h vi.visiting) -> (
+              match List.assoc_opt h vi.defs with
+              | None -> false
+              | Some def ->
+                  let flags = List.map (varying vi env) args in
+                  let vi_call =
+                    {
+                      vi with
+                      visiting = h :: vi.visiting;
+                      defs = call_defs vi def args;
+                    }
+                  in
+                  scan mode vi_call (helper_call_env def flags) def.hd_body)
+          | _ -> false
+        in
+        via_helper || List.exists (scan mode vi env) (sub_exprs e)
     | _ -> List.exists (scan mode vi env) (sub_exprs e)
   in
   scan Converged vi env body
