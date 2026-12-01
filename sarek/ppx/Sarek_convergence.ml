@@ -98,8 +98,7 @@ let rec same_defs a b =
   match (a, b) with
   | [], [] -> true
   | (n1, d1) :: t1, (n2, d2) :: t2 ->
-      n1 = n2
-      && d1.hd_self = d2.hd_self
+      n1 = n2 && d1.hd_self = d2.hd_self
       && d1.hd_params = d2.hd_params
       && d1.hd_body == d2.hd_body
       && StringSet.equal d1.hd_captured d2.hd_captured
@@ -402,23 +401,19 @@ and add_def vi env name (params : tparam list) body =
 
 (** Strict analysis: does a call to a known helper return a thread-dependent
     value, given which arguments vary? The body is unfolded once per call (a
-    recursion guard stops cycles). *)
-(** The helper scope a call is unfolded against: the definition's own scope,
-    with every parameter name bound to the helper its ARGUMENT names ([let k f
-    = f 0 in k uniform]: [f] must resolve to [uniform]'s definition, never to
-    an outer helper of the same name the parameter shadows) and dropped when
-    its argument does not name a helper in scope (the parameter shadows the
-    outer name; the call is then unresolvable, i.e. uniform, rather than
-    resolving to the outer helper). A thread-dependent argument still makes
-    the call vary: [k g] binds [f] to [g]'s definition. Bindings shadow, so
-    they come first. *)
+    recursion guard stops cycles). The helper scope a call is unfolded against:
+    the definition's own scope, with every parameter name bound to the helper
+    its ARGUMENT names ([let k f = f 0 in k uniform]: [f] must resolve to
+    [uniform]'s definition, never to an outer helper of the same name the
+    parameter shadows) and dropped when its argument does not name a helper in
+    scope (the parameter shadows the outer name; the call is then unresolvable,
+    i.e. uniform, rather than resolving to the outer helper). A thread-dependent
+    argument still makes the call vary: [k g] binds [f] to [g]'s definition.
+    Bindings shadow, so they come first. *)
 and call_defs (vi : variance) (def : helper_def) (args : texpr list) :
     (string * helper_def) list =
   let base_defs =
-    List.fold_left
-      (fun ds p -> remove_def p ds)
-      (body_defs def)
-      def.hd_params
+    List.fold_left (fun ds p -> remove_def p ds) (body_defs def) def.hd_params
   in
   let rec zip xs ys =
     match (xs, ys) with
@@ -443,7 +438,11 @@ and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
       | Some def ->
           let flags = List.map (varying vi env) args in
           let vi' =
-            {vi with visiting = name :: vi.visiting; defs = call_defs vi def args}
+            {
+              vi with
+              visiting = name :: vi.visiting;
+              defs = call_defs vi def args;
+            }
           in
           varying vi' (helper_call_env def flags) def.hd_body
       | None -> false)

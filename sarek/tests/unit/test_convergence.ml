@@ -682,26 +682,38 @@ let test_strict_barrier_helper_in_mut () =
   let let_m body = mk_texpr (TELetMut ("m", 5, int 0, body)) typ_unit in
   barrier_refused
     "helper defined outside the let mut"
-    (let_rec "h" [tparam "x" 4] h_body
+    (let_rec
+       "h"
+       [tparam "x" 4]
+       h_body
        (let_m (seq [assign (call "h" [int 0]); guarded_barrier]))) ;
   barrier_refused
     "helper defined inside the let mut"
     (let_m
-       (let_rec "h" [tparam "x" 4] h_body
+       (let_rec
+          "h"
+          [tparam "x" 4]
+          h_body
           (seq [assign (call "h" [int 0]); guarded_barrier]))) ;
   (* The write happens INSIDE the helper body: h assigns the CAPTURED mutable
      a thread-dependent value, and the continuation only calls h. *)
   barrier_refused
     "helper body writes the captured mutable"
     (let_m
-       (let_rec "h" [tparam "x" 4] (seq [assign tid_x])
+       (let_rec
+          "h"
+          [tparam "x" 4]
+          (seq [assign tid_x])
           (seq [call "h" [int 0]; guarded_barrier]))) ;
   (* The assignment goes through an ALIAS: let g = h; m := g 0. The scan must
      resolve g to h's thread-dependent body, not leave m uniform. *)
   barrier_refused
     "helper alias inside the let mut"
     (let_m
-       (let_rec "h" [tparam "x" 4] h_body
+       (let_rec
+          "h"
+          [tparam "x" 4]
+          h_body
           (mk_texpr
              (TELet
                 ( "g",
@@ -717,7 +729,10 @@ let test_strict_barrier_helper_in_mut () =
   accepted
     "parameter shadows the helper name"
     (let_m
-       (let_rec "h" [tparam "h" 4] (seq [assign (call "h" [int 0]); tid_x])
+       (let_rec
+          "h"
+          [tparam "h" 4]
+          (seq [assign (call "h" [int 0]); tid_x])
           (seq [call "h" [int 0]; guarded_barrier]))) ;
   (* A helper-typed PARAMETER must resolve to the helper its ARGUMENT names,
      never to an outer helper of the same name: k f = f 0 applied to a uniform
@@ -725,21 +740,36 @@ let test_strict_barrier_helper_in_mut () =
   accepted
     "helper argument uniform through a shadowed param name"
     (let_m
-       (let_rec "f" [tparam "x" 3] tid_x
-          (let_rec "k" [tparam "f" 4] (call "f" [int 0])
-             (let_rec "uniform" [tparam "x" 5] (int 0)
+       (let_rec
+          "f"
+          [tparam "x" 3]
+          tid_x
+          (let_rec
+             "k"
+             [tparam "f" 4]
+             (call "f" [int 0])
+             (let_rec
+                "uniform"
+                [tparam "x" 5]
+                (int 0)
                 (seq
-                   [ assign (call "k" [helper_ref "uniform"]);
-                     guarded_barrier ]))))) ;
+                   [assign (call "k" [helper_ref "uniform"]); guarded_barrier]))))) ;
   barrier_refused
     "helper argument thread-dependent through a shadowed param name"
     (let_m
-       (let_rec "f" [tparam "x" 3] tid_x
-          (let_rec "k" [tparam "f" 4] (call "f" [int 0])
-             (let_rec "uniform" [tparam "x" 5] (int 0)
-                (seq
-                   [ assign (call "k" [helper_ref "f"]);
-                     guarded_barrier ])))))
+       (let_rec
+          "f"
+          [tparam "x" 3]
+          tid_x
+          (let_rec
+             "k"
+             [tparam "f" 4]
+             (call "f" [int 0])
+             (let_rec
+                "uniform"
+                [tparam "x" 5]
+                (int 0)
+                (seq [assign (call "k" [helper_ref "f"]); guarded_barrier])))))
 
 let test_strict_barrier_while_condition () =
   (* while (barrier; thread_idx_x > 0) do () : the condition is re-evaluated by
