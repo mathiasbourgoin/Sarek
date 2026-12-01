@@ -2435,7 +2435,7 @@ let () =
     \  atomic_fetch_add_explicit((volatile threadgroup atomic_int*)&sh[0], 1, \
      memory_order_relaxed);\n\
     \  out[idx] = t1;\n\
-     }\n\n" ;
+     }\n\n"
 
 let metal_only_kernels () =
   [

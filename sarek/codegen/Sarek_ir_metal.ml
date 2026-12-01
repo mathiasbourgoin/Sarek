@@ -172,14 +172,6 @@ let metal_helper_param_type = function
       metal_memspace ms ^ " " ^ metal_type_of_elttype elt ^ "*"
   | t -> metal_type_of_elttype t
 
-(** Convert type to atomic type for Metal *)
-let metal_atomic_type_of_elttype = function
-  | TInt32 -> "atomic_int"
-  | TInt64 -> "atomic_long"
-  | TFloat32 ->
-      "atomic_float" (* Metal doesn't support atomic float, but let's try *)
-  | t -> metal_type_of_elttype t
-
 (** {1 Thread Intrinsics} *)
 
 let metal_thread_intrinsic = function
@@ -927,7 +919,7 @@ let is_pointer_type (t : elttype) =
    address space, which Metal rejects outright ("must have address space
    qualifier"). Both such goldens (record_kernel, variant_kernel) had never
    compiled; nothing on Linux could see it. *)
-let gen_buffer_param buf _atomic_vars idx v ~memspace ~elttype ~with_length =
+let gen_buffer_param buf idx v ~memspace ~elttype ~with_length =
   (* [metal_memspace Local] is [""], so a Local buffer parameter would emit a
      leading space and then a pointer with NO address space — the other half of
      MSL 3.2 §4.2, and exactly the shape Metal_gate.Metal_addrspace rejects. The
@@ -977,7 +969,7 @@ let gen_buffer_param buf _atomic_vars idx v ~memspace ~elttype ~with_length =
 
 (** Generate parameter with Metal buffer attributes, returns next buffer index
 *)
-let gen_param_metal buf atomic_vars idx = function
+let gen_param_metal buf idx = function
   (* Any POINTER-typed parameter carrying no [array_info]. The element type and
      the memory space come from the variable's own type; a bare [TVec] is a
      global buffer, exactly as {!metal_param_type} already assumed.
@@ -1002,7 +994,7 @@ let gen_param_metal buf atomic_vars idx = function
                  "gen_param_metal"
                  "is_pointer_type accepted a non-pointer type")
       in
-      gen_buffer_param buf atomic_vars idx v ~memspace ~elttype ~with_length
+      gen_buffer_param buf idx v ~memspace ~elttype ~with_length
   | DParam (v, None) ->
       (* Scalar parameter - wrap in constant buffer. A scalar genuinely is
          uniform and read-only per dispatch, so [constant T &] is right here. *)
@@ -1018,7 +1010,6 @@ let gen_param_metal buf atomic_vars idx = function
       (* Array with explicit info - always needs length *)
       gen_buffer_param
         buf
-        atomic_vars
         idx
         v
         ~memspace:arr.arr_memspace
@@ -1043,84 +1034,7 @@ let gen_param buf decl =
     buf
     decl
 
-(** Collect variable names used in atomic operations *)
-let rec collect_atomic_vars_expr = function
-  | EIntrinsic (_, name, args)
-    when String.equal name "atomic_add"
-         || String.equal name "atomic_add_int32"
-         || String.equal name "atomic_add_global_int32"
-         || String.equal name "atomic_sub" -> (
-      match args with
-      (* When atomic operation has 3 args, first is likely the array identifier *)
-      | arr_expr :: _idx :: _value :: _ -> (
-          match arr_expr with
-          | EVar v -> [v.var_name]
-          | EArrayRead (arr, _) -> [arr]
-          | _ -> [])
-      (* When atomic operation has 2 args, first is the lvalue *)
-      | lvalue_expr :: _value :: _ -> (
-          match lvalue_expr with
-          | EVar v -> [v.var_name]
-          | EArrayRead (arr, _) -> [arr]
-          | _ -> [])
-      | _ -> [])
-  | EIntrinsic (_, _, args) -> List.concat_map collect_atomic_vars_expr args
-  | EBinop (_, e1, e2) ->
-      collect_atomic_vars_expr e1 @ collect_atomic_vars_expr e2
-  | EUnop (_, e) -> collect_atomic_vars_expr e
-  | EArrayRead (_, idx) -> collect_atomic_vars_expr idx
-  | EArrayReadExpr (base, idx) ->
-      collect_atomic_vars_expr base @ collect_atomic_vars_expr idx
-  | ERecordField (e, _) -> collect_atomic_vars_expr e
-  | ECast (_, e) -> collect_atomic_vars_expr e
-  | ETuple exprs -> List.concat_map collect_atomic_vars_expr exprs
-  | EApp (f, args) ->
-      collect_atomic_vars_expr f @ List.concat_map collect_atomic_vars_expr args
-  | ERecord (_, fields) ->
-      List.concat_map (fun (_, e) -> collect_atomic_vars_expr e) fields
-  | EVariant (_, _, args) -> List.concat_map collect_atomic_vars_expr args
-  | EArrayCreate (_, size, _) -> collect_atomic_vars_expr size
-  | EIf (c, t, e) ->
-      collect_atomic_vars_expr c @ collect_atomic_vars_expr t
-      @ collect_atomic_vars_expr e
-  | EMatch (scrut, cases) ->
-      collect_atomic_vars_expr scrut
-      @ List.concat_map (fun (_, e) -> collect_atomic_vars_expr e) cases
-  | _ -> []
-
-let rec collect_atomic_vars_lvalue = function
-  | LArrayElem (_, idx) -> collect_atomic_vars_expr idx
-  | LArrayElemExpr (base, idx) ->
-      collect_atomic_vars_expr base @ collect_atomic_vars_expr idx
-  | LRecordField (lv, _) -> collect_atomic_vars_lvalue lv
-  | _ -> []
-
-let rec collect_atomic_vars_stmt = function
-  | SAssign (lv, e) ->
-      collect_atomic_vars_lvalue lv @ collect_atomic_vars_expr e
-  | SSeq stmts -> List.concat_map collect_atomic_vars_stmt stmts
-  | SIf (e, s1, Some s2) ->
-      collect_atomic_vars_expr e
-      @ collect_atomic_vars_stmt s1
-      @ collect_atomic_vars_stmt s2
-  | SIf (e, s, None) -> collect_atomic_vars_expr e @ collect_atomic_vars_stmt s
-  | SWhile (e, s) -> collect_atomic_vars_expr e @ collect_atomic_vars_stmt s
-  | SFor (_, start, stop, _, body) ->
-      collect_atomic_vars_expr start
-      @ collect_atomic_vars_expr stop
-      @ collect_atomic_vars_stmt body
-  | SMatch (e, cases) ->
-      collect_atomic_vars_expr e
-      @ List.concat_map (fun (_, s) -> collect_atomic_vars_stmt s) cases
-  | SReturn e -> collect_atomic_vars_expr e
-  | SExpr e -> collect_atomic_vars_expr e
-  | SLet (_, e, s) -> collect_atomic_vars_expr e @ collect_atomic_vars_stmt s
-  | SLetMut (_, e, s) -> collect_atomic_vars_expr e @ collect_atomic_vars_stmt s
-  | SPragma (_, s) -> collect_atomic_vars_stmt s
-  | SBlock s -> collect_atomic_vars_stmt s
-  | _ -> []
-
-let gen_local st buf indent _atomic_vars = function
+let gen_local st buf indent = function
   | DLocal (v, None) ->
       Buffer.add_string buf indent ;
       Buffer.add_string buf (metal_type_of_elttype v.var_type) ;
@@ -1348,9 +1262,6 @@ let generate_with_types ?block
   let st = state ~records:types k in
   let buf = Buffer.create 4096 in
 
-  (* Collect variables used with atomic operations *)
-  let atomic_vars = collect_atomic_vars_stmt k.kern_body in
-
   (* Metal header *)
   Buffer.add_string buf "#include <metal_stdlib>\n" ;
   if Sarek_ir_analysis.kernel_has_coopmat_op k then
@@ -1400,7 +1311,7 @@ let generate_with_types ?block
   List.iteri
     (fun i p ->
       if i > 0 then Buffer.add_string buf ", " ;
-      buffer_idx := gen_param_metal buf atomic_vars !buffer_idx p)
+      buffer_idx := gen_param_metal buf !buffer_idx p)
     k.kern_params ;
 
   (* Add thread position parameters *)
@@ -1419,7 +1330,7 @@ let generate_with_types ?block
   Buffer.add_string buf ") {\n" ;
 
   (* Local declarations *)
-  List.iter (gen_local st buf "  " atomic_vars) k.kern_locals ;
+  List.iter (gen_local st buf "  ") k.kern_locals ;
 
   (* Body *)
   gen_stmt st buf "  " (Sarek_ir_codegen.fold_local_array_lengths k.kern_body) ;

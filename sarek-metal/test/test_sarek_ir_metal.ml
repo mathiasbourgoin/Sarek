@@ -262,7 +262,7 @@ let test_indent_nested () =
    reachable one. *)
 let expect_local_refused label decl =
   let buf = Buffer.create 64 in
-  match Sarek_ir_metal.gen_param_metal buf [] 0 decl with
+  match Sarek_ir_metal.gen_param_metal buf 0 decl with
   | (_ : int) ->
       Alcotest.failf
         "%s: Local was accepted and emitted %S — a pointer with no address \
@@ -298,7 +298,7 @@ let test_local_buffer_param_refused () =
     }
   in
   let buf = Buffer.create 64 in
-  let _ = Sarek_ir_metal.gen_param_metal buf [] 0 (DParam (g, None)) in
+  let _ = Sarek_ir_metal.gen_param_metal buf 0 (DParam (g, None)) in
   Alcotest.(check bool)
     "Global still emits a device pointer"
     true
