@@ -89,20 +89,27 @@ let record_let_facts alloc ~(mutable_ : bool) (v : var) (e : expr) : unit =
     | _ -> ()
   end
 
-(** Bind [name] for the duration of [f], then put the previous entry back.
+(** Bind [name] for the duration of [f], then put the previous entries back.
 
-    The address facts (#540) are scoped with the binding: a fact recorded for a
-    name whose binding has ended must not outlive it, or a later use of a
-    shadowed name folds through the dead binding. Saving them is not needed for
-    soundness — forgetting only loses an optimisation — and the name is only
-    shadowed by hand-built IR. *)
+    The env binding and the array registration ([arr_elt_types],
+    [arr_memspaces]) are both scoped: an inner shared/local array can shadow an
+    outer scalar of the same name. The address facts (#540) are forgotten on
+    exit — a fact recorded for a name whose binding has ended must not outlive
+    it, or a later use of a shadowed name folds through the dead binding. *)
 let with_binding alloc env name b f =
   let prev = Hashtbl.find_opt env name in
+  let prev_elt = Hashtbl.find_opt alloc.arr_elt_types name in
+  let prev_space = Hashtbl.find_opt alloc.arr_memspaces name in
+  let restore table prev =
+    match prev with
+    | Some v -> Hashtbl.replace table name v
+    | None -> Hashtbl.remove table name
+  in
   Hashtbl.replace env name b ;
   Fun.protect f ~finally:(fun () ->
-      (match prev with
-      | Some p -> Hashtbl.replace env name p
-      | None -> Hashtbl.remove env name) ;
+      restore env prev ;
+      restore alloc.arr_elt_types prev_elt ;
+      restore alloc.arr_memspaces prev_space ;
       forget_name alloc name)
 
 (** {1 Statement emitter} *)
@@ -143,12 +150,12 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
            v.var_name
            n) ;
       let r = new_u32 alloc in
-      env_bind env v.var_name r ;
       forget_name alloc v.var_name ;
-      emit buf "mov.u32 %s, %s;" r v.var_name ;
-      Hashtbl.replace alloc.arr_memspaces v.var_name SpaceShared ;
-      Hashtbl.replace alloc.arr_elt_types v.var_name elt ;
-      emit_stmt buf alloc env body
+      with_binding alloc env v.var_name (Scalar r) (fun () ->
+          emit buf "mov.u32 %s, %s;" r v.var_name ;
+          Hashtbl.replace alloc.arr_memspaces v.var_name SpaceShared ;
+          Hashtbl.replace alloc.arr_elt_types v.var_name elt ;
+          emit_stmt buf alloc env body)
   | SLet (v, EArrayCreate (elt, size_e, Local), body) ->
       (* create_array n Local: per-thread array in the .local state space
          (stack memory, backed by device memory with caching). Declared like a
@@ -185,12 +192,12 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
            v.var_name
            n) ;
       let r = new_u64 alloc in
-      env_bind env v.var_name r ;
       forget_name alloc v.var_name ;
-      emit buf "mov.u64 %s, %s;" r v.var_name ;
-      Hashtbl.replace alloc.arr_memspaces v.var_name SpaceLocal ;
-      Hashtbl.replace alloc.arr_elt_types v.var_name elt ;
-      emit_stmt buf alloc env body
+      with_binding alloc env v.var_name (Scalar r) (fun () ->
+          emit buf "mov.u64 %s, %s;" r v.var_name ;
+          Hashtbl.replace alloc.arr_memspaces v.var_name SpaceLocal ;
+          Hashtbl.replace alloc.arr_elt_types v.var_name elt ;
+          emit_stmt buf alloc env body)
   | SLet (v, EArrayCreate (_, _, Global), _) ->
       unsupported
         (Printf.sprintf
