@@ -82,6 +82,11 @@ type reg_alloc = {
   mutable label : int;
   arr_elt_types : (string, elttype) Hashtbl.t;
   arr_memspaces : (string, arr_space) Hashtbl.t;
+  declared_arrays : (string, unit) Hashtbl.t;
+      (** Every array name declared as [.shared] or [.local] in this kernel,
+          never restored when a binding's scope ends: PTX symbols are
+          function-scoped, so two sibling declarations with the same name would
+          emit two definitions. *)
   const_vars : (string, int) Hashtbl.t;
       (** Variables bound to an int32 literal by an immutable [let], by name.
           Lets an array index [v + e] fold the literal into the access's

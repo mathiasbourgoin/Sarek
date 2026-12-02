@@ -159,6 +159,27 @@ let array_shadow_kernel space name =
     kern_body = body;
   }
 
+(* Two sibling arrays with the same name must still be rejected: PTX symbols
+   are function-scoped, so the duplicate guard may not forget a declaration
+   when that declaration's scope ends. *)
+let sibling_duplicate_arrays_kernel space name =
+  let _o, o_decl = vec_param "o" TInt32 in
+  let a1 = make_var "a" (TArray (TInt32, space)) in
+  let a2 = make_var "a" (TArray (TInt32, space)) in
+  let body =
+    SSeq
+      [
+        SLet (a1, EArrayCreate (TInt32, i32 4, space), SEmpty);
+        SLet (a2, EArrayCreate (TInt32, i32 4, space), SEmpty);
+      ]
+  in
+  {
+    default_kernel with
+    kern_name = name;
+    kern_params = [o_decl];
+    kern_body = body;
+  }
+
 (* ------------------------------------------------------------------------- *)
 (* Interpreter oracle                                                        *)
 (* ------------------------------------------------------------------------- *)
@@ -404,6 +425,13 @@ let test_array_shadow_ptx label k =
   | _ ->
       Alcotest.failf "%s: could not identify the mul result / array base" label
 
+let test_sibling_duplicate_arrays label k =
+  match ptx_of k with
+  | _ ->
+      Alcotest.fail
+        (label ^ ": sibling arrays with the same name must be rejected")
+  | exception Sarek_codegen.Sarek_ir_ptx_types.Ptx_codegen_error _ -> ()
+
 (* ------------------------------------------------------------------------- *)
 
 let () =
@@ -459,5 +487,22 @@ let () =
               test_array_shadow_ptx
                 "local array"
                 (array_shadow_kernel Local "local_array_shadows_let"));
+        ] );
+      ( "sibling array names",
+        [
+          Alcotest.test_case
+            "PTX: duplicate shared declarations are rejected"
+            `Quick
+            (fun () ->
+              test_sibling_duplicate_arrays
+                "shared duplicate"
+                (sibling_duplicate_arrays_kernel Shared "sibling_shared"));
+          Alcotest.test_case
+            "PTX: duplicate local declarations are rejected"
+            `Quick
+            (fun () ->
+              test_sibling_duplicate_arrays
+                "local duplicate"
+                (sibling_duplicate_arrays_kernel Local "sibling_local"));
         ] );
     ]
