@@ -1265,8 +1265,7 @@ let destroy_event (ev : event) : unit =
     Refused ([Invalid_argument]): [length] outside [1 .. Int32.max_int] (kernels
     index with int32; split larger caches over several vectors) and custom
     (record) kinds. Refused ([Feature_not_supported]): backends without ranged
-    copies (OpenCL, WebGPU), where nothing but a kernel could ever fill the
-    vector. *)
+    copies (WebGPU), where nothing but a kernel could ever fill the vector. *)
 let create_device_only (type a b) (dev : Device.t) (kind : (a, b) Vector.kind)
     (length : int) : (a, b) Vector.t =
   if length < 1 || length > Int32.to_int Int32.max_int then
@@ -1286,8 +1285,8 @@ let create_device_only (type a b) (dev : Device.t) (kind : (a, b) Vector.kind)
   if not B.Async.support.ranged_copy then
     refuse_capability
       ~backend:B.name
-      "device-only vectors (they need ranged copies, implemented on HIP, CUDA, \
-       Metal, Vulkan, Native and Interpreter only)" ;
+      "device-only vectors (they need ranged copies, implemented on every \
+       backend but WebGPU)" ;
   let vec =
     if dev.capabilities.is_cpu then Vector.create kind length
     else Vector.create_device_only_record kind dev length
@@ -1915,7 +1914,8 @@ let staged_copy st ~(dev : Device.t) ~(stream : stream) ~src_addr ~byte_size
     HIP, CUDA: as above. Native, Interpreter, Metal, Vulkan (no asynchronous
     copies): a synchronous {!copy_to_device}, complete on return (on Metal it
     first waits for kernels that use [dst]; on Vulkan for every pending launch
-    of the device). OpenCL, WebGPU: [Feature_not_supported]. *)
+    of the device). OpenCL supports synchronous copies without [~stream]; a
+    stream-ordered copy is refused. WebGPU: [Feature_not_supported]. *)
 let stage_to_device (type a b) ?(stream : stream option)
     (src : (a, b, Bigarray.c_layout) Bigarray.Array1.t) ~(dst : (a, b) Vector.t)
     ~(dst_offset : int) : unit =

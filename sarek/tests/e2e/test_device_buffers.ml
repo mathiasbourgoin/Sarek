@@ -6,8 +6,8 @@
 (******************************************************************************
  * Device-only vectors, ranged/async copies, pinned memory, stream launches and
  * events on every device this test links: the full suite on the CPU backends
- * (Native, Interpreter) and on CUDA, Metal and Vulkan devices; the capability
- * refusal on OpenCL devices. HIP runs the same suite from
+ * (Native, Interpreter) and on CUDA, Metal and Vulkan devices; synchronous
+ * ranged transfers on OpenCL devices. HIP runs the same suite from
  * sarek-hip/test/test_hip_device_buffers.exe.
  ******************************************************************************)
 
@@ -46,7 +46,7 @@ let () =
       match d.framework with
       | "Native" | "Interpreter" | "CUDA/PTX" | "CUDA/C" | "Metal" | "Vulkan" ->
           Suite.run_on d
-      | "OpenCL" -> Suite.check_refused d
+      | "OpenCL" -> Suite.run_sync_ranged_on d
       | other -> Printf.printf "  [%s] skipped\n" other)
     devices ;
   exit (Suite.exit_code ())

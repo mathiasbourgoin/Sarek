@@ -1,6 +1,7 @@
 (tests
  (names
   test_opencl_error
+  test_opencl_ranged_copy
   test_sarek_ir_opencl
   test_opencl_cache_two_kernels
   test_opencl_disk_cache
@@ -12,6 +13,13 @@
   test_opencl_device_sync_streams
   test_opencl_device_state_race
   test_opencl_warp_capability)
- (libraries sarek_opencl sarek_ir sarek_backend_error alcotest str unix)
+ (libraries
+  sarek_opencl
+  sarek_ir
+  sarek_backend_error
+  alcotest
+  ctypes
+  str
+  unix)
  (instrumentation
   (backend bisect_ppx)))
