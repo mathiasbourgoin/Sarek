@@ -1,0 +1,187 @@
+(******************************************************************************)
+(* SPDX-License-Identifier: CECILL-B                                          *)
+(* SPDX-FileCopyrightText: 2026 Mathias Bourgoin <mathias.bourgoin@gmail.com> *)
+(******************************************************************************)
+
+(** Issue #573: the [SFor] lowering compared the loop counter with the bound in
+    the header and then incremented unconditionally, so a runtime bound of
+    [Int32.max_int] wrapped the counter to [min_int] and the signed guard never
+    fired. The emitter now exits as soon as the counter equals the bound, so it
+    never steps past it. The Interpreter had the same wrap bug and is fixed the
+    same way, which lets it stay the value oracle at the boundary bounds. *)
+
+open Sarek_ir_types
+open Sarek_codegen
+module Interp = Sarek.Sarek_ir_interp
+
+let ir_of (_, kirc) =
+  match kirc.Sarek.Kirc_types.body_ir with
+  | Some ir -> ir
+  | None -> failwith "kernel has no IR"
+
+let ptx_of ir = Sarek_ir_ptx.generate ~sm_target:"sm_75" ~block:(1, 1, 1) ir
+
+(* Bodies are left empty on purpose: neither loop may be unrolled (the bounds
+   are runtime parameters and there is no global load). *)
+let count_up =
+  [%kernel
+    fun (o : int32 vector) (lo : int32) (hi : int32) ->
+      let acc = mut 0l in
+      for _i = lo to hi do
+        acc := acc + 1l
+      done ;
+      o.(0l) <- acc]
+
+let count_down =
+  [%kernel
+    fun (o : int32 vector) (hi : int32) (lo : int32) ->
+      let acc = mut 0l in
+      for _i = hi downto lo do
+        acc := acc + 1l
+      done ;
+      o.(0l) <- acc]
+
+(* The arguments follow the kernel's parameter order (after [o]). *)
+let run_count ir params =
+  let out = Array.make 1 (Interp.VInt32 0l) in
+  Interp.run_kernel
+    ir
+    ~block:(1, 1, 1)
+    ~grid:(1, 1, 1)
+    (("o", Interp.ArgArray out)
+    :: List.map
+         (fun (n, v) -> (n, Interp.ArgScalar (Interp.VInt32 (Int32.of_int v))))
+         params) ;
+  match out.(0) with
+  | Interp.VInt32 n -> Int32.to_int n
+  | _ -> Alcotest.fail "o[0] is not an int32"
+
+let test_interp_up () =
+  Alcotest.(check int)
+    "a runtime [max_int - 1, max_int] loop runs its two iterations"
+    2
+    (run_count
+       (ir_of count_up)
+       [
+         ("lo", Int32.to_int Int32.max_int - 1);
+         ("hi", Int32.to_int Int32.max_int);
+       ])
+
+let test_interp_down () =
+  Alcotest.(check int)
+    "a runtime [min_int + 1, min_int] downto loop runs its two iterations"
+    2
+    (run_count
+       (ir_of count_down)
+       [
+         ("hi", Int32.to_int Int32.min_int + 1);
+         ("lo", Int32.to_int Int32.min_int);
+       ])
+
+(* ------------------------------------------------------------------------- *)
+(* PTX text check: no PTX executes on a CPU-only host, so pin the loop shape. *)
+(* ------------------------------------------------------------------------- *)
+
+let strip_semi s =
+  let s = String.trim s in
+  if s <> "" && s.[String.length s - 1] = ';' then
+    String.sub s 0 (String.length s - 1)
+  else s
+
+let split_args s =
+  String.split_on_char ',' s |> List.map String.trim
+  |> List.filter (fun x -> x <> "")
+
+let fields line =
+  match String.index_opt line ' ' with
+  | None -> (line, [])
+  | Some i ->
+      ( String.sub line 0 i,
+        split_args (String.sub line (i + 1) (String.length line - i - 1)) )
+
+let is_incr_line line =
+  match fields (strip_semi line) with
+  | ("add.u32" | "sub.u32"), [dst; src; "1"] -> String.equal dst src
+  | _ -> false
+
+let loop_reg line =
+  match fields (strip_semi line) with
+  | ("add.u32" | "sub.u32"), dst :: _ -> dst
+  | _ -> ""
+
+let check_equality_guard label ptx =
+  let lines = Array.of_list (String.split_on_char '\n' ptx) in
+  let incr_i =
+    let rec find i =
+      if i >= Array.length lines then
+        Alcotest.failf "%s: no counter increment in the PTX" label
+      else if is_incr_line lines.(i) then i
+      else find (i + 1)
+    in
+    find 0
+  in
+  let r = loop_reg lines.(incr_i) in
+  Alcotest.(check bool) (label ^ ": found the counter register") true (r <> "") ;
+  let eq_i =
+    let rec find i =
+      if i >= incr_i then
+        Alcotest.failf
+          "%s: the counter is incremented without an equality guard against \
+           the bound (it can wrap past max_int/min_int)"
+          label
+      else
+        match fields (strip_semi lines.(i)) with
+        | "setp.eq.s32", _p :: a :: b :: _
+          when String.equal a r || String.equal b r ->
+            i
+        | _ -> find (i + 1)
+    in
+    find 0
+  in
+  let pred =
+    match fields (strip_semi lines.(eq_i)) with
+    | "setp.eq.s32", p :: _ -> p
+    | _ -> Alcotest.failf "%s: malformed equality guard" label
+  in
+  let target = "@" ^ pred ^ " bra" in
+  let guarded =
+    let rec find j =
+      if j >= incr_i then false
+      else
+        let t = String.trim lines.(j) in
+        String.length t >= String.length target
+        && String.sub t 0 (String.length target) = target
+        || find (j + 1)
+    in
+    find (eq_i + 1)
+  in
+  Alcotest.(check bool)
+    (label ^ ": the equality guard branches out before the increment")
+    true
+    guarded
+
+let test_ptx_up () = check_equality_guard "upto" (ptx_of (ir_of count_up))
+
+let test_ptx_down () = check_equality_guard "downto" (ptx_of (ir_of count_down))
+
+let () =
+  Alcotest.run
+    "ptx_for_max"
+    [
+      ( "runtime for bounded by max_int/min_int",
+        [
+          Alcotest.test_case "Interpreter: upto max_int" `Quick test_interp_up;
+          Alcotest.test_case
+            "Interpreter: downto min_int"
+            `Quick
+            test_interp_down;
+          Alcotest.test_case
+            "PTX: upto exits before incrementing past max_int"
+            `Quick
+            test_ptx_up;
+          Alcotest.test_case
+            "PTX: downto exits before decrementing past min_int"
+            `Quick
+            test_ptx_down;
+        ] );
+    ]

@@ -283,8 +283,11 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
           emit_stmt buf alloc env else_s ;
           emit_label buf l_merge)
   | SFor (v, start_e, stop_e, dir, body) ->
-      (* OCaml 'for i = a to b' is inclusive.
-         Loop structure: init; header: bounds-check; body; incr; bra header *)
+      (* OCaml 'for i = a to b' is inclusive. A test-then-increment header lets
+         the counter step from [b] to [b + 1]; with [Int32.max_int] that wraps
+         to [min_int] and the signed guard never fires (#573). Emit the
+         zero-trip check once, then run the body and exit as soon as the
+         counter equals the bound, so it never steps past it. *)
       let r_start = emit_operand buf alloc env "for-loop lower bound" start_e in
       let r_stop = emit_operand buf alloc env "for-loop upper bound" stop_e in
       let r_loop = new_u32 alloc in
@@ -294,13 +297,15 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
           record_let_facts alloc ~mutable_:true v (EConst CUnit) ;
           let l_header = new_label alloc in
           let l_exit = new_label alloc in
-          emit_label buf l_header ;
           let p = new_pred alloc in
           (match dir with
           | Upto -> emit buf "setp.gt.s32 %s, %s, %s;" p r_loop r_stop
           | Downto -> emit buf "setp.lt.s32 %s, %s, %s;" p r_loop r_stop) ;
           emit buf "@%s bra %s;" p l_exit ;
+          emit_label buf l_header ;
           emit_stmt buf alloc env body ;
+          emit buf "setp.eq.s32 %s, %s, %s;" p r_loop r_stop ;
+          emit buf "@%s bra %s;" p l_exit ;
           (match dir with
           | Upto -> emit buf "add.u32 %s, %s, 1;" r_loop r_loop
           | Downto -> emit buf "sub.u32 %s, %s, 1;" r_loop r_loop) ;

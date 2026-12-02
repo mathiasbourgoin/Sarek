@@ -192,6 +192,13 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- A runtime `for` bound of `Int32.max_int` (`min_int` for `downto`) made the loop spin forever: the
+  counter was incremented unconditionally, wrapped, and the signed bound test then never fired. The
+  PTX emitter now checks the zero-trip case once and exits as soon as the counter equals the bound,
+  so it never steps past it; the Interpreter had the same wrap and is fixed the same way. Tests:
+  `sarek/tests/unit/test_ptx_for_max.ml` (Interpreter oracle at both bounds, and a PTX check that
+  the equality guard branches out before the increment).
+
 - Signed integer `+`, `-`, `*`, unary `-` and `lsl` on `int32`/`int64` were printed as the plain C
   operators by the CUDA C (also HIP), OpenCL C and Metal generators, where overflow on a signed type
   is undefined behaviour (and `lsl` of a negative value too, before C++20), while the Interpreter
@@ -210,7 +217,7 @@ The sections below list the changes month by month.
   (wrapping them slowed a 3x3 convolution by 10 % and the WMMA GEMMs by about 25 % on the RX 7900
   XTX); an immutable `let` whose every use is index arithmetic (`let off = row * k + i * 4 in
   a.(off)`) is index arithmetic too. A kernel whose index arithmetic overflows int32 is outside the
-  contract, like a `for` bound of `max_int`. The `Int32`/`Int64` stdlib intrinsics `add`, `sub`,
+  contract. The `Int32`/`Int64` stdlib intrinsics `add`, `sub`,
   `mul`, `neg` and `shift_left` use the same forms, in both `Sarek_stdlib` and `Sarek_stdlib_meta`;
   `Int32.abs` and `Int64.abs` reinterpret the result of `abs` on its widened argument,
   `as_int(abs((int)(x)))` on OpenCL C (whose `abs` returns the unsigned type) and

@@ -706,3 +706,17 @@
  (package sarek)
  (modules test_ptx_stable_vars)
  (libraries sarek sarek.codegen spoc.ir spoc.registry alcotest))
+
+; Issue #573: a runtime for-loop bound at Int32.max_int (or min_int) must not
+; spin forever. CPU-only: the Interpreter is the value oracle and the PTX text
+; check pins the counter/guard shape, since no PTX executes here.
+
+(test
+ (name test_ptx_for_max)
+ (package sarek)
+ (modules test_ptx_for_max)
+ (libraries sarek sarek.interp sarek.codegen spoc.ir unix alcotest)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33)))
