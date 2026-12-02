@@ -19,6 +19,12 @@ let is_refusal f =
   ->
     true
 
+let is_invalid f =
+  try
+    f () ;
+    false
+  with Invalid_argument _ -> true
+
 let check_device device =
   let open Bigarray in
   let buffer = Backend.Memory.alloc device 8 int32 in
@@ -93,8 +99,8 @@ let check_device device =
   Alcotest.(check bool) "asynchronous copy refused" true refused ;
   Backend.Stream.destroy stream ;
   Backend.Memory.free buffer ;
-  (* An overlapping USE_HOST_PTR range is explicitly refused in both
-     directions, because OpenCL does not define this as a normal copy. *)
+  (* An overlapping USE_HOST_PTR range is a caller error in both directions
+     (OpenCL leaves the copy undefined): Invalid_argument, never a copy. *)
   let raw = Opencl_api.Device.get (Backend.Device.id device) in
   let align = raw.Opencl_api.Device.mem_base_addr_align in
   let backing = Array1.create int32 c_layout (8 + (align / 4) + 1) in
@@ -105,16 +111,20 @@ let check_device device =
   in
   if align > 0 then begin
     let a = aligned 0 in
-    Opencl_plugin_base.For_testing.host_ptr_on_any_device := true ;
-    let allocated = Backend.Memory.alloc_host_ptr device a int32 in
-    Opencl_plugin_base.For_testing.host_ptr_on_any_device := false ;
+    let allocated =
+      Opencl_plugin_base.For_testing.host_ptr_on_any_device := true ;
+      Fun.protect
+        ~finally:(fun () ->
+          Opencl_plugin_base.For_testing.host_ptr_on_any_device := false)
+        (fun () -> Backend.Memory.alloc_host_ptr device a int32)
+    in
     match allocated with
     | Error _ -> Alcotest.fail "aligned host allocation refused"
     | Ok alias ->
         Alcotest.(check bool)
           "aliased upload refused"
           true
-          (is_refusal (fun () ->
+          (is_invalid (fun () ->
                Backend.Async.host_to_device
                  ~src_ptr:(ptr a)
                  ~dst:alias
@@ -124,7 +134,7 @@ let check_device device =
         Alcotest.(check bool)
           "aliased download refused"
           true
-          (is_refusal (fun () ->
+          (is_invalid (fun () ->
                Backend.Async.device_to_host
                  ~src:alias
                  ~src_offset:4

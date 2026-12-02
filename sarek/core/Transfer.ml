@@ -1243,6 +1243,28 @@ let destroy_event (ev : event) : unit =
 
 (** {1 Device-only vectors} *)
 
+(** [true] iff [dev]'s backend hands out buffers that are the host array itself
+    ([alloc_zero_copy] succeeds: Native, Interpreter), so its device memory IS
+    host memory. [false] on every backend with memory of its own, OpenCL CPU
+    devices (pocl, Intel CPU runtime) included: [is_cpu] alone does not say
+    whether a buffer aliases host storage. Probed with a one-byte array whose
+    buffer is released at once. *)
+let device_memory_is_host_storage (dev : Device.t) : bool =
+  match Framework_registry.find_backend dev.framework with
+  | None -> false
+  | Some (module B : Framework_sig.BACKEND) -> (
+      let probe = Bigarray.Array1.create Bigarray.char Bigarray.c_layout 1 in
+      match
+        B.Memory.alloc_zero_copy
+          (B.Device.get dev.backend_id)
+          probe
+          Bigarray.char
+      with
+      | None -> false
+      | Some buf ->
+          B.Memory.free buf ;
+          true)
+
 (** Allocate a vector of [length] elements that lives only on [dev].
 
     On a GPU device no host storage is allocated at all: host element access
@@ -1257,10 +1279,12 @@ let destroy_event (ev : event) : unit =
     On Metal the buffer is a shared-storage MTLBuffer (Apple silicon unified
     memory): still no host mirror, and the same refusals apply.
 
-    On a CPU device (Native, Interpreter) device memory IS host memory — kernels
-    there read the vector's host storage — so the vector gets ordinary host
-    storage, aliased by its device buffer, and host element access works.
-    Portable code must not rely on that.
+    On a device whose memory IS host memory (Native, Interpreter; see
+    {!device_memory_is_host_storage}) kernels read the vector's host storage, so
+    the vector gets ordinary host storage, aliased by its device buffer, and
+    host element access works. Portable code must not rely on that. An OpenCL
+    CPU device (pocl, Intel CPU runtime) has buffers of its own, so it gets a
+    true device-only vector, like a GPU.
 
     Refused ([Invalid_argument]): [length] outside [1 .. Int32.max_int] (kernels
     index with int32; split larger caches over several vectors) and custom
@@ -1288,7 +1312,7 @@ let create_device_only (type a b) (dev : Device.t) (kind : (a, b) Vector.kind)
       "device-only vectors (they need ranged copies, implemented on every \
        backend but WebGPU)" ;
   let vec =
-    if dev.capabilities.is_cpu then Vector.create kind length
+    if device_memory_is_host_storage dev then Vector.create kind length
     else Vector.create_device_only_record kind dev length
   in
   ignore (ensure_buffer vec dev) ;
@@ -1427,8 +1451,10 @@ let bigarray_addr (ba : (_, _, Bigarray.c_layout) Bigarray.Array1.t) : nativeint
 
     [dst] must be device-current (see {!range_target}); a vector in [Both]
     becomes [Stale_CPU], so auto-sync later reads the device copy. Raises
-    [Invalid_argument] when the range does not fit, and [Feature_not_supported]
-    on backends without ranged copies. Slice the source with
+    [Invalid_argument] when the range does not fit (and, on OpenCL, when [src]
+    overlaps the host memory of a [CL_MEM_USE_HOST_PTR] buffer), and
+    [Feature_not_supported] on backends without ranged copies and on OpenCL with
+    [~stream] (OpenCL copies synchronously only). Slice the source with
     [Bigarray.Array1.sub].
 
     Pageable sources: HIP and CUDA stage a stream copy from pageable memory
@@ -1574,7 +1600,7 @@ let copy_to_host (type a b) ?(stream : stream option) ~(src : (a, b) Vector.t)
     when the byte range does not fit and in the other cases {!copy_to_host}
     refuses (host-authoritative or freed source, destroyed stream, stream of
     another device), and [Feature_not_supported] on backends without ranged
-    copies.
+    copies and on OpenCL with [~stream] (see {!copy_to_device} for OpenCL).
 
     Without [~stream] the copy has completed when the call returns. With it, the
     copy is enqueued and may still be running: until the stream has been

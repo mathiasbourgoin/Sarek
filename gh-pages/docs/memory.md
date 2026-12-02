@@ -17,15 +17,15 @@ module Transfer = Spoc_core.Transfer
 
 ## Which backend supports what
 
-| Capability | HIP | CUDA | Metal | Vulkan | Native, Interpreter | OpenCL, WebGPU |
-|---|---|---|---|---|---|---|
-| Device-only vectors, ranged copies | yes | yes | yes (shared MTLBuffer, `memcpy`) | yes (mapped `memcpy`, DMA from pinned memory, or staging) | yes (`memmove`) | refused |
-| Copies and launches on a stream | yes | yes | launches asynchronous on the stream's queue; copies complete on return | launches batched on the stream; copies complete on return | accepted, synchronous | refused |
-| Events: create, record, synchronize | yes | yes | yes (newest command buffer of the stream) | yes (fence) | trivially complete | yes (existing `Event`) |
-| `stream_wait_event`, `event_query` | yes | yes | wait implied by buffer tracking; query real | wait implied by the single queue and barriers; query real (`vkGetFenceStatus`) | trivially complete | refused |
-| Pinned host memory (`alloc_pinned`) | `hipHostMalloc` | `cuMemHostAlloc` | page-aligned host memory | driver-allocated mapped host memory (HOST_VISIBLE, HOST_COHERENT, HOST_CACHED when available); copies need no staging; works on every device, AMD included; unmapped when its device is destroyed | plain host memory | refused |
-| `register_host` | `hipHostRegister` | `cuMemHostRegister` (not on ZLUDA) | no-op | import of the pages around the range (same extension) | no-op | refused |
-| `stage_to_device` | asynchronous, staged | asynchronous, staged | synchronous ranged copy | synchronous ranged copy | synchronous ranged copy | refused |
+| Capability | HIP | CUDA | Metal | Vulkan | Native, Interpreter | OpenCL | WebGPU |
+|---|---|---|---|---|---|---|---|
+| Device-only vectors, ranged copies | yes | yes | yes (shared MTLBuffer, `memcpy`) | yes (mapped `memcpy`, DMA from pinned memory, or staging) | yes (`memmove`) | synchronous only (blocking `clEnqueueWriteBuffer`/`clEnqueueReadBuffer`), without `~stream` | refused |
+| Copies and launches on a stream | yes | yes | launches asynchronous on the stream's queue; copies complete on return | launches batched on the stream; copies complete on return | accepted, synchronous | refused | refused |
+| Events: create, record, synchronize | yes | yes | yes (newest command buffer of the stream) | yes (fence) | trivially complete | yes (existing `Event`) | yes (existing `Event`) |
+| `stream_wait_event`, `event_query` | yes | yes | wait implied by buffer tracking; query real | wait implied by the single queue and barriers; query real (`vkGetFenceStatus`) | trivially complete | refused | refused |
+| Pinned host memory (`alloc_pinned`) | `hipHostMalloc` | `cuMemHostAlloc` | page-aligned host memory | driver-allocated mapped host memory (HOST_VISIBLE, HOST_COHERENT, HOST_CACHED when available); copies need no staging; works on every device, AMD included; unmapped when its device is destroyed | plain host memory | refused | refused |
+| `register_host` | `hipHostRegister` | `cuMemHostRegister` (not on ZLUDA) | no-op | import of the pages around the range (same extension) | no-op | refused | refused |
+| `stage_to_device` | asynchronous, staged | asynchronous, staged | synchronous ranged copy | synchronous ranged copy | synchronous ranged copy | synchronous ranged copy | refused |
 
 "Refused" is `Backend_error (Plugin {error = Feature_not_supported _})`. Caller errors (bounds, wrong device, wrong location, freeing in-flight memory) raise `Invalid_argument`. Nothing silently falls back.
 

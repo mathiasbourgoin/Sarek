@@ -10,8 +10,12 @@
   on OpenCL devices instead of raising `Feature_not_supported`. Stream-ordered copies, pinned and
   registered host memory and launches on a stream are still refused with
   `Feature_not_supported`. A ranged copy whose host range overlaps the host memory of a
-  `CL_MEM_USE_HOST_PTR` buffer is refused too, because OpenCL leaves that copy undefined. WebGPU
-  is now the only backend without ranged copies. Tests: `sarek-opencl/test/test_opencl_ranged_copy.ml`
+  `CL_MEM_USE_HOST_PTR` buffer raises `Invalid_argument`, because OpenCL leaves that copy
+  undefined. WebGPU is now the only backend without ranged copies. `create_device_only` now
+  decides whether a vector keeps host storage from the backend (`Transfer.device_memory_is_host_storage`:
+  its `alloc_zero_copy` succeeds, i.e. Native and Interpreter), not from `is_cpu`: on an OpenCL CPU
+  device (pocl, Intel CPU runtime), whose buffers are separate allocations, the vector is device-only
+  like on a GPU instead of carrying an unaliased host mirror. Tests: `sarek-opencl/test/test_opencl_ranged_copy.ml`
   (bounds, sentinels, zero-byte copies, the stream and aliasing refusals) and the OpenCL arm of
   `sarek/tests/e2e/test_device_buffers.ml`.
 

@@ -132,12 +132,12 @@ let launch ?stream dev x y n =
 let test_device_only dev =
   let n = 1000 in
   let v = Transfer.create_device_only dev Vector.int32 n in
-  let on_gpu = not dev.Device.capabilities.is_cpu in
+  let on_gpu = not (Transfer.device_memory_is_host_storage dev) in
   check
     "device-only vector is device-resident"
     (match Vector.location v with Vector.GPU d -> d.id = dev.id | _ -> false) ;
   check
-    "is_device_only (true off-CPU; CPU devices keep host storage)"
+    "is_device_only (true unless device memory is host storage)"
     (Vector.is_device_only v = on_gpu) ;
   if on_gpu then begin
     check "Vector.get refused" (refuses_invalid (fun () -> Vector.get v 0)) ;
