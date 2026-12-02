@@ -355,7 +355,8 @@ let emit_locals buf shared_buf module_buf alloc (env : env) (locals : decl list)
           env_bind env name r ;
           emit buf "mov.u32 %s, %s;" r name ;
           Hashtbl.replace alloc.arr_memspaces name SpaceShared ;
-          Hashtbl.replace alloc.arr_elt_types name elt
+          Hashtbl.replace alloc.arr_elt_types name elt ;
+          Hashtbl.replace alloc.declared_arrays name ()
       | DParam _ -> ())
     locals
 

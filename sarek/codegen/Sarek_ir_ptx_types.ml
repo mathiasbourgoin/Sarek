@@ -77,6 +77,11 @@ type reg_alloc = {
   mutable label : int;
   arr_elt_types : (string, elttype) Hashtbl.t;
   arr_memspaces : (string, arr_space) Hashtbl.t;
+  declared_arrays : (string, unit) Hashtbl.t;
+      (** Every array name declared as [.shared] or [.local] in this kernel,
+          never restored when a binding's scope ends: PTX symbols are
+          function-scoped, so two sibling declarations with the same name would
+          emit two definitions. *)
   const_vars : (string, int) Hashtbl.t;
       (** [let v = <int32 literal>] bindings in scope, by name, so an index
           [v + e] folds the literal into an immediate offset. *)
@@ -160,6 +165,7 @@ let make_alloc () =
     label = 0;
     arr_elt_types = Hashtbl.create 8;
     arr_memspaces = Hashtbl.create 8;
+    declared_arrays = Hashtbl.create 8;
     const_vars = Hashtbl.create 8;
     range_vars = Hashtbl.create 8;
     stable_vars = Hashtbl.create 8;

@@ -136,11 +136,12 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
                  "shared array '%s' with non-literal size"
                  v.var_name)
       in
-      if Hashtbl.mem alloc.arr_memspaces v.var_name then
+      if Hashtbl.mem alloc.declared_arrays v.var_name then
         fail
           (Printf.sprintf
              "PTX codegen: duplicate shared array name '%s'"
              v.var_name) ;
+      Hashtbl.replace alloc.declared_arrays v.var_name () ;
       Buffer.add_string
         alloc.shared_decls
         (Printf.sprintf
@@ -178,11 +179,12 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
                  "local array '%s' with non-literal size"
                  v.var_name)
       in
-      if Hashtbl.mem alloc.arr_memspaces v.var_name then
+      if Hashtbl.mem alloc.declared_arrays v.var_name then
         fail
           (Printf.sprintf
              "PTX codegen: duplicate local array name '%s'"
              v.var_name) ;
+      Hashtbl.replace alloc.declared_arrays v.var_name () ;
       Buffer.add_string
         alloc.local_decls
         (Printf.sprintf
