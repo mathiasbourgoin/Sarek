@@ -432,10 +432,13 @@ and exec_stmt state env stmt =
         | Downto -> ((fun i -> Int32.sub i 1l), fun i s -> i >= s)
       in
       let i = ref start_val in
-      while cmp !i stop_val do
+      let running = ref (cmp !i stop_val) in
+      while !running do
         bind_var env v (VInt32 !i) ;
         exec_stmt state env body ;
-        i := incr !i
+        (* Do not step past the bound: with [Int32.max_int] (or [min_int]) the
+           increment wraps and the guard would never turn false (#573). *)
+        if Int32.equal !i stop_val then running := false else i := incr !i
       done
   | SMatch (e, cases) ->
       let v = eval_expr state env e in
