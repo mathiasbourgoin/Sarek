@@ -28,7 +28,7 @@ not dictated by the brief are marked *(agent decision)*.
 | Alignment? | None imposed; the backend copies bytes. The downstream engine's offsets are multiples of 4 and 4096. |
 | Host destination during a stream copy? | Undefined until the copy has completed (stream synchronised, an event recorded after it synchronised or queried complete, `flush`): reading it may observe old, new or mixed bytes; writing it races with the DMA. SPOC roots `dst` and `src` meanwhile and records `dst`'s byte range as in flight, so `free_pinned` / `unregister_host` of an overlapping pinned buffer are refused until then. HIP/CUDA may stage a stream copy into pageable memory through a driver bounce buffer and block the host call; use pinned memory when overlap matters. |
 | Location of `src`? | Unchanged (a read). |
-| Backends? | Those with ranged copies (HIP, CUDA, Metal, Vulkan, Native, Interpreter; Vulkan since specs/vulkan-async-api.md). WebGPU refuses with `Feature_not_supported` through `Async.device_to_host`, as for `copy_to_host`. OpenCL (since 2026-12) copies synchronously and refuses only with `~stream`. |
+| Backends? | Those with ranged copies (HIP, CUDA, Metal, Vulkan, Native, Interpreter; Vulkan since specs/vulkan-async-api.md). WebGPU refuses with `Feature_not_supported` through `Async.device_to_host`, as for `copy_to_host`. OpenCL (since 2026-12) copies synchronously; it refuses a copy with `~stream` (`Feature_not_supported`) and raises `Invalid_argument` for a nonempty copy whose host destination overlaps the storage of a `CL_MEM_USE_HOST_PTR` buffer. |
 
 ## User Story
 
