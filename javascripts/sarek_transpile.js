@@ -318268,7 +318268,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 7530 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 7532 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_cuda_coopmat_preamble:[N,N,N,F(1)*]
 (function
   (globalThis){
@@ -318295,7 +318295,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 7558 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 7560 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_cuda_coopmat_scale:[N,F(2),N,N,F(2),F(2),F(10)]
 (function
   (globalThis){
@@ -318466,7 +318466,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 7730 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 7732 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_cuda_coopmat:[N,F(2),N,F(1)*,F(1)*,F(1),F(1),F(1)*,F(1)*,F(2),F(3),F(1),F(1),F(1),F(1),F(2),N,F(1),F(1),F(1),F(1),F(2)*,F(1)*,F(1)*,F(1)*,F(2),F(3),N,F(2)*,F(1),F(4),F(4),F(1)*,F(9),F(11),F(11),F(6),F(4),F(2)]
 (function
   (globalThis){
@@ -319614,7 +319614,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 18323 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 18389 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_c_types:[F(3),F(1),F(1)*,F(1)*,F(1)*,F(3),F(2),F(2),F(2),F(1),F(1)*,F(1)*,F(1)*,F(2)*,F(2),F(3),F(3),F(1)*,F(2),F(1),F(3),F(2),F(2),F(4),F(1),F(3),F(2),F(4)]
 (function
   (globalThis){
@@ -320076,7 +320076,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 18786 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 18852 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_c_index:[F(2),F(2)*,F(2),F(5),F(4),F(3),F(3),F(4),F(3),F(4)]
 (function
   (globalThis){
@@ -320383,7 +320383,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 19094 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 19160 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_c_arith:[F(2),F(2),F(3),F(1),F(1)*,F(1)*,F(2),F(2),F(4),N,N,N,F(4),F(6),F(6),F(5)]
 (function
   (globalThis){
@@ -320826,7 +320826,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 19538 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 19604 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_opencl:[N,F(3),N,N,F(1),F(2),F(1),N,F(1),F(1)*,F(1),F(1),F(3),F(3),F(3),F(1),F(1)*,F(1)*,F(3),F(4),F(6),F(8),F(2),F(4),F(2),F(2),F(3),F(3),F(1),F(1),F(1),F(1),F(2),F(2),F(2),F(2),F(2),F(2),F(1),F(3),F(1),F(1)]
 (function
   (globalThis){
@@ -322585,7 +322585,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 21298 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 21364 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_metal_coopmat:[N,F(2),N,N,F(1),F(1),F(1)*,F(1)*,F(3),F(1),F(2),F(1),F(1)*,F(1),F(1)*,F(3),F(2)]
 (function
   (globalThis){
@@ -322972,7 +322972,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 21686 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 21752 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_metal:[N,F(3),F(2),F(1),F(1),F(1)*,F(1),F(1),F(1),F(3),F(3),F(3),F(1),F(1)*,F(4),F(1)*,F(3),F(1)*,F(6),F(7),F(7),F(4),F(1)*,F(1)*,F(6),F(3),F(2),F(4),F(3),F(1),F(1),N,F(1),F(3),F(1)]
 (function
   (globalThis){
@@ -324569,7 +324569,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 23284 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 23350 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_int_range:[N,F(1)*,F(2),F(3),F(2)*]
 (function
   (globalThis){
@@ -324691,7 +324691,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 23407 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 23473 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_glsl:[N,F(3),F(1),N,N,F(1),F(1),F(1),F(1),F(1),F(1),F(1)*,N,F(4),F(3),F(1),F(1)*,F(5),F(4),F(1)*,F(3),F(2),F(1)*,F(6),F(6),F(6),F(1),F(1),F(1)*,F(1),F(1)*,N,F(2),F(2),F(4),F(3),F(5),F(1),F(9),F(4),F(2),F(1),F(3),F(3),F(2),F(1),F(1),F(1),F(3),F(3),F(1),F(1),F(4),F(1),F(1),F(2),F(2),F(4),F(3)]
 (function
   (globalThis){
@@ -327229,7 +327229,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 25946 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 26012 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_f16_narrowing:[F(1),F(1),N,F(2),F(2),F(2)]
 (function
   (globalThis){
@@ -327876,7 +327876,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 26594 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 26660 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_cuda:[N,F(3),F(1),F(1),F(3),F(2),F(2),F(2),F(1),F(1),F(1),F(1),F(3),F(3),F(3),F(1),F(1)*,F(1)*,F(3),F(4),F(5),F(6),F(6),F(2),F(4),F(3),N,N,N,N,F(1),F(1),F(3),F(1)]
 (function
   (globalThis){
