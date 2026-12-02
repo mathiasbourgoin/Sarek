@@ -55,11 +55,16 @@ let refuse_aggregate_state_space_array ~what ~(name : string) (elt : elttype) :
 (** What the emitter knows about [let v = e] that lets an array index fold: a
     literal ([const_vars]), a register nobody writes ([stable_vars]), and
     [a + c] with [a] such a register ([affine_vars]). Called after [e] is
-    emitted. *)
+    emitted.
+
+    A name the kernel assigns anywhere ([alloc.assigned_vars]) gets no fact at
+    all: a folded use emitted before the write would still read the folded
+    register after the loop back-edge, so the later [forget_name] is too late.
+*)
 let record_let_facts alloc ~(mutable_ : bool) (v : var) (e : expr) : unit =
   let name = v.var_name in
   forget_name alloc name ;
-  if not mutable_ then begin
+  if (not mutable_) && not (Hashtbl.mem alloc.assigned_vars name) then begin
     (match range_of alloc e with
     | Some r -> Hashtbl.replace alloc.range_vars name r
     | None -> ()) ;
