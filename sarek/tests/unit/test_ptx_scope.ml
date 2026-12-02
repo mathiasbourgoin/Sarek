@@ -132,6 +132,33 @@ let nested_for_kernel () =
     },
     o )
 
+(* let i = n * 2 in
+   (create_array 4 <space> : i) ;
+   o.(i) <- 7
+   The specialized shared/local array [SLet] arms bind the array base to [i];
+   it must not survive that scope either. *)
+let array_shadow_kernel space name =
+  let n = make_var "n" TInt32 in
+  let _o, o_decl = vec_param "o" TInt32 in
+  let i_let = make_var "i" TInt32 in
+  let i_arr = make_var "i" (TArray (TInt32, space)) in
+  let body =
+    SLet
+      ( i_let,
+        EBinop (Mul, EVar n, i32 2),
+        SSeq
+          [
+            SLet (i_arr, EArrayCreate (TInt32, i32 4, space), SEmpty);
+            SAssign (LArrayElem ("o", EVar i_let), i32 7);
+          ] )
+  in
+  {
+    default_kernel with
+    kern_name = name;
+    kern_params = [DParam (n, None); o_decl];
+    kern_body = body;
+  }
+
 (* ------------------------------------------------------------------------- *)
 (* Interpreter oracle                                                        *)
 (* ------------------------------------------------------------------------- *)
@@ -351,6 +378,32 @@ let test_nested_for_ptx () =
     2
     (List.length (loop_counters lines))
 
+(* The [mov.<w> %r, i] that binds the array symbol [i] to its base register. *)
+let array_base_reg lines =
+  List.find_map
+    (fun line ->
+      match tokens line with
+      | ("mov.u32" | "mov.u64") :: dst :: src :: _ when src = "i" -> Some dst
+      | _ -> None)
+    lines
+
+let test_array_shadow_ptx label k =
+  let ptx = ptx_of k in
+  let lines = lines_of ptx in
+  let idx, _ = one_store label ptx in
+  match (mul_dest lines, array_base_reg lines) with
+  | Some mul, Some base ->
+      Alcotest.(check string)
+        (label ^ ": store uses the outer [let i] register")
+        mul
+        idx ;
+      Alcotest.(check bool)
+        (label ^ ": store does not use the array base")
+        true
+        (idx <> base)
+  | _ ->
+      Alcotest.failf "%s: could not identify the mul result / array base" label
+
 (* ------------------------------------------------------------------------- *)
 
 let () =
@@ -389,5 +442,22 @@ let () =
             "PTX: store uses the outer loop counter"
             `Quick
             test_nested_for_ptx;
+        ] );
+      ( "array shadowing the let name",
+        [
+          Alcotest.test_case
+            "PTX: a shared array base does not outlive its scope"
+            `Quick
+            (fun () ->
+              test_array_shadow_ptx
+                "shared array"
+                (array_shadow_kernel Shared "shared_array_shadows_let"));
+          Alcotest.test_case
+            "PTX: a local array base does not outlive its scope"
+            `Quick
+            (fun () ->
+              test_array_shadow_ptx
+                "local array"
+                (array_shadow_kernel Local "local_array_shadows_let"));
         ] );
     ]
