@@ -444,6 +444,26 @@ let generate ?(sm_target = "sm_86") ?(soa_params = []) ?block (k : kernel) :
       | DParam (v, None) -> Hashtbl.replace alloc.stable_vars v.var_name ()
       | DParam (_, Some _) | DLocal _ | DShared _ -> ())
     k.kern_params ;
+  (* Address facts are recorded flow-insensitively, while a write after a folded
+     use reaches that use again through the loop back-edge. A name the kernel
+     assigns anywhere, or declares as a [DLocal]/[DShared], therefore gets no
+     fact: it is dropped from [stable_vars] here and [record_let_facts] refuses
+     to record any for it later. *)
+  List.iter
+    (fun name ->
+      Hashtbl.replace alloc.assigned_vars name () ;
+      Hashtbl.remove alloc.stable_vars name)
+    (Sarek_ir_for_bound.assigned_names k.kern_body) ;
+  List.iter
+    (function
+      | DLocal (v, _) ->
+          Hashtbl.replace alloc.assigned_vars v.var_name () ;
+          Hashtbl.remove alloc.stable_vars v.var_name
+      | DShared (name, _, _) ->
+          Hashtbl.replace alloc.assigned_vars name () ;
+          Hashtbl.remove alloc.stable_vars name
+      | DParam _ -> ())
+    (k.kern_params @ k.kern_locals) ;
   emit_locals body_buf shared_buf module_buf alloc env k.kern_locals ;
   emit_stmt body_buf alloc env k.kern_body ;
   Buffer.add_string body_buf "    ret;\n" ;

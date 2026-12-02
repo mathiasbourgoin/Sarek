@@ -38,3 +38,7 @@ val hoist_stmt : Sarek_ir_types.stmt -> Sarek_ir_types.stmt
 (** [stable ~assigned e] is [true] when [e] cannot change while a loop whose
     body assigns the variable names [assigned] runs (exposed for tests). *)
 val stable : assigned:string list -> Sarek_ir_types.expr -> bool
+
+(** Every variable name [s] assigns (the root of each [SAssign] l-value),
+    through every nested statement. *)
+val assigned_names : Sarek_ir_types.stmt -> string list
