@@ -640,3 +640,12 @@
   (pps sarek_ppx))
  (flags
   (:standard -w -33)))
+
+; A [let]/[for] binding leaking out of scope in the PTX statement emitter
+; (issue #572): the issue's three shadowing kernels. CPU-only; the Interpreter
+; is the value oracle and the PTX text pins which register the store indexes.
+
+(test
+ (name test_ptx_scope)
+ (modules test_ptx_scope)
+ (libraries sarek sarek.interp sarek.codegen sarek_ir alcotest))

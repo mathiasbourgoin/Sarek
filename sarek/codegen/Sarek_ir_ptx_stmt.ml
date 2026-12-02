@@ -89,6 +89,22 @@ let record_let_facts alloc ~(mutable_ : bool) (v : var) (e : expr) : unit =
     | _ -> ()
   end
 
+(** Bind [name] for the duration of [f], then put the previous entry back.
+
+    The address facts (#540) are scoped with the binding: a fact recorded for a
+    name whose binding has ended must not outlive it, or a later use of a
+    shadowed name folds through the dead binding. Saving them is not needed for
+    soundness — forgetting only loses an optimisation — and the name is only
+    shadowed by hand-built IR. *)
+let with_binding alloc env name b f =
+  let prev = Hashtbl.find_opt env name in
+  Hashtbl.replace env name b ;
+  Fun.protect f ~finally:(fun () ->
+      (match prev with
+      | Some p -> Hashtbl.replace env name p
+      | None -> Hashtbl.remove env name) ;
+      forget_name alloc name)
+
 (** {1 Statement emitter} *)
 
 let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
@@ -186,18 +202,23 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
          emit_expr's register); record/variant initializers bind their SROA
          register set. *)
       let b = emit_value buf alloc env e in
-      env_bind_binding env v.var_name b ;
-      record_let_facts alloc ~mutable_:false v e ;
-      emit_stmt buf alloc env body
+      with_binding alloc env v.var_name b (fun () ->
+          record_let_facts alloc ~mutable_:false v e ;
+          emit_stmt buf alloc env body)
   | SLetMut (v, e, body) ->
       (* Mutable binding: copy into fresh registers (leaf-wise for
          aggregates). Binding the initializer registers directly would alias
          them — `let mutable acc = y` followed by `acc <- …` would silently
          clobber y. *)
       let b_init = emit_value buf alloc env e in
-      env_bind_binding env v.var_name (copy_binding buf alloc b_init) ;
-      record_let_facts alloc ~mutable_:true v e ;
-      emit_stmt buf alloc env body
+      with_binding
+        alloc
+        env
+        v.var_name
+        (copy_binding buf alloc b_init)
+        (fun () ->
+          record_let_facts alloc ~mutable_:true v e ;
+          emit_stmt buf alloc env body)
   | SAssign (lv, e) -> emit_assign buf alloc env lv e
   | SIf (cond, then_s, else_opt) -> (
       let r_cond = emit_operand buf alloc env "if condition" cond in
@@ -225,22 +246,23 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
       let r_stop = emit_operand buf alloc env "for-loop upper bound" stop_e in
       let r_loop = new_u32 alloc in
       emit buf "mov.u32 %s, %s;" r_loop r_start ;
-      env_bind env v.var_name r_loop ;
-      record_let_facts alloc ~mutable_:true v (EConst CUnit) ;
-      let l_header = new_label alloc in
-      let l_exit = new_label alloc in
-      emit_label buf l_header ;
-      let p = new_pred alloc in
-      (match dir with
-      | Upto -> emit buf "setp.gt.s32 %s, %s, %s;" p r_loop r_stop
-      | Downto -> emit buf "setp.lt.s32 %s, %s, %s;" p r_loop r_stop) ;
-      emit buf "@%s bra %s;" p l_exit ;
-      emit_stmt buf alloc env body ;
-      (match dir with
-      | Upto -> emit buf "add.u32 %s, %s, 1;" r_loop r_loop
-      | Downto -> emit buf "sub.u32 %s, %s, 1;" r_loop r_loop) ;
-      emit buf "bra %s;" l_header ;
-      emit_label buf l_exit
+      with_binding alloc env v.var_name (Scalar r_loop) (fun () ->
+          env_bind env v.var_name r_loop ;
+          record_let_facts alloc ~mutable_:true v (EConst CUnit) ;
+          let l_header = new_label alloc in
+          let l_exit = new_label alloc in
+          emit_label buf l_header ;
+          let p = new_pred alloc in
+          (match dir with
+          | Upto -> emit buf "setp.gt.s32 %s, %s, %s;" p r_loop r_stop
+          | Downto -> emit buf "setp.lt.s32 %s, %s, %s;" p r_loop r_stop) ;
+          emit buf "@%s bra %s;" p l_exit ;
+          emit_stmt buf alloc env body ;
+          (match dir with
+          | Upto -> emit buf "add.u32 %s, %s, 1;" r_loop r_loop
+          | Downto -> emit buf "sub.u32 %s, %s, 1;" r_loop r_loop) ;
+          emit buf "bra %s;" l_header ;
+          emit_label buf l_exit)
   | SWhile (cond, body) ->
       let l_header = new_label alloc in
       let l_exit = new_label alloc in
