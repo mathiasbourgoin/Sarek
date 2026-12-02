@@ -1248,7 +1248,8 @@ let destroy_event (ev : event) : unit =
     host memory. [false] on every backend with memory of its own, OpenCL CPU
     devices (pocl, Intel CPU runtime) included: [is_cpu] alone does not say
     whether a buffer aliases host storage. Probed with a one-byte array whose
-    buffer is released at once. *)
+    buffer is released at once; [false] on WebGPU and unregistered frameworks.
+*)
 let device_memory_is_host_storage (dev : Device.t) : bool =
   match Framework_registry.find_backend dev.framework with
   | None -> false
@@ -1263,7 +1264,10 @@ let device_memory_is_host_storage (dev : Device.t) : bool =
       | None -> false
       | Some buf ->
           B.Memory.free buf ;
-          true)
+          true
+      (* WebGPU's [alloc_zero_copy] is not implemented and raises [Failure]:
+         its device memory is not host memory either. *)
+      | exception Failure _ -> false)
 
 (** Allocate a vector of [length] elements that lives only on [dev].
 
