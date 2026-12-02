@@ -518,7 +518,7 @@ module Opencl : Framework_sig.PLUGIN_BASE = struct
 
   let profiling_enabled = ref false
 
-  module Async = Framework_sig.Async_refused (struct
+  module Refused_async = Framework_sig.Async_refused (struct
     let backend = name
 
     type device = Device.t
@@ -529,6 +529,48 @@ module Opencl : Framework_sig.PLUGIN_BASE = struct
 
     type 'a buffer = 'a Memory.buffer
   end)
+
+  module Async = struct
+    include Refused_async
+
+    let support = {Framework_sig.no_async_support with ranged_copy = true}
+
+    let host_to_device ~src_ptr ~dst ~dst_offset ~byte_size ~stream =
+      match stream with
+      | Some _ ->
+          Refused_async.host_to_device
+            ~src_ptr
+            ~dst
+            ~dst_offset
+            ~byte_size
+            ~stream
+      | None ->
+          let state = get_state dst.Memory.device_id in
+          Opencl_api.Memory.host_to_device_range
+            state.queue
+            ~src_ptr
+            ~dst:dst.buf
+            ~dst_offset
+            ~byte_size
+
+    let device_to_host ~src ~src_offset ~dst_ptr ~byte_size ~stream =
+      match stream with
+      | Some _ ->
+          Refused_async.device_to_host
+            ~src
+            ~src_offset
+            ~dst_ptr
+            ~byte_size
+            ~stream
+      | None ->
+          let state = get_state src.Memory.device_id in
+          Opencl_api.Memory.device_to_host_range
+            state.queue
+            ~src:src.buf
+            ~src_offset
+            ~dst_ptr
+            ~byte_size
+  end
 
   let enable_profiling () = profiling_enabled := true
 

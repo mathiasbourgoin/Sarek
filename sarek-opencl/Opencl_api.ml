@@ -595,6 +595,58 @@ module Memory = struct
 
   let free buf = check "clReleaseMemObject" (clReleaseMemObject buf.handle)
 
+  (* Blocking ranged copies. A USE_HOST_PTR allocation may alias a caller's
+     pointer; OpenCL forbids overlapping host/buffer copies in that case.
+     Refuse rather than silently invoking undefined behaviour. *)
+  let check_range buf ~offset ~byte_size ~host =
+    let total = buf.size * buf.elem_size in
+    if
+      offset < 0 || byte_size < 0 || offset > total
+      || byte_size > total - offset
+    then invalid_arg "OpenCL ranged copy: out of bounds" ;
+    match buf.host_alias with
+    | Some base when byte_size > 0 ->
+        let stop = Nativeint.add host (Nativeint.of_int byte_size) in
+        let limit = Nativeint.add base (Nativeint.of_int total) in
+        if Nativeint.compare host limit < 0 && Nativeint.compare stop base > 0
+        then
+          Opencl_error.raise_error
+            (Opencl_error.feature_not_supported
+               "ranged copy overlapping CL_MEM_USE_HOST_PTR")
+    | _ -> ()
+
+  let host_to_device_range queue ~src_ptr ~dst ~dst_offset ~byte_size =
+    check_range dst ~offset:dst_offset ~byte_size ~host:src_ptr ;
+    if byte_size > 0 then
+      check
+        "clEnqueueWriteBuffer (range)"
+        (clEnqueueWriteBuffer
+           queue.CommandQueue.handle
+           dst.handle
+           cl_true
+           (Unsigned.Size_t.of_int dst_offset)
+           (Unsigned.Size_t.of_int byte_size)
+           (Ctypes.ptr_of_raw_address src_ptr)
+           Unsigned.UInt32.zero
+           (from_voidp cl_event null)
+           (from_voidp cl_event null))
+
+  let device_to_host_range queue ~src ~src_offset ~dst_ptr ~byte_size =
+    check_range src ~offset:src_offset ~byte_size ~host:dst_ptr ;
+    if byte_size > 0 then
+      check
+        "clEnqueueReadBuffer (range)"
+        (clEnqueueReadBuffer
+           queue.CommandQueue.handle
+           src.handle
+           cl_true
+           (Unsigned.Size_t.of_int src_offset)
+           (Unsigned.Size_t.of_int byte_size)
+           (Ctypes.ptr_of_raw_address dst_ptr)
+           Unsigned.UInt32.zero
+           (from_voidp cl_event null)
+           (from_voidp cl_event null))
+
   let host_to_device queue ~src ~dst =
     let src_bytes = Bigarray.Array1.size_in_bytes src in
     if

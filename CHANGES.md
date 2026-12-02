@@ -1,3 +1,20 @@
+## 2026-12
+
+### Added
+
+- OpenCL: synchronous ranged host/device copies. The OpenCL backend now reports
+  `ranged_copy` and implements `Async.host_to_device` / `Async.device_to_host` without a stream
+  as blocking `clEnqueueWriteBuffer` / `clEnqueueReadBuffer` at a byte offset on the device's
+  queue. `Transfer.create_device_only`, `copy_to_device`, `copy_bytes_to_device`,
+  `copy_ptr_to_device`, `copy_to_host`, `copy_bytes_to_host` and `stage_to_device` therefore work
+  on OpenCL devices instead of raising `Feature_not_supported`. Stream-ordered copies, pinned and
+  registered host memory and launches on a stream are still refused with
+  `Feature_not_supported`. A ranged copy whose host range overlaps the host memory of a
+  `CL_MEM_USE_HOST_PTR` buffer is refused too, because OpenCL leaves that copy undefined. WebGPU
+  is now the only backend without ranged copies. Tests: `sarek-opencl/test/test_opencl_ranged_copy.ml`
+  (bounds, sentinels, zero-byte copies, the stream and aliasing refusals) and the OpenCL arm of
+  `sarek/tests/e2e/test_device_buffers.ml`.
+
 ## 2026-11
 
 ### Fixed

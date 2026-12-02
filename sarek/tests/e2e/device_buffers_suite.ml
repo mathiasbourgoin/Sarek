@@ -1237,40 +1237,35 @@ let run_on (dev : Device.t) =
   Transfer.destroy_stream s ;
   test_staged_destroyed_stream dev
 
-(** On a backend without ranged copies every entry point refuses with the
-    capability error, never a fallback. *)
-let check_refused (dev : Device.t) =
+(** On a backend with synchronous ranged copies but without stream-ordered
+    copies or pinned memory (OpenCL): the synchronous cases run, and the
+    stream-ordered entry points and pinned allocation refuse with the capability
+    error, never a fallback. *)
+let run_sync_ranged_on (dev : Device.t) =
   Printf.printf
-    "  [%s] %s (refusing backend)\n%!"
+    "  [%s] %s (synchronous ranged copies only)\n%!"
     dev.Device.framework
     dev.Device.name ;
   test_non_blocking_create dev ;
-  check
-    "create_device_only refused (Feature_not_supported)"
-    (refuses_capability (fun () ->
-         Transfer.create_device_only dev Vector.int32 16)) ;
+  test_device_only dev ;
+  test_ranged dev ;
+  test_bytes_to_host dev ;
+  test_staged dev ;
   check
     "alloc_pinned refused (Feature_not_supported)"
     (refuses_capability (fun () -> Transfer.alloc_pinned dev Bigarray.char 16)) ;
   let v = Vector.create Vector.int32 16 in
   Vector.fill v 0l ;
   Transfer.to_device v dev ;
-  check
-    "ranged copy refused (Feature_not_supported)"
-    (refuses_capability (fun () ->
-         Transfer.copy_to_device (i32_ba 1 (fun _ -> 0l)) ~dst:v ~dst_offset:0)) ;
-  check
-    "copy_bytes_to_host refused (Feature_not_supported)"
-    (refuses_capability (fun () ->
-         Transfer.copy_bytes_to_host
-           ~src:v
-           ~src_byte_offset:0
-           (Bigarray.Array1.create Bigarray.char Bigarray.c_layout 4))) ;
-  check
-    "stage_to_device refused (Feature_not_supported)"
-    (refuses_capability (fun () ->
-         Transfer.stage_to_device (i32_ba 1 (fun _ -> 0l)) ~dst:v ~dst_offset:0)) ;
   let s = Transfer.create_stream dev in
+  check
+    "stream-ordered ranged copy refused (Feature_not_supported)"
+    (refuses_capability (fun () ->
+         Transfer.copy_to_device
+           ~stream:s
+           (i32_ba 1 (fun _ -> 0l))
+           ~dst:v
+           ~dst_offset:0)) ;
   check
     "launch on a stream refused before running (Feature_not_supported)"
     (refuses_capability (fun () -> launch ~stream:s dev v v 16)) ;

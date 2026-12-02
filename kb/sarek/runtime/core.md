@@ -99,7 +99,8 @@ launches asynchronous (`Metal_api.Pending`; `specs/metal-ranged-copies.md`,
   `CUDA_ERROR_OTHER`); everything else in the suite passes on ZLUDA.
 - Tests: `sarek/tests/e2e/device_buffers_suite.ml` (body),
   `sarek/tests/e2e/test_device_buffers.ml` (runtest: CPU backends, CUDA,
-  Metal; refusal on OpenCL/Vulkan), `sarek-hip/test/test_hip_device_buffers.ml`
+  Metal, Vulkan; synchronous ranged copies and the remaining refusals on
+  OpenCL), `sarek-hip/test/test_hip_device_buffers.ml`
   (alias `e2e-hip`), `sarek-hip/test/bench_hip_pinned_copy.ml` (alias
   `e2e-hip-bench`, information only), `spoc/framework/test/test_framework_sig.ml`
   (`Async_refused`, `Make_refs`).
