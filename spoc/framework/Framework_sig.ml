@@ -354,8 +354,9 @@ end) :
          ~backend:X.backend
          (op
         ^ " (ranged/async transfers, pinned host memory and stream ordering \
-           are implemented on HIP, CUDA, Metal, Vulkan, Native and Interpreter \
-           only)"))
+           are implemented on HIP, CUDA, Metal, Vulkan, Native and \
+           Interpreter; OpenCL has synchronous ranged copies only, without \
+           ~stream)"))
 
   let host_to_device ~src_ptr:_ ~dst:_ ~dst_offset:_ ~byte_size:_ ~stream:_ =
     refuse "ranged host-to-device copy"

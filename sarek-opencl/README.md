@@ -457,7 +457,7 @@ val Queue.finish : queue -> unit
 Synchronous ranged host/device copies are supported, with byte offsets at the
 backend boundary. Stream-ordered copies and pinned host memory are not yet
 implemented. A ranged copy whose host pointer overlaps a `CL_MEM_USE_HOST_PTR`
-allocation is explicitly refused; use a separate host buffer.
+allocation raises `Invalid_argument`; use a separate host buffer.
 
 ```ocaml
 (* Allocate device buffer *)

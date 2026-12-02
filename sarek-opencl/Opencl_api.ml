@@ -596,8 +596,9 @@ module Memory = struct
   let free buf = check "clReleaseMemObject" (clReleaseMemObject buf.handle)
 
   (* Blocking ranged copies. A USE_HOST_PTR allocation may alias a caller's
-     pointer; OpenCL forbids overlapping host/buffer copies in that case.
-     Refuse rather than silently invoking undefined behaviour. *)
+     pointer; OpenCL leaves a copy between overlapping host and buffer memory
+     undefined. That is a caller error (copy from a separate array), so it
+     raises Invalid_argument like the bounds check, never a silent copy. *)
   let check_range buf ~offset ~byte_size ~host =
     let total = buf.size * buf.elem_size in
     if
@@ -610,9 +611,9 @@ module Memory = struct
         let limit = Nativeint.add base (Nativeint.of_int total) in
         if Nativeint.compare host limit < 0 && Nativeint.compare stop base > 0
         then
-          Opencl_error.raise_error
-            (Opencl_error.feature_not_supported
-               "ranged copy overlapping CL_MEM_USE_HOST_PTR")
+          invalid_arg
+            "OpenCL ranged copy: the host range overlaps the memory of a \
+             CL_MEM_USE_HOST_PTR buffer; copy from a separate array"
     | _ -> ()
 
   let host_to_device_range queue ~src_ptr ~dst ~dst_offset ~byte_size =
