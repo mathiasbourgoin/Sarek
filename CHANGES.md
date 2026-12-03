@@ -499,7 +499,7 @@
   (an out-of-range index still reaches `Vector.get`/`Vector.set` and raises their `Invalid_argument`);
   a store still marks the device copy stale as `Vector.set` does. Other element types and
   non-Bigarray storage keep the accessor path. Not changed: superstep handling, arithmetic.
-  `bench_native_matvec` native, median of 15, alternating, RX 7900 XTX workstation load about 1: row 55.5 ms to
+  `bench_native_matvec` native, median of 15, alternating, load average about 1 on the RX 7900 XTX workstation: row 55.5 ms to
   29.5 ms, wave 189 ms to 140 ms, copy 4.0 ms to 2.9 ms; checksums identical.
   One observable difference: a float32/int32 vector argument with Bigarray host storage in `Stale_CPU` is now
   downloaded when the launch arguments are built, even if the kernel never reads it (it becomes
