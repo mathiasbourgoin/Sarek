@@ -1,0 +1,86 @@
+---
+layout: page
+title: Known Limitations
+---
+
+# Known Limitations
+
+This page lists the open issues that can change what a program computes, or that a new user is
+likely to meet, as of 2026-12-04. Each item cites its GitHub issue; check the issue for its
+current state before relying on this page, and see the
+[full list of open issues](https://github.com/mathiasbourgoin/Sarek/issues) for the rest. How
+each backend is tested is in the [backend matrix](backends.html#how-each-backend-is-tested).
+
+## Kernel language and numerics
+
+- **`let%shared` without a size** ([#450](https://github.com/mathiasbourgoin/Sarek/issues/450)).
+  `let%shared (tile : float32) = () in` takes its size from the block dimension. On OpenCL the
+  generated `__local float tile[get_local_size(0)]` is not a constant size and is rejected by
+  OpenCL C compilers; on WGSL the size is silently 256, which is wrong for a larger block. The
+  forms with an explicit constant size (`let%shared (tile : float32) = 256l`) are not affected.
+- **Bare `float`** ([#129](https://github.com/mathiasbourgoin/Sarek/issues/129)). The issue
+  reports that a bare `float` in kernel source does not have one meaning in every compiler
+  stage (`float64` in the type checker, four bytes in runtime type registration), and that the
+  memory space of an array type is ignored when types are unified.
+- **Float to `int32` conversion of infinity and NaN**
+  ([#531](https://github.com/mathiasbourgoin/Sarek/issues/531)). The result is unspecified
+  in OCaml (Interpreter), saturating on PTX, and undefined behaviour in the C-family
+  backends (CUDA/C, OpenCL, HIP, Metal). The differential tests cover finite values only.
+- **`Int32.abs` and `Int64.abs` on the minimum value**
+  ([#580](https://github.com/mathiasbourgoin/Sarek/issues/580)). The Interpreter and Native
+  wrap like OCaml. CUDA C and HIP print C `abs`/`llabs`, which is undefined for the minimum
+  value; the Metal spelling has not been checked with a Metal compiler.
+- **Barrier divergence check** ([#582](https://github.com/mathiasbourgoin/Sarek/issues/582)).
+  The analysis that rejects a `block_barrier ()` under thread-dependent control flow can accept
+  a kernel in which a helper's parameter has the same name as the helper itself. Do not treat
+  acceptance as proof that every barrier is reached by all threads.
+
+## Backends
+
+- **Metal atomics**
+  ([#562](https://github.com/mathiasbourgoin/Sarek/issues/562),
+  [#563](https://github.com/mathiasbourgoin/Sarek/issues/563),
+  [#571](https://github.com/mathiasbourgoin/Sarek/issues/571),
+  [#579](https://github.com/mathiasbourgoin/Sarek/issues/579)). `atomic_add` and
+  `atomic_add_int32` always cast to `threadgroup`, so they fail to compile on a global buffer;
+  `atomic_inc_global_int32`, `atomic_and_int32`, `atomic_or_int32`, `atomic_xor_int32`,
+  `atomic_exch_int32` and `atomic_cas_int32` are not lowered; and the other atomic emitters
+  use a fixed signed 32-bit type whatever the operand is. Kernels that use these atomics
+  cannot be generated for, or fail to compile on, Metal. `atomic_add_global_int32` is not
+  affected by #562.
+- **Vulkan host-memory import** ([#503](https://github.com/mathiasbourgoin/Sarek/issues/503)).
+  On one RX 7900 XTX workstation (RADV, Linux 7.1.2), importing host pages with
+  `Transfer.register_host` was followed by a kernel oops in `amdgpu_hmm_invalidate_gfx`. The
+  import is therefore off unless `SPOC_VULKAN_HOST_IMPORT=1` is set and is refused on AMD
+  drivers even then, unless a second, deliberately named variable is set. `alloc_pinned` does
+  not import and is not affected. See [Environment variables](environment.html).
+- **Vulkan asynchronous launches** ([#504](https://github.com/mathiasbourgoin/Sarek/issues/504)).
+  On the same machine, the `test_vulkan_async` test produced GPU page faults and ring resets.
+  The cause is unconfirmed and the issue is open. Launch batching (`SPOC_VULKAN_BATCH`, default
+  32) is on; `SPOC_VULKAN_BATCH=1` submits and waits at every launch and is the fallback if you
+  suspect it.
+
+## Device selection
+
+- **`Device.best` ignores `is_gpu`** ([#600](https://github.com/mathiasbourgoin/Sarek/issues/600)).
+  `Device.best ()` returns the first CUDA device, else the first OpenCL device even if it is a
+  CPU runtime, else the first device enumerated. On a machine with a HIP or Vulkan GPU and a
+  CPU-only OpenCL runtime (pocl, for example), `Device.best ()` and `Runtime.init_device ()`
+  return the OpenCL CPU device. Select the device you want, for example with
+  `Device.by_framework "HIP"`, or restrict the backends with `~frameworks`. WebGPU is not in the
+  default backend list either; see the same issue.
+
+## Disk cache
+
+OpenCL, HIP and Vulkan keep compiled kernels under `$XDG_CACHE_HOME/spoc` (or `~/.cache/spoc`).
+OpenCL and HIP entries are native code that the driver loads, so the directory is a trust
+boundary. Sarek creates it with mode 0700, uses it only if the current user owns it and group and
+others cannot write to it, and validates entry keys. Open hardening points
+([#587](https://github.com/mathiasbourgoin/Sarek/issues/587)): the parent directory is not
+checked, a symlink in the cache is followed, and the directory is checked before entries are
+opened, not at the moment they are opened. On a machine shared with other users, either run with
+`SAREK_DISK_CACHE=0`, which reads and writes no cache file, or keep `XDG_CACHE_HOME` under a
+directory only you control. The cache is never emptied
+([#586](https://github.com/mathiasbourgoin/Sarek/issues/586)); delete the `spoc` directory to
+clear it. The key, its limits and the variables are in
+[Environment variables](environment.html#compile-cache).

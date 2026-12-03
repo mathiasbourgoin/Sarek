@@ -5,76 +5,131 @@ title: Sarek Backends
 
 # Supported Backends
 
-Sarek is designed to be backend-agnostic. You write your kernel once in OCaml, and Sarek compiles it to the appropriate shading language (CUDA C, OpenCL C, GLSL, MSL) or executes it natively on the CPU.
+You write a kernel once in OCaml; Sarek generates CUDA PTX, CUDA C, HIP C++, OpenCL C, GLSL
+or Metal Shading Language from it, or runs it on the CPU. This page lists the backends, what
+each needs, and what has been tested on real hardware. It is the reference for choosing which
+`sarek-*` package to install.
 
-| Backend | Target | Status | Requirements |
-|---------|--------|--------|--------------|
-| **CUDA** | NVIDIA GPUs | Stable | NVIDIA Driver + CUDA Toolkit |
-| **OpenCL** | Multi-vendor (AMD, Intel, NVIDIA) | Stable | OpenCL Runtime / ICD |
-| **Vulkan** | Cross-platform (Linux, Windows, Android) | Stable | Vulkan SDK + glslangValidator |
-| **Metal** | Apple Silicon & Intel Macs | Stable | macOS 10.13+ |
-| **Native** | CPU (Multicore) | Stable | OCaml 5.4.0+ |
-| **Interpreter**| CPU (Debug) | Stable | None |
+A backend appears among the devices when its package is linked and registered with its `init ()`
+call (see [Getting Started](getting_started.html#using-sarek-in-a-dune-project)) and its driver
+is present. Driver requirements are in [GPU Driver Setup](gpu_setup.html).
 
-## CUDA Backend (`sarek-cuda`)
+| Backend | Framework name | Package | Target | Needs at run time |
+|---|---|---|---|---|
+| CUDA/PTX | `CUDA/PTX` | `sarek-cuda` | NVIDIA GPUs, and AMD GPUs through ZLUDA | NVIDIA driver |
+| CUDA/C | `CUDA/C` | `sarek-cuda` | NVIDIA GPUs, through NVRTC | NVIDIA driver and `libnvrtc` |
+| HIP | `HIP` | `sarek-hip` | AMD GPUs, through ROCm and hiprtc | ROCm runtime and hiprtc |
+| OpenCL | `OpenCL` | `sarek-opencl` | GPUs and CPUs of several vendors | OpenCL ICD loader and an implementation |
+| Vulkan | `Vulkan` | `sarek-vulkan` | GPUs, GLSL compiled to SPIR-V | Vulkan loader and driver, `glslangValidator` or `libshaderc` |
+| Metal | `Metal` | `sarek-metal` | Apple GPUs on macOS | the Metal framework |
+| Native | `Native` | `sarek` | CPU, parallel (OCaml 5 domains) | nothing |
+| Interpreter | `Interpreter` | `sarek` | CPU, sequential, for debugging | nothing |
 
-Targets NVIDIA GPUs using the CUDA Driver API and NVRTC (Runtime Compilation).
+`CUDA/PTX` is the default CUDA path; the CUDA family registers as two frameworks, and
+`Device.filter_cuda ()` matches both. `Device.init ()` enumerates backends in this order: CUDA,
+HIP, OpenCL, Vulkan, Metal, Native, Interpreter. Which device `Device.best ()` returns is
+explained in [Device and backend selection](device_selection.html#which-device-is-the-default).
 
-- **Features**: Shared memory, atomics, warp intrinsics, dynamic parallelism.
-- **Performance**: Native CUDA performance; uses JIT compilation to optimize for the specific GPU architecture.
-- **Setup**: Requires `libcuda.so` and `libnvrtc.so` in your library path.
+WGSL is a code-generation target, not a device; it is described at the end of this page.
 
-Build it from the repository (`dune build sarek-cuda`), list `sarek-cuda.plugin` in your `libraries`, and call `Sarek_cuda.Cuda_plugin.init ()` (CUDA/PTX, the default path) and, if you want the NVRTC path, `Sarek_cuda.Cuda_c_plugin.init ()` (CUDA/C) before `Device.init` (see [Getting Started](getting_started.html#using-sarek-in-a-dune-project)).
+## How each backend is tested
 
-## OpenCL Backend (`sarek-opencl`)
+"Executed" means a Sarek kernel ran on a device and its result was compared with a reference.
+The continuous integration (CI) runs one Linux cell (Ubuntu, OCaml 5.4.0, in a container) with
+no GPU and no macOS runner.
 
-Targets a wide range of devices including AMD GPUs, Intel integrated graphics, and FPGAs.
+| Backend | In CI | By hand, on hardware |
+|---|---|---|
+| Native, Interpreter | executed (unit and end-to-end tests) | |
+| OpenCL | executed on an Intel oneAPI CPU runtime (the `make e2e-fast` tests); OpenCL C also checked with `clang` | RX 7900 XTX (Mesa rusticl) |
+| CUDA/PTX | generated PTX assembled with `ptxas`, not executed | GTX 1070 (sm_61); RX 7900 XTX through ZLUDA |
+| CUDA/C | generated source compiled with NVRTC, not executed | not recorded in the documentation |
+| HIP | the OCaml backend is built and its tests are compiled; kernels are not compiled with hiprtc or executed | RX 7900 XTX (ROCm 7.2.4) and the Ryzen 9 7950X integrated GPU (gfx1036) |
+| Vulkan | generated GLSL validated with `glslangValidator`, not executed | RX 7900 XTX (RADV) |
+| Metal | not built on macOS, generated source not compiled, not executed | Apple M4 (macOS 15) |
+| WGSL | generated WGSL validated with `naga` | the in-browser [Learn course](../learn/) runs it on WebGPU |
 
-- **Features**: Work-group barriers, local memory, math intrinsics.
-- **Compatibility**: Tested on NVIDIA, AMD, and Intel platforms.
-- **Setup**: Requires an OpenCL ICD loader (e.g., `ocl-icd-libopencl1` on Linux).
+The hardware column comes from the measurements and notes in the repository
+([HIP report](https://github.com/mathiasbourgoin/Sarek/blob/main/docs/benchmarks/hip-vs-opencl-vulkan-2026-07-24.md),
+[matrix units](matrix.html), [performance notes](performance.html)). It records what was run,
+not a support guarantee: other GPUs, drivers and ROCm versions are untested. Open correctness
+issues per backend are in [Known limitations](known_limitations.html).
 
-Build it from the repository (`dune build sarek-opencl`), list `sarek-opencl.plugin` in your `libraries`, and call `Sarek_opencl.Opencl_plugin.init ()` before `Device.init` (see [Getting Started](getting_started.html#using-sarek-in-a-dune-project)).
+## CUDA backends (`sarek-cuda`)
 
-## Vulkan Backend (`sarek-vulkan`)
+Targets NVIDIA GPUs. `CUDA/PTX` emits PTX directly from the Sarek IR and loads it with the CUDA
+driver API; it does not need NVRTC, so it also works on stacks without it, such as ZLUDA.
+`CUDA/C` generates CUDA C and compiles it with NVRTC; it is registered separately by
+`Sarek_cuda.Cuda_c_plugin.init ()`.
 
-Uses GLSL compute shaders and SPIR-V for modern cross-platform GPU support.
+- **Features**: shared memory, barriers, atomics, `float64`, records and variants. The PTX
+  emitter's coverage and known gaps are in
+  [docs/ptx-emitter.md](https://github.com/mathiasbourgoin/Sarek/blob/main/docs/ptx-emitter.md).
+- **Setup**: [GPU Driver Setup](gpu_setup.html#cuda), including driver versions for recent
+  architectures.
 
-- **Pipeline**: Generates GLSL -> Compiles to SPIR-V (via `glslang` or `shaderc`) -> Executes on Vulkan.
-- **Features**: Push constants, SSBOs (Storage Buffers), specialization constants.
-- **Platform**: Ideal for modern Linux desktops, Android devices, and Windows.
+## HIP backend (`sarek-hip`)
 
-Build it from the repository (`dune build sarek-vulkan`), list `sarek-vulkan.plugin` in your `libraries`, and call `Sarek_vulkan.Vulkan_plugin.init ()` before `Device.init` (see [Getting Started](getting_started.html#using-sarek-in-a-dune-project)).
+Targets AMD GPUs through ROCm. It reuses the CUDA C generator (HIP C++ accepts the subset Sarek
+emits), compiles the source at run time with hiprtc into a code object and launches it with
+`hipModuleLaunchKernel`. ZLUDA is not involved.
 
-## Metal Backend (`sarek-metal`)
+- **Requirements and defaults**: the
+  [sarek-hip README](https://github.com/mathiasbourgoin/Sarek/blob/main/sarek-hip/README.md).
+  The ROCm runtime and hiprtc are opened at run time, so ROCm is not needed to build Sarek.
+- **Measurements**: compared with OpenCL and Vulkan on an RX 7900 XTX in the
+  [HIP report](https://github.com/mathiasbourgoin/Sarek/blob/main/docs/benchmarks/hip-vs-opencl-vulkan-2026-07-24.md).
+- **Compiled kernels** are cached on disk; see [Environment variables](environment.html#compile-cache).
+- A machine can list more than one HIP device: an integrated GPU appears next to a discrete one.
 
-Native support for Apple hardware (M1/M2/M3 chips) using Metal Shading Language (MSL).
+## OpenCL backend (`sarek-opencl`)
 
-- **Features**: Threadgroup memory, SIMD-group functions.
-- **Limitations**: No double precision (`float64`) support on most Apple hardware.
-- **Platform**: macOS and iOS only.
+Targets GPUs and CPUs through an OpenCL ICD loader.
 
-Build it from the repository (`dune build sarek-metal`), list `sarek-metal.plugin` in your `libraries`, and call `Sarek_metal.Metal_plugin.init ()` before `Device.init` (see [Getting Started](getting_started.html#using-sarek-in-a-dune-project)).
+- **Features**: work-group barriers, local memory, math intrinsics.
+- **CPU runtimes** count as OpenCL devices; the CI executes on one.
+- **Setup**: an ICD loader (for example `ocl-icd-libopencl1` on Debian and Ubuntu) and an
+  implementation for your device; see [GPU Driver Setup](gpu_setup.html#opencl).
 
-## Native CPU Backend (`sarek.native`)
+## Vulkan backend (`sarek-vulkan`)
 
-Executes kernels directly on the host CPU without GPU compilation.
+Generates GLSL compute shaders, compiles them to SPIR-V (with `glslangValidator` or the
+`libshaderc` library) and runs them through Vulkan.
 
-- **Mechanism**: Uses OCaml 5 Domains for parallel execution.
-- **Use Case**: High-performance fallback when no GPU is available, or for debugging logic with standard debuggers.
+- **Features**: storage buffers and push constants; launches are batched (`SPOC_VULKAN_BATCH`).
+- **Caveats**: host-memory import and asynchronous launches have open issues on AMD drivers; see
+  [Known limitations](known_limitations.html#backends).
+- Details: the
+  [sarek-vulkan README](https://github.com/mathiasbourgoin/Sarek/blob/main/sarek-vulkan/README.md).
 
-## Interpreter Backend (`sarek.interpreter`)
+## Metal backend (`sarek-metal`)
 
-Walks through the Sarek IR (Intermediate Representation) step-by-step.
+Generates Metal Shading Language for Apple GPUs on macOS.
 
-- **Use Case**: Deep debugging of kernel logic, verification of IR transformations, and educational purposes.
-- **Performance**: Slow (interpreted), but provides full visibility into execution.
+- **Features**: threadgroup memory, SIMD-group operations.
+- **Limitations**: no `float64` on Apple GPUs (`Sarek_df64` offers software extended precision
+  where a device has no usable `float64`); several atomics are not lowered, see
+  [Known limitations](known_limitations.html#backends).
+- **Tested** by hand on an Apple M4 only; there is no macOS runner in CI.
 
-## WebGPU / WGSL Codegen Target
+## Native CPU backend (`sarek.native`)
 
-Sarek includes a **WGSL** (WebGPU Shading Language) code-generation backend that emits compute shaders for browser-side execution via the WebGPU API.
+Runs kernels on the host CPU without GPU compilation, using OCaml 5 domains for parallelism. It
+is the fallback when no GPU is present, and a way to debug kernel logic with ordinary tools. It
+is part of the `sarek` package.
 
-- **Output**: WGSL source (`@compute @workgroup_size(...)` entry points)
-- **Deployment**: Runs in any modern browser with WebGPU support (Chrome/Chromium 113+)
-- **Note**: WGSL is a *transpiler target*, not a runtime device plugin — it does not appear in the device enumeration table above. Use it to ship kernel logic to the browser, combined with a JavaScript WebGPU host.
-- **Try it**: The live [Playground](/Sarek/playground.html) lets you transpile any Sarek kernel to WGSL instantly, and the [Learn course](/Sarek/learn/) runs kernels directly on your GPU via WebGPU.
+## Interpreter backend (`sarek.interpreter`)
+
+Evaluates the Sarek IR step by step on the CPU. Use it to debug kernel logic and to check IR
+transformations; it is slow by design.
+
+## WebGPU / WGSL code-generation target
+
+Sarek can emit **WGSL** (WebGPU Shading Language) compute shaders (`@compute @workgroup_size(...)`
+entry points) to run in a browser through a JavaScript WebGPU host.
+
+- **Not a device**: WGSL never appears in device enumeration. The WebGPU/JS backend and the
+  transpiler are in the optional `sarek-web` package.
+- **Browser requirement**: a browser with WebGPU (Chrome/Chromium 113 or later).
+- **Try it**: the [Playground](../playground.html) transpiles a Sarek kernel to WGSL, and the
+  [Learn course](../learn/) runs kernels on your GPU through WebGPU.

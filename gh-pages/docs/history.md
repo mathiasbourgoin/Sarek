@@ -8,7 +8,7 @@ title: Project History
 The SPOC and Sarek projects are the result of over a decade of research into high-level abstractions for GPGPU programming.
 
 ## Origins
-This work originated as part of **Mathias Bourgoin's PhD thesis** at the UPMC-LIP6 laboratory in Paris, France. The initial research was partially funded by the [OpenGPU](http://opengpu.net/) project.
+This work originated as part of **Mathias Bourgoin's PhD thesis** at the UPMC-LIP6 laboratory in Paris, France. The initial research was partially funded by the OpenGPU project.
 
 ## Development Timeline
 - **2011 - 2013**: Initial development at UPMC-LIP6 (Paris).

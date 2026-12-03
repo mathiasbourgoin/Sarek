@@ -64,7 +64,7 @@ Both must be set to exactly `1` (`Hip_shared.ml:51-53`). Set `SPOC_DISABLE_HIP=1
 | Epilogue fusion | on | off | off |
 | [Matrix rewrite](../gh-pages/docs/matrix.md) of GEMM-shaped kernels | on for integer products; float products only after the opt-ins in `Sarek_coopmat` | off | off (the Interpreter only through an explicit `Sarek_matrix.run`) |
 
-Epilogue fusion needs no grant on HIP (and Metal) because hiprtc is called with `-ffp-contract=off` placed after any option you add, so a merged kernel cannot be contracted into a different result (`Hip_rtc.ml:264-271`; policy in [docs/fp-contraction-policy.md](../docs/fp-contraction-policy.md)). Turn either off with `SAREK_OPT_DISABLE=window` and `SAREK_OPT_DISABLE=epilogue` (comma-separated, one-way); on other backends fusion needs the `Cross_kernel_contraction` grant. The consequences, including errors surfacing in a later call, are in [Launch window and fusion](../gh-pages/docs/performance.md).
+Epilogue fusion needs no grant on HIP (and Metal) because hiprtc is called with `-ffp-contract=off` placed after any option you add, so a merged kernel cannot be contracted into a different result (`Hip_rtc.ml:264-271`; policy in [docs/fp-contraction-policy.md](https://github.com/mathiasbourgoin/Sarek/blob/main/docs/fp-contraction-policy.md)). Turn either off with `SAREK_OPT_DISABLE=window` and `SAREK_OPT_DISABLE=epilogue` (comma-separated, one-way); on other backends fusion needs the `Cross_kernel_contraction` grant. The consequences, including errors surfacing in a later call, are in [Launch window and fusion](../gh-pages/docs/performance.md).
 
 ## Code-object cache
 
@@ -103,10 +103,10 @@ dune build @sarek-hip/test/e2e-hip
 
 runs the hardware tests; most skip themselves when no HIP device is present (`test_hip_backend.ml:139-142`). `dune runtest` runs only the tests that need no device (`test_hip_soa_refusal`, `test_hip_coopmat_probe`) and the cross-backend end-to-end tests under `sarek/tests/e2e/`, which use every device that registers. The benchmarks `sarek-hip/test/bench_*.ml` run under the separate `e2e-hip-bench` alias.
 
-Measurements against OpenCL and Vulkan on the RX 7900 XTX: [docs/benchmarks/hip-vs-opencl-vulkan-2026-07-24.md](../docs/benchmarks/hip-vs-opencl-vulkan-2026-07-24.md).
+Measurements against OpenCL and Vulkan on the RX 7900 XTX: [docs/benchmarks/hip-vs-opencl-vulkan-2026-07-24.md](https://github.com/mathiasbourgoin/Sarek/blob/main/docs/benchmarks/hip-vs-opencl-vulkan-2026-07-24.md).
 
 ## Related
 
 - [Memory and transfers](../gh-pages/docs/memory.md), [Launch window and fusion](../gh-pages/docs/performance.md)
 - [Device & Backend Selection](../gh-pages/docs/device_selection.md)
-- CUDA code on AMD through ZLUDA instead: see "AMD GPUs" in the [top-level README](../README.md#amd-gpus).
+- CUDA code on AMD through ZLUDA instead: see "AMD GPUs" in [GPU Driver Setup](../gh-pages/docs/gpu_setup.md#amd-gpus).

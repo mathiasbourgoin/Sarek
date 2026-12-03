@@ -5,7 +5,7 @@ title: Building Sarek from Source
 
 # Building and Testing Sarek
 
-Sarek is not yet published to the opam repository: build it from a clone of the repository, for use in your own project or for development.
+To use Sarek in a project, install it with opam (`opam install sarek`, plus the backend packages you need; see [Getting Started](getting_started.html#installation)). This page is for building from a clone of the repository, for development or to try a change.
 
 ## Prerequisites
 

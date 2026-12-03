@@ -11,15 +11,15 @@ title: FAQ
 No. While Sarek supports **CUDA** for NVIDIA hardware, it also supports **OpenCL** and **Vulkan**, which work on AMD GPUs, Intel Integrated Graphics, and even some FPGAs. If no GPU is available, Sarek can fall back to the **Native CPU** backend.
 
 ### Can I run Sarek on macOS?
-Yes. Sarek has a dedicated **Metal** backend for Apple Silicon (M1/M2/M3) and Intel-based Macs. It also supports OpenCL on macOS.
+Yes. Sarek has a dedicated **Metal** backend (`sarek-metal`). It has been tested by hand on an Apple M4 only; Intel-based Macs are untested. See [Backends](backends.html#how-each-backend-is-tested).
 
 ### Does Sarek work on Windows?
-Sarek has limited testing on Windows, but it should work via the OpenCL and Vulkan backends. Using **WSL2** is recommended for the best experience.
+Windows is not supported in this release: it is neither built nor tested in CI, and the runtime contains POSIX-only C code (POSIX threads). Under **WSL2** you get a Linux environment, but that setup has not been tested either.
 
 ## Technical Questions
 
 ### What is the overhead of using OCaml for GPU programming?
-Sarek uses a JIT compilation approach for GPU backends. The logic you write in OCaml is compiled into native GPU code (CUDA C, GLSL, etc.). Once the kernel is compiled and cached, the execution performance is comparable to hand-written C/CUDA code.
+Sarek uses a JIT compilation approach for GPU backends. The logic you write in OCaml is compiled into native GPU code (CUDA C, GLSL, etc.). Once the kernel is compiled and cached, it runs as native device code; Sarek adds no interpretation layer on the GPU backends. No comparison with hand-written C or CUDA is published.
 
 ### Does the OCaml Garbage Collector interfere with the GPU?
 No. The GPU has its own memory. Data is explicitly transferred between the OCaml heap and the GPU memory via `Vector` objects. The GC manages the OCaml "handle" to the GPU memory, but does not touch the data residing on the device.
@@ -66,7 +66,7 @@ Use the device info utility:
 dune exec -- sarek-device-info
 ```
 
-This shows all detected devices across all backends (CUDA, OpenCL, Vulkan, Metal, Native, Interpreter) with their capabilities.
+This shows all detected devices across all backends (CUDA, HIP, OpenCL, Vulkan, Metal, Native, Interpreter) with their capabilities.
 
 ## Troubleshooting
 

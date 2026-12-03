@@ -30,6 +30,22 @@ Follow standard OCaml best practices:
 - Test error paths
 - Include e2e tests for backend changes
 
+### Supported API and stability
+
+The supported modules and the versioning policy are declared in the
+[Supported API and stability](https://mathiasbourgoin.github.io/Sarek/docs/supported_api.html)
+page (source: `gh-pages/docs/supported_api.md`). Releases are numbered by date (`YYYYMMDD`) with no
+compatibility promise; the supported modules are the kernel language, `Sarek_stdlib`,
+`Spoc_core.Device`, `Vector` and `Transfer`, the `Sarek.Execute` launch entry points used in the
+guides, the backend `init ()` functions, and the package, library and environment-variable names.
+Everything else is internal.
+
+- A change that breaks a supported module needs an entry in `CHANGES.md` that says what to change
+  in a caller; a change to an internal module does not.
+- A new module meant for users has an `.mli` file and a guide page, and is added to the supported
+  list only on purpose. A module without an `.mli` is not thereby supported.
+- If you change the supported list, update `README.md` and `gh-pages/docs/supported_api.md` together.
+
 ### Build and Test
 
 ```bash
