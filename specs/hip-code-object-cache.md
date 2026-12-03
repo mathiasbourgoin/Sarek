@@ -24,7 +24,7 @@ A HIP kernel compiled by hiprtc in one process is loaded from disk by later proc
 | `gcnArchName` | `hipGetDevicePropertiesR0600`, read into a 4 KiB buffer at offset 1160 (measured with `offsetof`, ROCm 7.2.4 header); rejected unless the name at offset 0 equals `hipDeviceGetName` and the arch is `gfx<hex>[:features]` |
 | runtime, driver, hiprtc versions | `hipRuntimeGetVersion`, `hipDriverGetVersion`, `hiprtcVersion` |
 | `libhiprtc`, `libamd_comgr` size and mtime | the one live file per library in `/proc/self/maps` (basename prefix `libhiprtc.so` / `libamd_comgr.so`); comgr is loaded by the soname matching hiprtc's major (`.so.2` for 6, `.so.3` for 7) if hiprtc has not loaded it yet |
-| environment | `HIPRTC_COMPILE_OPTIONS_APPEND`, `HIPRTC_LINK_OPTIONS_APPEND`, `HIP_FORCE_SPIRV_CODEOBJECT`, `CLANG_CONFIG_PATH`, `AMD_COMGR_USE_VFS` (read by libhiprtc or libamd_comgr, ROCm 7.2), `HSA_OVERRIDE_GFX_VERSION`, `ROCM_PATH`, `HIP_PATH`, `HIP_PLATFORM` (value or unset) |
+| environment | `HIPRTC_COMPILE_OPTIONS_APPEND`, `HIPRTC_LINK_OPTIONS_APPEND`, `HIP_FORCE_SPIRV_CODEOBJECT`, `CLANG_CONFIG_PATH`, `AMD_COMGR_USE_VFS` (read by libhiprtc or libamd_comgr, ROCm 7.2), `GPU_ENABLE_WGP_MODE`, `HSA_OVERRIDE_GFX_VERSION`, `ROCM_PATH`, `HIP_PATH`, `HIP_PLATFORM` (value or unset), then every other set variable prefixed `HIPRTC_`, `HIP_`, `GPU_`, `AMD_`, `HSA_`, `ROCM_` or `CLANG_` except device-selection, logging and comgr-cache ones (`Hip_disk_cache.keyed_env_of`) |
 | options | `Hip_rtc.hiprtc_options` output as one length-prefixed value, so order and boundaries count |
 | kernel name, source | as given |
 
@@ -32,7 +32,7 @@ The device ordinal is not keyed (enumeration order is not stable). There is no `
 
 ## Residual risks (accepted)
 
-- A ROCm component changed without changing the versions or the size and mtime of libhiprtc and libamd_comgr (device libraries, HIP headers, `libhiprtc-builtins`, a rebuilt comgr restored with the same date and size, GPU firmware) leaves old entries in use. Delete `$XDG_CACHE_HOME/spoc` or run once with `SAREK_DISK_CACHE=0`.
+- A ROCm component changed without changing the versions or the size and mtime of libhiprtc and libamd_comgr (device libraries, HIP headers, `libhiprtc-builtins`, a rebuilt comgr restored with the same date and size, GPU firmware) leaves old entries in use. Delete `$XDG_CACHE_HOME/spoc` (running with `SAREK_DISK_CACHE=0` only skips the cache; the old entries stay and are used again once it is back on).
 - An object the driver accepts but that computes differently is not detected.
 - Entries are never evicted.
 
