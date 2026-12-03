@@ -489,7 +489,7 @@ jobs:
                   opam switch create ${{ matrix.ocaml-compiler }}; \
               fi && \
               eval $(opam env --switch=${{ matrix.ocaml-compiler }}) && \
-              opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git --set-default || true && \
+              opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git --this-switch --set-default || true && \
               opam update && \
               opam pin add -y dune ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-configurator ${{ env.DUNE_VERSION }} && \
