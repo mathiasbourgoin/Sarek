@@ -57,8 +57,8 @@ let keyed_env_vars =
     "HIPRTC_COMPILE_OPTIONS_APPEND";
     "HIPRTC_LINK_OPTIONS_APPEND";
     "HIP_FORCE_SPIRV_CODEOBJECT";
-    "CLANG_CONFIG_PATH";
     "AMD_COMGR_USE_VFS";
+    "RC_DEBUG_OPTIONS";
     "GPU_ENABLE_WGP_MODE";
     "HSA_OVERRIDE_GFX_VERSION";
     "ROCM_PATH";
@@ -66,7 +66,7 @@ let keyed_env_vars =
     "HIP_PLATFORM";
   ]
 
-let starts_with ~prefix s =
+let has_prefix ~prefix s =
   String.length s >= String.length prefix
   && String.sub s 0 (String.length prefix) = prefix
 
@@ -113,7 +113,7 @@ let keyed_env_of environment =
   let prefixed =
     pairs
     |> List.filter (fun (name, _) ->
-        List.exists (fun prefix -> starts_with ~prefix name) keyed_env_prefixes
+        List.exists (fun prefix -> has_prefix ~prefix name) keyed_env_prefixes
         && (not (List.mem name keyed_env_vars))
         && not (List.mem name unkeyed_env_vars))
     |> List.sort_uniq compare
@@ -181,10 +181,6 @@ let key (target : target) ~options ~name ~source =
 
 (** {1 Locating the loaded libraries} *)
 
-let has_prefix ~prefix s =
-  String.length s >= String.length prefix
-  && String.sub s 0 (String.length prefix) = prefix
-
 let deleted_suffix = " (deleted)"
 
 let has_suffix ~suffix s =
@@ -235,88 +231,228 @@ let file_id path =
 (** {1 Bypass}
 
     The key covers the source text, not the files the compiler reads besides it.
-    A compilation that may read such a file (a header, a response file, a
-    toolchain directory) neither reads nor writes the disk cache. The option
-    rule is an allowlist, so an option nobody thought of bypasses rather than
-    risking a stale object. *)
+    A compilation that may read such a file (a header, a profile, a bitcode
+    library, a response file, a toolchain directory) neither reads nor writes
+    the disk cache. The option rule is an allowlist of shapes, so an option
+    nobody thought of bypasses rather than risking a stale object. *)
 
-(** Option prefixes that cannot make the compiler read a file: macros,
-    optimisation and language levels, warnings, debug info, and [-f]/[-m] flags.
-    A [-f]/[-m] flag whose value holds a [/] or a [.] might name a file
-    ([-fprofile-use=x.prof]) and is not safe. *)
-let safe_option opt =
-  let starts prefix = has_prefix ~prefix opt in
-  let no_path () = not (String.contains opt '/' || String.contains opt '.') in
-  List.exists starts ["-D"; "-U"; "-O"; "-std="; "-W"; "-w"; "-g"]
-  || ((starts "-f" || starts "-m") && no_path ())
+let all_chars p s = String.for_all p s
 
-(** Whitespace-separated words of an option string such as
-    [HIPRTC_COMPILE_OPTIONS_APPEND]. *)
-let words s =
-  String.split_on_char
-    ' '
-    (String.map (function '\t' | '\n' -> ' ' | c -> c) s)
-  |> List.filter (( <> ) "")
+let is_lower_alnum c = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
 
-let is_space c = c = ' ' || c = '\t'
+let is_name_char c = is_lower_alnum c || c = '-'
 
-let drop_spaces s i =
-  let n = String.length s in
-  let rec go i = if i < n && is_space s.[i] then go (i + 1) else i in
-  go i
+(** Values of [-f]/[-m] flags that cannot be paths: no [/], no [.]. *)
+let is_value_char c =
+  is_name_char c || (c >= 'A' && c <= 'Z') || c = '_' || c = '+' || c = ','
+
+(** Words in a [-f]/[-m] flag name that mark a flag reading a file. *)
+let file_words =
+  [
+    "profile";
+    "list";
+    "file";
+    "module";
+    "bitcode";
+    "embed";
+    "dir";
+    "path";
+    "sanitize";
+    "plugin";
+    "pass";
+    "include";
+    "sysroot";
+    "config";
+    "prefix-map";
+  ]
 
 let contains ~sub s =
   let n = String.length s and k = String.length sub in
   let rec scan i = i + k <= n && (String.sub s i k = sub || scan (i + 1)) in
   scan 0
 
+(** [-fname] or [-fname=value] (and [-m]) whose name is lowercase letters,
+    digits and [-], holds none of {!file_words}, and whose value holds no path
+    character. *)
+let safe_flag body =
+  let name, value =
+    match String.index_opt body '=' with
+    | Some i ->
+        ( String.sub body 0 i,
+          Some (String.sub body (i + 1) (String.length body - i - 1)) )
+    | None -> (body, None)
+  in
+  name <> ""
+  && all_chars is_name_char name
+  && (not (List.exists (fun w -> contains ~sub:w name) file_words))
+  && match value with None -> true | Some v -> all_chars is_value_char v
+
+let rest ~prefix s =
+  String.sub s (String.length prefix) (String.length s - String.length prefix)
+
+(** Options that cannot make the compiler read a file:
+    - [-D...] and [-U...] (macros);
+    - [-O], [-O<letters or digits>];
+    - [-std=<letters, digits, +>];
+    - [-W<name>] with a lowercase name of letters, digits, [-] and an optional
+      [=value] of the same (so not [-Wp,...] nor [-Wa,...]); [-w]; [-g] and
+      [-g<letters, digits, ->];
+    - [-f]/[-m] flags accepted by {!safe_flag}. *)
+let safe_option opt =
+  let starts prefix = has_prefix ~prefix opt in
+  if starts "-D" || starts "-U" then true
+  else if starts "-O" then all_chars is_lower_alnum (rest ~prefix:"-O" opt)
+  else if starts "-std=" then
+    all_chars (fun c -> is_lower_alnum c || c = '+') (rest ~prefix:"-std=" opt)
+  else if opt = "-w" then true
+  else if starts "-W" then
+    let body = rest ~prefix:"-W" opt in
+    body <> "" && all_chars (fun c -> is_name_char c || c = '=') body
+  else if starts "-g" then all_chars is_name_char (rest ~prefix:"-g" opt)
+  else if starts "-f" then safe_flag (rest ~prefix:"-f" opt)
+  else if starts "-m" then safe_flag (rest ~prefix:"-m" opt)
+  else false
+
+(** Whitespace-separated words of an option string such as
+    [HIPRTC_COMPILE_OPTIONS_APPEND]. *)
+let words s =
+  String.split_on_char
+    ' '
+    (String.map (function '\t' | '\n' | '\r' -> ' ' | c -> c) s)
+  |> List.filter (( <> ) "")
+
+let is_space c = c = ' ' || c = '\t' || c = '\012' || c = '\011'
+
+let drop_spaces s i =
+  let n = String.length s in
+  let rec go i = if i < n && is_space s.[i] then go (i + 1) else i in
+  go i
+
+(** The source as the preprocessor splits it into lines: [\r\n] and a lone [\r]
+    end a line, and a backslash-newline is removed (a line splice). *)
+let logical_lines source =
+  let b = Buffer.create (String.length source) in
+  let n = String.length source in
+  let rec go i =
+    if i < n then
+      match source.[i] with
+      | '\r' when i + 1 < n && source.[i + 1] = '\n' ->
+          Buffer.add_char b '\n' ;
+          go (i + 2)
+      | '\r' ->
+          Buffer.add_char b '\n' ;
+          go (i + 1)
+      | '\\' when i + 1 < n && source.[i + 1] = '\n' -> go (i + 2)
+      | '\\' when i + 2 < n && source.[i + 1] = '\r' && source.[i + 2] = '\n' ->
+          go (i + 3)
+      | c ->
+          Buffer.add_char b c ;
+          go (i + 1)
+  in
+  go 0 ;
+  String.split_on_char '\n' (Buffer.contents b)
+
+(** Skip blanks and block comments [/* ... */] that close on this line. *)
+let rec skip_blanks_and_comments line i =
+  let i = drop_spaces line i in
+  let n = String.length line in
+  if i + 1 < n && line.[i] = '/' && line.[i + 1] = '*' then
+    let rec close j =
+      if j + 1 >= n then None
+      else if line.[j] = '*' && line.[j + 1] = '/' then Some (j + 2)
+      else close (j + 1)
+    in
+    match close (i + 2) with
+    | Some j -> skip_blanks_and_comments line j
+    | None -> n
+  else i
+
 let file_directives = ["include_next"; "include"; "import"; "embed"]
 
-(** A preprocessor line ([#], optional blanks, then a file directive) whose
-    operand is not a system header [<...>] (not an absolute [</...>] either): a
-    quoted name, a macro, anything else. *)
+(** A preprocessor line ([#] or the digraph [%:], blanks and closed block
+    comments allowed around it) naming a file directive whose operand is not a
+    system header [<...>]: a quoted name, a macro, an absolute [</...>], a
+    [<...>] holding [..], or any [embed]. *)
 let reads_user_file line =
-  let i = drop_spaces line 0 in
   let n = String.length line in
-  if i >= n || line.[i] <> '#' then false
-  else
-    let i = drop_spaces line (i + 1) in
-    match
-      List.find_opt
-        (fun d ->
-          let k = String.length d in
-          i + k <= n && String.sub line i k = d)
-        file_directives
-    with
-    | None -> false
-    | Some d ->
-        let j = drop_spaces line (i + String.length d) in
-        not (j + 1 < n && line.[j] = '<' && line.[j + 1] <> '/')
-
-(** Environment variables that add include directories behind the options. *)
-let include_env_vars = ["CPATH"; "C_INCLUDE_PATH"; "CPLUS_INCLUDE_PATH"]
-
-(** [true] when the compilation may read files the key does not cover:
-    - a caller option outside {!safe_option}, or a word of
-      [HIPRTC_COMPILE_OPTIONS_APPEND] in [env] outside it;
-    - a non-empty [CPATH], [C_INCLUDE_PATH] or [CPLUS_INCLUDE_PATH] in [env];
-    - a source line [#include], [#include_next], [#import] or [#embed] (blanks
-      allowed around the [#]) whose operand is not [<...>], or any
-      [__has_include]. [env] is {!keyed_env}-shaped: [(name, value)] pairs. A
-      directive hidden by a comment between [#] and its name is not seen. *)
-let bypasses ?(env = []) ~options ~source () =
-  let value v = Option.join (List.assoc_opt v env) in
-  let append =
-    match value "HIPRTC_COMPILE_OPTIONS_APPEND" with
-    | Some s -> words s
-    | None -> []
+  let i = skip_blanks_and_comments line 0 in
+  let after_hash =
+    if i < n && line.[i] = '#' then Some (i + 1)
+    else if i + 1 < n && line.[i] = '%' && line.[i + 1] = ':' then Some (i + 2)
+    else None
   in
-  List.exists (fun o -> not (safe_option o)) (options @ append)
-  || List.exists
-       (fun v -> match value v with Some s -> s <> "" | None -> false)
-       include_env_vars
-  || contains ~sub:"__has_include" source
-  || List.exists reads_user_file (String.split_on_char '\n' source)
+  match after_hash with
+  | None -> false
+  | Some i -> (
+      let i = skip_blanks_and_comments line i in
+      match
+        List.find_opt
+          (fun d ->
+            let k = String.length d in
+            i + k <= n && String.sub line i k = d)
+          file_directives
+      with
+      | None -> false
+      | Some "embed" -> true
+      | Some d ->
+          let j = skip_blanks_and_comments line (i + String.length d) in
+          let operand = String.sub line j (n - j) in
+          not
+            (has_prefix ~prefix:"<" operand
+            && (not (has_prefix ~prefix:"</" operand))
+            && not (contains ~sub:".." operand)))
+
+(** Environment variables that add include directories, toolchain programs or a
+    configuration file behind the options: set and non-empty, they bypass. *)
+let bypass_env_vars =
+  [
+    "CPATH";
+    "C_INCLUDE_PATH";
+    "CPLUS_INCLUDE_PATH";
+    "OBJCPLUS_INCLUDE_PATH";
+    "COMPILER_PATH";
+    "CLANG_CONFIG_PATH";
+  ]
+
+(** Environment variables whose words are hiprtc options. *)
+let option_env_vars =
+  ["HIPRTC_COMPILE_OPTIONS_APPEND"; "HIPRTC_LINK_OPTIONS_APPEND"]
+
+(** Why this compilation does not use the disk cache, or [None] if it may:
+    - a caller option outside {!safe_option}, or a word of an {!option_env_vars}
+      variable in [env] outside it;
+    - a non-empty {!bypass_env_vars} variable in [env];
+    - a file directive {!reads_user_file} on a logical line of the source, or
+      any [__has_include] / [__has_embed]. [env] is [(name, value)] pairs. A
+      directive the preprocessor would only see after macro expansion of
+      something other than its operand (e.g. [_Pragma]) is not detected. *)
+let bypass_reason ?(env = []) ~options ~source () =
+  let value v = Option.join (List.assoc_opt v env) in
+  let env_words =
+    List.concat_map
+      (fun v -> Option.fold ~none:[] ~some:words (value v))
+      option_env_vars
+  in
+  match List.find_opt (fun o -> not (safe_option o)) (options @ env_words) with
+  | Some o -> Some (Printf.sprintf "option %S" o)
+  | None -> (
+      match
+        List.find_opt
+          (fun v -> match value v with Some s -> s <> "" | None -> false)
+          bypass_env_vars
+      with
+      | Some v -> Some (Printf.sprintf "environment variable %s" v)
+      | None ->
+          if
+            contains ~sub:"__has_include" source
+            || contains ~sub:"__has_embed" source
+          then Some "__has_include/__has_embed in the source"
+          else if List.exists reads_user_file (logical_lines source) then
+            Some "a file directive in the source"
+          else None)
+
+let bypasses ?env ~options ~source () =
+  Option.is_some (bypass_reason ?env ~options ~source ())
 
 (** {1 Entries} *)
 

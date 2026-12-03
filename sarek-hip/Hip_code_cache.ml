@@ -231,21 +231,37 @@ let target (device : device) ~env =
     bypass rule ({!Hip_disk_cache.bypasses}), or an identity that cannot be
     read. [options] are the caller's; the key is computed on the effective list.
     Never raises. *)
+let bypass_logged = Atomic.make false
+
+let log_bypass reason =
+  if Atomic.compare_and_set bypass_logged false true then
+    Spoc_core.Log.debugf
+      Spoc_core.Log.Device
+      "HIP code-object disk cache bypassed (first case in this process): %s"
+      reason
+
 let key (device : device) ~name ~source ~options =
   if not (Cache.enabled ()) then None
   else
     let env = D.keyed_env () in
-    let include_env =
-      List.map (fun v -> (v, Sys.getenv_opt v)) D.include_env_vars
+    let bypass_env =
+      List.map (fun v -> (v, Sys.getenv_opt v)) D.bypass_env_vars
     in
-    if D.bypasses ~env:(env @ include_env) ~options ~source () then None
-    else
-      try
-        Option.map
-          (fun target ->
-            D.key target ~options:(Hip_rtc.hiprtc_options options) ~name ~source)
-          (target device ~env)
-      with e when recoverable e -> None
+    match D.bypass_reason ~env:(env @ bypass_env) ~options ~source () with
+    | Some reason ->
+        log_bypass reason ;
+        None
+    | None -> (
+        try
+          Option.map
+            (fun target ->
+              D.key
+                target
+                ~options:(Hip_rtc.hiprtc_options options)
+                ~name
+                ~source)
+            (target device ~env)
+        with e when recoverable e -> None)
 
 let lookup ~key =
   match Cache.get ~key with

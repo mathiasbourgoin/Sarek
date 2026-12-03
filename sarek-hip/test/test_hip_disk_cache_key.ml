@@ -266,7 +266,20 @@ let test_bypass () =
       "-Xclang";
       "-fprofile-use=x.prof";
       "-mlink-builtin-bitcode=/x.bc";
+      "-mlink-builtin-bitcode=lib";
       "--offload-arch=gfx1100";
+      "-Wp,-I/dir";
+      "-Wp,-include,/x.h";
+      "-Wa,-x";
+      "-fprofile-use";
+      "-fprofile-instr-use=prof";
+      "-fsanitize-ignorelist=ignore";
+      "-fmodule-map-file=m";
+      "-fplugin=p";
+      "-wfoo";
+      "-g=x";
+      "-O3/x";
+      "-std=c++17/x";
     ] ;
   List.iter
     (fun (label, line) ->
@@ -286,6 +299,15 @@ let test_bypass () =
       ("include_next", "#include_next \"x.h\"");
       ("embed", "#embed \"data.bin\"");
       ("__has_include", "#if __has_include(\"x.h\")\n#endif");
+      ("__has_embed", "#if __has_embed(\"x\")\n#endif");
+      ("comment before #", "/**/#include \"x.h\"");
+      ("comment after #", "#/* c */include \"x.h\"");
+      ("splice after #", "#\\\ninclude \"x.h\"");
+      ("splice in name", "#inc\\\nlude \"x.h\"");
+      ("digraph", "%:include \"x.h\"");
+      ("CR-only line end", "int a;\r#include \"x.h\"\r");
+      ("embed system", "#embed <data.bin>");
+      ("parent in <...>", "#include <../../x.h>");
     ] ;
   List.iter
     (fun (label, env) ->
@@ -295,6 +317,10 @@ let test_bypass () =
         [("HIPRTC_COMPILE_OPTIONS_APPEND", Some "-O3 -I/dir")] );
       ("CPATH", [("CPATH", Some "/dir")]);
       ("CPLUS_INCLUDE_PATH", [("CPLUS_INCLUDE_PATH", Some "/dir")]);
+      ("COMPILER_PATH", [("COMPILER_PATH", Some "/dir")]);
+      ("CLANG_CONFIG_PATH", [("CLANG_CONFIG_PATH", Some "/x.cfg")]);
+      ( "HIPRTC_LINK_OPTIONS_APPEND with -L",
+        [("HIPRTC_LINK_OPTIONS_APPEND", Some "-L/dir")] );
     ] ;
   List.iter
     (fun o ->
@@ -310,7 +336,16 @@ let test_bypass () =
       "-mcode-object-version=5";
       "-std=c++17";
       "-Wall";
+      "-Wno-unused-variable";
+      "-Werror=return-type";
+      "-w";
       "-g";
+      "-gline-tables-only";
+      "-O";
+      "-Ofast";
+      "-fno-unroll-loops";
+      "-munsafe-fp-atomics";
+      "-mwavefrontsize64";
     ] ;
   List.iter
     (fun (label, env) ->
@@ -335,6 +370,8 @@ let test_bypass () =
       "#  include <hip/hip_fp16.h>";
       "// #include \"x.h\" mentioned in a comment, not at line start: kept";
       "#define INCLUDED 1";
+      "#  /* c */ include <hip/hip_fp16.h>";
+      "#include <hip/hip_fp16.h>\r";
     ]
 
 (* Every keyed variable changes the key when set. *)
@@ -363,8 +400,8 @@ let test_keyed_env () =
       "HIPRTC_COMPILE_OPTIONS_APPEND";
       "HIPRTC_LINK_OPTIONS_APPEND";
       "HIP_FORCE_SPIRV_CODEOBJECT";
-      "CLANG_CONFIG_PATH";
       "AMD_COMGR_USE_VFS";
+      "RC_DEBUG_OPTIONS";
       "GPU_ENABLE_WGP_MODE";
       "HSA_OVERRIDE_GFX_VERSION";
       "ROCM_PATH";
@@ -411,7 +448,7 @@ let test_keyed_env_of () =
     false
     (String.equal
        (k (D.keyed_env_of [||]))
-       (k (D.keyed_env_of [|"GPU_ENABLE_WGP_MODE=0"|])))
+       (k (D.keyed_env_of [|"GPU_ENABLE_WAVE32_MODE=1"|])))
 
 let test_plausible_arch () =
   let plausible = Sarek_hip.Hip_code_cache.plausible_arch in
