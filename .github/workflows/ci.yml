@@ -764,7 +764,10 @@ jobs:
               ./scripts/coverage-unit.sh'
 
       # Bound the dune cache saved for the next run (see "Cache dune build
-      # cache"): least recently used entries go first.
+      # cache"): least recently used entries go first. dune trims only
+      # entries with one hard link, and _build still links every artifact of
+      # this build, so it is removed first (nothing after this reads it: the
+      # coverage report is in _coverage).
       - name: Trim dune cache
         run: |
           docker run --rm \
@@ -774,6 +777,7 @@ jobs:
             spoc-ci:latest \
             bash -lc 'export OPAMROOT=/work/.opam-ci && \
               eval $(opam env --switch=${{ matrix.ocaml-compiler }}) && \
+              rm -r _build && \
               dune cache size && \
               dune cache trim --size=1500MB && \
               dune cache size'
