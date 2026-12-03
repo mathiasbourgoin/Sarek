@@ -466,6 +466,7 @@ jobs:
             bash -lc './ci/assert-toolchain.sh'
 
       - name: Cache opam root
+        id: opam-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .opam-ci
@@ -473,10 +474,44 @@ jobs:
           restore-keys: |
             opam-${{ runner.os }}-${{ matrix.ocaml-compiler }}-dune${{ env.DUNE_VERSION }}-
 
+      # Dune's shared build cache, kept between runs. Every run used to rebuild
+      # the whole tree from nothing (about 105 s of `dune build @install` and
+      # most of the 168 s of `dune runtest`, run 46982832253). Each step that
+      # runs dune gets DUNE_CACHE_ROOT=/work/.dune-cache-ci; dune's default
+      # mode (enabled-except-user-rules) stores compiled artefacts there and
+      # never reruns tests from it. Entries are addressed by the digest of
+      # every input of the rule (compiler, flags, sources), so a stale entry
+      # cannot be reused for changed inputs: the cache only saves time. dune
+      # ignores the directory because its name starts with a dot.
+      #
+      # The key is per commit, so each successful run saves its cache and the
+      # next one restores the newest under the prefix. A pull request's caches
+      # stay in its own ref scope; `main` reads only caches saved on `main`.
+      # The last step of this job trims the cache to bound its size. To start
+      # cold, change the prefix.
+      - name: Cache dune build cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .dune-cache-ci
+          key: dune-${{ runner.os }}-${{ matrix.ocaml-compiler }}-dune${{ env.DUNE_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            dune-${{ runner.os }}-${{ matrix.ocaml-compiler }}-dune${{ env.DUNE_VERSION }}-
+
+      # `opam update` (about 40 s) runs only when the opam root above was not
+      # restored from its exact key. On an exact hit the root already holds
+      # this key's repositories and packages, and the pins and `opam install`
+      # below are no-ops; if the install still needs a package the cached index
+      # cannot provide, it updates once and retries. The root moves only when
+      # the key changes, which is what pinning dune (#554) asks for.
       - name: Build SPOC packages
+        env:
+          OPAM_CACHE_HIT: ${{ steps.opam-cache.outputs.cache-hit }}
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
+            -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e OPAM_CACHE_HIT \
+            -e OPAM_PACKAGES="ctypes ctypes-foreign ppxlib alcotest qcheck-core js_of_ocaml js_of_ocaml-ppx js_of_ocaml-compiler ocamlformat.0.28.1 bisect_ppx" \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -489,12 +524,16 @@ jobs:
                   opam switch create ${{ matrix.ocaml-compiler }}; \
               fi && \
               eval $(opam env --switch=${{ matrix.ocaml-compiler }}) && \
-              opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git --this-switch --set-default || true && \
-              opam update && \
+              if [ "$OPAM_CACHE_HIT" != true ]; then \
+                { opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git --this-switch --set-default || true; } && \
+                opam update; \
+              fi && \
               opam pin add -y dune ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-configurator ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-build-info ${{ env.DUNE_VERSION }} && \
-              opam install -y ctypes ctypes-foreign ppxlib alcotest qcheck-core js_of_ocaml js_of_ocaml-ppx js_of_ocaml-compiler ocamlformat.0.28.1 bisect_ppx && \
+              { opam install -y $OPAM_PACKAGES || \
+                { { opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git --this-switch --set-default || true; } && \
+                  opam update && opam install -y $OPAM_PACKAGES; }; } && \
               dune build @install && \
               git diff --exit-code -- ":(top,glob)*.opam" && \
               { untracked=$(git ls-files --others --exclude-standard -- ":(top,glob)*.opam"); \
@@ -558,6 +597,7 @@ jobs:
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
+            -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -569,6 +609,7 @@ jobs:
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
+            -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -580,6 +621,7 @@ jobs:
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
+            -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -596,6 +638,7 @@ jobs:
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
+            -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -607,6 +650,7 @@ jobs:
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
+            -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -660,6 +704,7 @@ jobs:
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
+            -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -710,12 +755,28 @@ jobs:
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
+            -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
               export OPAMROOT=/work/.opam-ci && \
               eval $(opam env --switch=${{ matrix.ocaml-compiler }}) && \
               ./scripts/coverage-unit.sh'
+
+      # Bound the dune cache saved for the next run (see "Cache dune build
+      # cache"): least recently used entries go first.
+      - name: Trim dune cache
+        run: |
+          docker run --rm \
+            -v ${{ github.workspace }}:/work \
+            -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -w /work \
+            spoc-ci:latest \
+            bash -lc 'export OPAMROOT=/work/.opam-ci && \
+              eval $(opam env --switch=${{ matrix.ocaml-compiler }}) && \
+              dune cache size && \
+              dune cache trim --size=1500MB && \
+              dune cache size'
 
       - name: Upload coverage report
         if: success() || failure()

@@ -31,6 +31,7 @@ _coverage/
 .git/
 .github/
 .opam-ci/
+.dune-cache-ci/
 node_modules/
 
 # Editor and OS noise
