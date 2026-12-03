@@ -210,8 +210,8 @@ f16 needs: `| Float16 : (float, Bigarray.float16_elt) scalar_kind`.
 > (OCaml 5.3.0; `dune-project` pins `>= 5.4.0`): `type t = (float,
 > Bigarray.float16_elt) Bigarray.kind`, `Bigarray.Array1.create Bigarray.Float16`,
 > `set 3.14159`, `get → 3.14062`. **`float16_elt`, `Float16`, and binary16
-> round-on-store all exist natively and unpatched.** `dependencies/` carries no
-> bigarray patch. Host storage for f16 is therefore a *mechanical* addition, and the
+> round-on-store all exist natively and unpatched.**
+> Host storage for f16 is therefore a *mechanical* addition, and the
 > binary16 rounding the emulation strategy needs (§6) comes for free from the
 > Bigarray store.
 >

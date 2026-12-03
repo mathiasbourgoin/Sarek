@@ -69,7 +69,7 @@ front-matter uses it, then delete (or point it at `modern.css`).
 | # | Finding | Sev | Status |
 |---|---|---|---|
 | F1 | `benchmark-viewer.js` writes benchmark-JSON-derived fields (descriptions, hostname, device name) via `innerHTML` → stored-XSS if untrusted data is accepted (`kb/support/docs-site.md`) | H | 🔧 (use `textContent`/escaping; separate security follow-up) |
-| F2 | `dependencies/{CL,Cuda}/LICENCE` labeled GPLv3 but are Khronos / NVIDIA terms — provenance mismatch (`kb/support/dependencies.md`) | M | 🔧 |
+| F2 | The LICENCE files of the vendored OpenCL and CUDA headers were labeled GPLv3 but the headers carry Khronos / NVIDIA terms — provenance mismatch; resolved by removing the vendored headers (`kb/support/dependencies.md`) | M | 🔧 |
 | F3 | Two benchmark dashboards (`index.md` + `dashboard.md`); the older `dashboard.js` knows only 4 benchmarks — stale, should unify/deprecate | L | 🔧 |
 
 ---

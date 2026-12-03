@@ -19,6 +19,12 @@ opam install bisect_ppx
 The coverage scripts stop with an error if `bisect_ppx` or `bisect-ppx-report`
 is missing from the environment.
 
+CI does not currently measure coverage: its toolchain never installs
+`bisect_ppx` (it used to be listed only as a `with-test` package dependency,
+which CI did not install either), so the "Run coverage" step exits on
+"bisect_ppx is not available" and `continue-on-error` hides it. Installing it in
+the CI image is pending the owner's decision.
+
 ## Setup
 
 bisect_ppx is already configured in the dune files for the `sarek` library and will automatically instrument code when built with the `--instrument-with bisect_ppx` flag.

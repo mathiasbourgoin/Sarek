@@ -13,9 +13,9 @@ Reviewed source and support components:
 - `sarek/core/`, `sarek/framework/`, `sarek/sarek/`, `sarek/plugins/`, `sarek/Sarek_stdlib/`, `sarek/Sarek_float64/`, `sarek/Sarek_geometry/`, `sarek/Visibility_lib/`: runtime, CPU/interpreter/native execution, registries, support libraries, and colocated tests.
 - `sarek/ppx/`, `sarek/ppx_intrinsic/`, `sarek/tests/`: PPX compiler, intrinsic-authoring PPX, unit/e2e/negative/new-runtime test suites.
 - `sarek-cuda/`, `sarek-opencl/`, `sarek-vulkan/`, `sarek-metal/`: optional GPU backend packages and tests.
-- `benchmarks/`, `tools/`, `scripts/`, `ci/`, `docker_scripts/`, `.github/`, `gh-pages/`, `docs/`, `notebooks/`, `dependencies/`, root packaging files, and top-level docs.
+- `benchmarks/`, `tools/`, `scripts/`, `ci/`, `.github/`, `gh-pages/`, `docs/`, `notebooks/`, root packaging files, and top-level docs.
 
-Large vendored/static assets under `gh-pages/static/**`, `gh-pages/pres_resources/**`, `gh-pages/docs/talks/**`, and C headers under `dependencies/**` are inventoried with license/provenance notes. Minified/vendor JS/CSS/font/binary assets were not treated as first-party source for semantic bug review.
+Large vendored/static assets under `gh-pages/static/**`, `gh-pages/pres_resources/**`, `gh-pages/docs/talks/**` are inventoried with license/provenance notes. Minified/vendor JS/CSS/font/binary assets were not treated as first-party source for semantic bug review.
 
 ## KB Map
 
@@ -24,7 +24,7 @@ Large vendored/static assets under `gh-pages/static/**`, `gh-pages/pres_resource
 - [sarek/ppx/](sarek/ppx/README.md): parser, type system, lowering, quote generation, native generation, tail recursion, convergence, and intrinsic PPX.
 - [sarek/tests/](sarek/tests/README.md): unit tests, e2e tests, negative compile tests, new runtime tests, codegen golden snapshots, native placeholder.
 - [backends/](backends/README.md): CUDA, OpenCL, Vulkan, Metal, and shared backend patterns.
-- [support/](support/README.md): benchmarks, tools, scripts/CI, docs/site, dependencies, packaging.
+- [support/](support/README.md): benchmarks, tools, scripts/CI, docs/site, vendored static assets, packaging.
 
 ## Component Inventory
 
@@ -60,9 +60,8 @@ Large vendored/static assets under `gh-pages/static/**`, `gh-pages/pres_resource
 
 - `benchmarks/`: benchmark workloads, JSON/CSV/web conversion, generated backend-code snippets.
 - `tools/`: optional-backend init and `sarek-device-info`.
-- `scripts/`, `ci/`, `docker_scripts/`, `.github/workflows/`: coverage, license, Docker, CI, docs deploy, PR preview, GHCR, PR retarget.
+- `scripts/`, `ci/`, `.github/workflows/`: coverage, license, Docker, CI, docs deploy, PR preview, GHCR, PR retarget.
 - `gh-pages/`, `docs/`, `notebooks/`: Jekyll site, benchmark dashboard, legacy notebooks/talk assets, odoc styling.
-- `dependencies/`: vendored OpenCL/CUDA headers and license files.
 - Root `dune`, `*.opam`, `Makefile`, `Dockerfile`, `README.md`, `CONTRIBUTING.md`, `COVERAGE.md`: packaging and developer entry points.
 
 ## Repo-Wide Invariants
@@ -83,7 +82,6 @@ Large vendored/static assets under `gh-pages/static/**`, `gh-pages/pres_resource
 - Framework cache accepts arbitrary key strings as path components; see [runtime/framework.md](sarek/runtime/framework.md).
 - Benchmark output schema and statistics are inconsistent across workloads; see [support/benchmarks.md](support/benchmarks.md).
 - The benchmark dashboard writes unsanitized markdown/JSON-derived fields through `innerHTML`; see [support/docs-site.md](support/docs-site.md).
-- Vendored CUDA/OpenCL license metadata appears mismatched or incomplete; see [support/dependencies.md](support/dependencies.md).
 
 ## Recently Merged Fixes
 

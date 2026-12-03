@@ -1,23 +1,42 @@
 # `git archive` (and so the GitHub release tarball opam builds from) leaves out
 # what no package needs to build, install or run `@runtest`. Everything not
 # listed here ships: the package sources, `dune-project`, the `.opam` files, the
-# root `dune`, `tools/` (package sarek-tools) and `gh-pages/` (read by
-# sarek/tests/doc_snippets). Check with:
+# root `dune`, `tools/` (package sarek-tools) and the Markdown pages of
+# `gh-pages/` that sarek/tests/doc_snippets reads (the rest of gh-pages, with
+# its vendored third-party JS and CSS, is left out; the entries below are
+# listed one by one because export-ignore on a directory drops its whole
+# subtree, a later `-export-ignore` cannot bring files back). Check with:
 #   git archive --format=tar HEAD | tar -t
-.gitattributes export-ignore
-.gitignore export-ignore
-.dockerignore export-ignore
-.github export-ignore
-ci export-ignore
-Dockerfile export-ignore
-Makefile export-ignore
-CONTRIBUTING.md export-ignore
-COVERAGE.md export-ignore
-benchmarks export-ignore
-docs export-ignore
-formal export-ignore
-kb export-ignore
-notebooks export-ignore
-schema export-ignore
-scripts export-ignore
-specs export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/.dockerignore export-ignore
+/.github export-ignore
+/ci export-ignore
+/Dockerfile export-ignore
+/Makefile export-ignore
+/CONTRIBUTING.md export-ignore
+/COVERAGE.md export-ignore
+/benchmarks export-ignore
+/docs export-ignore
+/formal export-ignore
+/kb export-ignore
+/notebooks export-ignore
+/schema export-ignore
+/scripts export-ignore
+/specs export-ignore
+/gh-pages/benchmarks export-ignore
+/gh-pages/css export-ignore
+/gh-pages/javascripts export-ignore
+/gh-pages/_layouts export-ignore
+/gh-pages/learn export-ignore
+/gh-pages/notebooks export-ignore
+/gh-pages/pres_resources export-ignore
+/gh-pages/static export-ignore
+/gh-pages/stylesheets export-ignore
+/gh-pages/_config.yml export-ignore
+/gh-pages/favicon.ico export-ignore
+/gh-pages/Gemfile export-ignore
+/gh-pages/params.json export-ignore
+/gh-pages/playground.html export-ignore
+/gh-pages/README.md export-ignore
+/gh-pages/docs/lena.png export-ignore
