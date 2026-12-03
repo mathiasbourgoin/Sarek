@@ -11,7 +11,7 @@ A HIP kernel compiled by hiprtc in one process is loaded from disk by later proc
 - **Bad entry:** an entry that fails the seal, fails to load (another ISA, garbage) or has no such kernel is replaced: one compilation, then the entry is overwritten. A module whose kernel cannot be resolved is unloaded first.
 - **Compile error:** propagates as without the cache; nothing is written.
 - **Off:** `SAREK_DISK_CACHE=0` (checked before any identity work), an untrusted cache directory (`Framework_cache.trusted_dir`), or an identity that cannot be read.
-- **Bypass:** options starting with `-I`, `-i`, `--include`, `--rocm-path`, `--hip-path` or `--rocm-device-lib-path`, or a source containing `#include "` or `#include </`, neither read nor write the cache.
+- **Bypass** (`Hip_disk_cache.bypasses`), neither read nor write the cache: a caller option, or a word of `HIPRTC_COMPILE_OPTIONS_APPEND`, outside the allowlist `-D`, `-U`, `-O`, `-std=`, `-W`, `-w`, `-g`, and `-f`/`-m` flags holding no `/` or `.`; a non-empty `CPATH`, `C_INCLUDE_PATH` or `CPLUS_INCLUDE_PATH`; a source line whose first non-blank character is `#` followed by `include`, `include_next`, `import` or `embed` with an operand other than `<...>` (or `</...>`); any `__has_include`. A directive hidden behind a comment between `#` and its name is not seen.
 - Every failure of the cache itself (identity, key, read, write) is a miss.
 
 ## Key
@@ -23,16 +23,16 @@ A HIP kernel compiled by hiprtc in one process is loaded from disk by later proc
 | device name, compute capability, integrated | `Hip_api.Device.t` |
 | `gcnArchName` | `hipGetDevicePropertiesR0600`, read into a 4 KiB buffer at offset 1160 (measured with `offsetof`, ROCm 7.2.4 header); rejected unless the name at offset 0 equals `hipDeviceGetName` and the arch is `gfx<hex>[:features]` |
 | runtime, driver, hiprtc versions | `hipRuntimeGetVersion`, `hipDriverGetVersion`, `hiprtcVersion` |
-| `libhiprtc`, `libamd_comgr` size and mtime | the one live file per library in `/proc/self/maps` (basename prefix `libhiprtc.so` / `libamd_comgr.so`); comgr is loaded by its soname if hiprtc has not loaded it yet |
-| environment | `HIPRTC_COMPILE_OPTIONS_APPEND`, `HSA_OVERRIDE_GFX_VERSION`, `ROCM_PATH`, `HIP_PATH`, `HIP_PLATFORM` (value or unset) |
+| `libhiprtc`, `libamd_comgr` size and mtime | the one live file per library in `/proc/self/maps` (basename prefix `libhiprtc.so` / `libamd_comgr.so`); comgr is loaded by the soname matching hiprtc's major (`.so.2` for 6, `.so.3` for 7) if hiprtc has not loaded it yet |
+| environment | `HIPRTC_COMPILE_OPTIONS_APPEND`, `HIPRTC_LINK_OPTIONS_APPEND`, `HIP_FORCE_SPIRV_CODEOBJECT`, `CLANG_CONFIG_PATH`, `AMD_COMGR_USE_VFS` (read by libhiprtc or libamd_comgr, ROCm 7.2), `HSA_OVERRIDE_GFX_VERSION`, `ROCM_PATH`, `HIP_PATH`, `HIP_PLATFORM` (value or unset) |
 | options | `Hip_rtc.hiprtc_options` output as one length-prefixed value, so order and boundaries count |
 | kernel name, source | as given |
 
-The device ordinal is not keyed (enumeration order is not stable). There is no `--offload-arch` component: the entry points compile for the selected device and never pass an explicit arch. Identity is read once per process (the arch once per device) under a mutex.
+The device ordinal is not keyed (enumeration order is not stable). There is no `--offload-arch` component: the entry points compile for the selected device and never pass an explicit arch. Identity is read once per process (the arch once per device) under a mutex; a read that raises (a symbol missing from an older runtime) is memoised as no identity.
 
 ## Residual risks (accepted)
 
-- A ROCm component changed without changing the versions or the size and mtime of libhiprtc and libamd_comgr (device libraries, a rebuilt comgr restored with the same date and size, GPU firmware) leaves old entries in use. Delete `$XDG_CACHE_HOME/spoc` or run once with `SAREK_DISK_CACHE=0`.
+- A ROCm component changed without changing the versions or the size and mtime of libhiprtc and libamd_comgr (device libraries, HIP headers, `libhiprtc-builtins`, a rebuilt comgr restored with the same date and size, GPU firmware) leaves old entries in use. Delete `$XDG_CACHE_HOME/spoc` or run once with `SAREK_DISK_CACHE=0`.
 - An object the driver accepts but that computes differently is not detected.
 - Entries are never evicted.
 

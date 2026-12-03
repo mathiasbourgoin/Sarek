@@ -7,10 +7,12 @@
   later process loads it with `hipModuleLoadData` without running hiprtc. The key holds the device
   name, `gcnArchName` (read with `hipGetDevicePropertiesR0600`), compute capability and integrated
   flag, the runtime, driver and hiprtc versions, the size and mtime of the loaded `libhiprtc` and
-  `libamd_comgr`, five ROCm environment variables, the effective options in order, the kernel name
+  `libamd_comgr`, nine ROCm environment variables, the effective options in order, the kernel name
   and the source. A stored object that fails to load or has no such kernel costs one compilation
-  and is overwritten. Include options and quoted/absolute `#include`s bypass the cache; an
-  identity that cannot be read turns it off for the process. `SAREK_DISK_CACHE=0` turns it off.
+  and is overwritten. A compilation that may read a file the key cannot see bypasses the cache:
+  an option outside an allowlist (`-D`, `-U`, `-O`, `-std=`, `-W`, `-w`, `-g`, path-free
+  `-f`/`-m`), an include-path environment variable, or a file directive whose operand is not
+  `<...>`. An identity that cannot be read turns it off. `SAREK_DISK_CACHE=0` turns it off.
   With comgr's own cache warm (the ROCm default) the gain is about 10 ms per kernel on an
   RX 7900 XTX (provisional). `Hip_rtc.hiprtc_options` is now pure; its fast-math warning is
   `warn_fp_relaxing_options`, issued once per compilation (it was issued twice on an

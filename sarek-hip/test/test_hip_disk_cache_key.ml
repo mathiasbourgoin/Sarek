@@ -237,13 +237,13 @@ let test_maps_refusals () =
   Alcotest.check opt "empty text" None (find_hiprtc "")
 
 let test_maps_path_with_spaces () =
-  let path = "/home/u/my rocm/lib/libhiprtc.so.7" in
+  let path = "/opt/my rocm/lib/libhiprtc.so.7" in
   Alcotest.check opt "spaces kept" (Some path) (find_hiprtc (maps [line path]))
 
 (* ---- include rule ---- *)
 
 let test_bypass () =
-  let bypassed options src = D.bypasses ~options ~source:src in
+  let bypassed ?env options src = D.bypasses ?env ~options ~source:src () in
   List.iter
     (fun o ->
       Alcotest.(check bool) (o ^ " bypasses") true (bypassed [o] source))
@@ -258,20 +258,133 @@ let test_bypass () =
       "--include=x.h";
       "--rocm-path=/opt/rocm";
       "--hip-path=/opt/rocm";
+      "--hip-device-lib-path=/x";
       "--rocm-device-lib-path=/x";
+      "--sysroot=/x";
+      "-B/x";
+      "@opts.rsp";
+      "-Xclang";
+      "-fprofile-use=x.prof";
+      "-mlink-builtin-bitcode=/x.bc";
+      "--offload-arch=gfx1100";
     ] ;
   List.iter
-    (fun src ->
-      Alcotest.(check bool) "source include bypasses" true (bypassed [] src))
-    ["#include \"local.h\"\n" ^ source; "#include </abs/h.h>\n" ^ source] ;
+    (fun (label, line) ->
+      Alcotest.(check bool)
+        (label ^ " bypasses")
+        true
+        (bypassed [] (line ^ "\n" ^ source)))
+    [
+      ("quoted", "#include \"local.h\"");
+      ("absolute", "#include </abs/h.h>");
+      ("indented", "#  include \"x.h\"");
+      ("blank after #", "# include \"x.h\"");
+      ("no blank", "#include\"x.h\"");
+      ("tab", "#include\t\"x.h\"");
+      ("leading blanks", "   #include \"x.h\"");
+      ("macro operand", "#define H \"x.h\"\n#include H");
+      ("include_next", "#include_next \"x.h\"");
+      ("embed", "#embed \"data.bin\"");
+      ("__has_include", "#if __has_include(\"x.h\")\n#endif");
+    ] ;
+  List.iter
+    (fun (label, env) ->
+      Alcotest.(check bool) (label ^ " bypasses") true (bypassed ~env [] source))
+    [
+      ( "HIPRTC_COMPILE_OPTIONS_APPEND with -I",
+        [("HIPRTC_COMPILE_OPTIONS_APPEND", Some "-O3 -I/dir")] );
+      ("CPATH", [("CPATH", Some "/dir")]);
+      ("CPLUS_INCLUDE_PATH", [("CPLUS_INCLUDE_PATH", Some "/dir")]);
+    ] ;
   List.iter
     (fun o ->
       Alcotest.(check bool) (o ^ " does not bypass") false (bypassed [o] source))
-    ["-O3"; "-DSAREK=1"; "-ffast-math"; "-std=c++17"; "--offload-arch=gfx1100"] ;
-  Alcotest.(check bool)
-    "#include <hip/...> does not bypass"
-    false
-    (bypassed [] ("#include <hip/hip_fp16.h>\n" ^ source))
+    [
+      "-O3";
+      "-DSAREK=1";
+      "-DVERSION=1.2";
+      "-UNDEBUG";
+      "-ffast-math";
+      "-ffp-contract=off";
+      "-fhip-fp32-correctly-rounded-divide-sqrt";
+      "-mcode-object-version=5";
+      "-std=c++17";
+      "-Wall";
+      "-g";
+    ] ;
+  List.iter
+    (fun (label, env) ->
+      Alcotest.(check bool)
+        (label ^ " does not bypass")
+        false
+        (bypassed ~env [] source))
+    [
+      ( "HIPRTC_COMPILE_OPTIONS_APPEND with -O3",
+        [("HIPRTC_COMPILE_OPTIONS_APPEND", Some " -O3  -DX=1 ")] );
+      ("empty CPATH", [("CPATH", Some "")]);
+      ("unset CPATH", [("CPATH", None)]);
+    ] ;
+  List.iter
+    (fun line ->
+      Alcotest.(check bool)
+        (line ^ " does not bypass")
+        false
+        (bypassed [] (line ^ "\n" ^ source)))
+    [
+      "#include <hip/hip_fp16.h>";
+      "#  include <hip/hip_fp16.h>";
+      "// #include \"x.h\" mentioned in a comment, not at line start: kept";
+      "#define INCLUDED 1";
+    ]
+
+(* Every keyed variable changes the key when set. *)
+let test_keyed_env () =
+  List.iter
+    (fun var ->
+      let env =
+        List.map
+          (fun v -> (v, if v = var then Some "x" else None))
+          D.keyed_env_vars
+      in
+      let unset = List.map (fun v -> (v, None)) D.keyed_env_vars in
+      let k e = key ~target:(with_toolchain (fun t -> {t with env = e})) () in
+      Alcotest.(check bool)
+        (var ^ " is keyed")
+        false
+        (String.equal (k unset) (k env)))
+    D.keyed_env_vars ;
+  List.iter
+    (fun var ->
+      Alcotest.(check bool)
+        (var ^ " is in the keyed list")
+        true
+        (List.mem var D.keyed_env_vars))
+    [
+      "HIPRTC_COMPILE_OPTIONS_APPEND";
+      "HIPRTC_LINK_OPTIONS_APPEND";
+      "HIP_FORCE_SPIRV_CODEOBJECT";
+      "CLANG_CONFIG_PATH";
+      "AMD_COMGR_USE_VFS";
+      "HSA_OVERRIDE_GFX_VERSION";
+      "ROCM_PATH";
+      "HIP_PATH";
+      "HIP_PLATFORM";
+    ]
+
+let test_plausible_arch () =
+  let plausible = Sarek_hip.Hip_code_cache.plausible_arch in
+  List.iter
+    (fun a -> Alcotest.(check bool) (a ^ " accepted") true (plausible a))
+    ["gfx1100"; "gfx1036"; "gfx90a:sramecc+:xnack-"; "gfx942"] ;
+  List.iter
+    (fun a -> Alcotest.(check bool) (a ^ " refused") false (plausible a))
+    [""; "gfx"; "gfx:"; "GFX1100"; "AMD Radeon"; "gfx11z0"; "sm_90"; "gfx1100 "]
+
+let test_comgr_soname () =
+  let soname h = Sarek_hip.Hip_code_cache.comgr_soname ~hiprtc_major:h in
+  Alcotest.check opt "ROCm 7" (Some "libamd_comgr.so.3") (soname 7) ;
+  Alcotest.check opt "ROCm 6" (Some "libamd_comgr.so.2") (soname 6) ;
+  Alcotest.check opt "unknown major" None (soname 8)
 
 (* ---- entries ---- *)
 
@@ -319,6 +432,15 @@ let () =
             `Quick
             test_maps_path_with_spaces;
         ] );
-      ("bypass", [Alcotest.test_case "include rule" `Quick test_bypass]);
+      ( "bypass",
+        [
+          Alcotest.test_case "include rule" `Quick test_bypass;
+          Alcotest.test_case "keyed environment" `Quick test_keyed_env;
+        ] );
+      ( "identity",
+        [
+          Alcotest.test_case "plausible arch" `Quick test_plausible_arch;
+          Alcotest.test_case "comgr soname" `Quick test_comgr_soname;
+        ] );
       ("entry", [Alcotest.test_case "seal" `Quick test_seal]);
     ]
