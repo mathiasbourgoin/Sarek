@@ -59,13 +59,69 @@ let keyed_env_vars =
     "HIP_FORCE_SPIRV_CODEOBJECT";
     "CLANG_CONFIG_PATH";
     "AMD_COMGR_USE_VFS";
+    "GPU_ENABLE_WGP_MODE";
     "HSA_OVERRIDE_GFX_VERSION";
     "ROCM_PATH";
     "HIP_PATH";
     "HIP_PLATFORM";
   ]
 
-let keyed_env () = List.map (fun v -> (v, Sys.getenv_opt v)) keyed_env_vars
+let starts_with ~prefix s =
+  String.length s >= String.length prefix
+  && String.sub s 0 (String.length prefix) = prefix
+
+(** Besides {!keyed_env_vars}, every variable present whose name starts with one
+    of these is keyed too: libhiprtc embeds the whole ROCm runtime flag table
+    ([GPU_ENABLE_WGP_MODE] adds [-mcumode], for one), so a hand-made list would
+    miss some. A variable that does not change the code object only costs a
+    miss. *)
+let keyed_env_prefixes =
+  ["HIPRTC_"; "HIP_"; "GPU_"; "AMD_"; "HSA_"; "ROCM_"; "CLANG_"]
+
+(** Prefixed variables that only select devices or control logging and caching,
+    so keying them would only split the cache. *)
+let unkeyed_env_vars =
+  [
+    "HIP_VISIBLE_DEVICES";
+    "GPU_DEVICE_ORDINAL";
+    "AMD_LOG_LEVEL";
+    "AMD_LOG_LEVEL_FILE";
+    "AMD_LOG_LEVEL_SIZE";
+    "AMD_LOG_MASK";
+    "AMD_COMGR_CACHE";
+    "AMD_COMGR_CACHE_DIR";
+    "AMD_COMGR_EMIT_VERBOSE_LOGS";
+    "AMD_COMGR_REDIRECT_LOGS";
+  ]
+
+(** The keyed environment of [environment] ([NAME=value] strings, as
+    [Unix.environment] returns them): each of {!keyed_env_vars}, set or not,
+    then every other variable with a {!keyed_env_prefixes} prefix, sorted by
+    name. Pure. *)
+let keyed_env_of environment =
+  let pairs =
+    Array.to_list environment
+    |> List.filter_map (fun kv ->
+        match String.index_opt kv '=' with
+        | Some i ->
+            Some
+              ( String.sub kv 0 i,
+                String.sub kv (i + 1) (String.length kv - i - 1) )
+        | None -> None)
+  in
+  let listed = List.map (fun v -> (v, List.assoc_opt v pairs)) keyed_env_vars in
+  let prefixed =
+    pairs
+    |> List.filter (fun (name, _) ->
+        List.exists (fun prefix -> starts_with ~prefix name) keyed_env_prefixes
+        && (not (List.mem name keyed_env_vars))
+        && not (List.mem name unkeyed_env_vars))
+    |> List.sort_uniq compare
+    |> List.map (fun (name, value) -> (name, Some value))
+  in
+  listed @ prefixed
+
+let keyed_env () = keyed_env_of (Unix.environment ())
 
 (** Length-prefixed join: injective whatever the fields contain, so [["-a -b"]]
     and [["-a"; "-b"]] differ and no field can shift bytes into its neighbour.

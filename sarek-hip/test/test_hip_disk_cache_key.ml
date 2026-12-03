@@ -365,11 +365,53 @@ let test_keyed_env () =
       "HIP_FORCE_SPIRV_CODEOBJECT";
       "CLANG_CONFIG_PATH";
       "AMD_COMGR_USE_VFS";
+      "GPU_ENABLE_WGP_MODE";
       "HSA_OVERRIDE_GFX_VERSION";
       "ROCM_PATH";
       "HIP_PATH";
       "HIP_PLATFORM";
     ]
+
+let test_keyed_env_of () =
+  let env =
+    D.keyed_env_of
+      [|
+        "PATH=/usr/bin";
+        "GPU_ENABLE_WAVE32_MODE=1";
+        "AMD_LOG_LEVEL=4";
+        "HIP_VISIBLE_DEVICES=0";
+        "ROCM_PATH=/opt/rocm";
+        "HSA_ENABLE_SDMA=0";
+        "X=a=b";
+      |]
+  in
+  Alcotest.(check (option (option string)))
+    "listed and set"
+    (Some (Some "/opt/rocm"))
+    (List.assoc_opt "ROCM_PATH" env) ;
+  Alcotest.(check (option (option string)))
+    "listed and unset"
+    (Some None)
+    (List.assoc_opt "GPU_ENABLE_WGP_MODE" env) ;
+  Alcotest.(check (option (option string)))
+    "prefixed variable keyed"
+    (Some (Some "1"))
+    (List.assoc_opt "GPU_ENABLE_WAVE32_MODE" env) ;
+  Alcotest.(check (option (option string)))
+    "HSA_ prefixed keyed"
+    (Some (Some "0"))
+    (List.assoc_opt "HSA_ENABLE_SDMA" env) ;
+  List.iter
+    (fun v ->
+      Alcotest.(check bool) (v ^ " not keyed") false (List.mem_assoc v env))
+    ["PATH"; "AMD_LOG_LEVEL"; "HIP_VISIBLE_DEVICES"; "X"] ;
+  let k e = key ~target:(with_toolchain (fun t -> {t with env = e})) () in
+  Alcotest.(check bool)
+    "an unlisted GPU_ variable changes the key"
+    false
+    (String.equal
+       (k (D.keyed_env_of [||]))
+       (k (D.keyed_env_of [|"GPU_ENABLE_WGP_MODE=0"|])))
 
 let test_plausible_arch () =
   let plausible = Sarek_hip.Hip_code_cache.plausible_arch in
@@ -436,6 +478,7 @@ let () =
         [
           Alcotest.test_case "include rule" `Quick test_bypass;
           Alcotest.test_case "keyed environment" `Quick test_keyed_env;
+          Alcotest.test_case "keyed_env_of" `Quick test_keyed_env_of;
         ] );
       ( "identity",
         [
