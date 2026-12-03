@@ -90,12 +90,16 @@
   `sarek`, the backend tests in `sarek-cuda`, `-hip`, `-opencl`, `-vulkan` and `-metal`, and the
   tests of `sarek/tests/` that need one plugin in that plugin's package (`ptx_sass_batching`,
   three OpenCL and three Vulkan e2e tests). The tests that link several plugins (31 e2e rules, the
-  documentation snippet library and `test_runtime_comparison`) have no package that depends on
-  all of them, so they carry `(enabled_if (<> %{profile} release))`: a package build skips them,
+  `runtest` alias of the documentation snippets and `test_runtime_comparison`) have no package
+  that depends on all of them, so they carry `(enabled_if (<> %{profile} release))`: a package build skips them,
   a development build runs them as before. Libraries and tests that name a library of another
   package now use its public name (`sarek_ir` is `spoc.ir`, `spoc_core` is `sarek.core`, ...),
-  the only name a package build finds in the switch. `alcotest`, `astring` and, for `sarek`,
-  `fmt` are declared `:with-test` in `spoc`, `sarek` and the backend packages.
+  the only name a package build finds in the switch. `alcotest` and `astring` are declared
+  `:with-test` in `spoc`, `sarek`, `sarek-cuda`, `sarek-hip` and `sarek-vulkan`, `fmt` in `sarek`,
+  and `alcotest` alone in `sarek-opencl` and `sarek-metal`. The optional GPU backends of the test
+  helpers and benchmarks (`select`) are probed through libraries that exist only outside the
+  release profile, so a package build never links a plugin package already installed in the
+  switch (it conflicted with the in-tree `sarek.core`).
   `test_ray_ppx` writes its image to the temporary directory instead of `/tmp`, which the opam
   sandbox mounts read-only.
 

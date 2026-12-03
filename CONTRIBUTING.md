@@ -43,6 +43,8 @@ dune runtest
 _build/default/sarek-cuda/test/test_cuda_error.exe
 ```
 
+Tests that link several GPU plugins (many `sarek/tests/e2e` rules and the documentation snippets) are disabled under the release profile (`-p <pkg>`, `--profile release`, `dune-release`), because no single package depends on all the plugins; run them with the dev profile.
+
 ### CI workflows
 
 These rules apply to every workflow in `.github/workflows/`.

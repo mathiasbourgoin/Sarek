@@ -19,6 +19,48 @@
 ;                              SAREK_REQUIRE_PTX=1 LD_LIBRARY_PATH=$HOME/opt/zluda \
 ;                                dune exec sarek/tests/e2e/test_soa_emitter_equiv.exe
 
+; Gates of the optional GPU backends of the test helpers: a `select` below names
+; one of these instead of the plugin library. They exist only outside the
+; release profile (`-p <pkg>`, `opam install -t`), so a package build never
+; picks up a plugin package that happens to be installed in the switch (it
+; would conflict with the in-tree sarek.core); the helpers then take their
+; `unavailable` variants.
+
+(library
+ (name backend_probe_cuda)
+ (modules)
+ (enabled_if
+  (<> %{profile} release))
+ (libraries sarek_cuda))
+
+(library
+ (name backend_probe_opencl)
+ (modules)
+ (enabled_if
+  (<> %{profile} release))
+ (libraries sarek_opencl))
+
+(library
+ (name backend_probe_vulkan)
+ (modules)
+ (enabled_if
+  (<> %{profile} release))
+ (libraries sarek_vulkan))
+
+(library
+ (name backend_probe_metal)
+ (modules)
+ (enabled_if
+  (<> %{profile} release))
+ (libraries sarek_metal))
+
+(library
+ (name backend_probe_hip)
+ (modules)
+ (enabled_if
+  (<> %{profile} release))
+ (libraries sarek_hip))
+
 (library
  (name registered_defs)
  (modules registered_defs)
@@ -46,22 +88,22 @@
   (select
    backend_cuda.ml
    from
-   (sarek_cuda -> backend_cuda.available.ml)
+   (backend_probe_cuda -> backend_cuda.available.ml)
    (-> backend_cuda.unavailable.ml))
   (select
    backend_opencl.ml
    from
-   (sarek_opencl -> backend_opencl.available.ml)
+   (backend_probe_opencl -> backend_opencl.available.ml)
    (-> backend_opencl.unavailable.ml))
   (select
    backend_vulkan.ml
    from
-   (sarek_vulkan -> backend_vulkan.available.ml)
+   (backend_probe_vulkan -> backend_vulkan.available.ml)
    (-> backend_vulkan.unavailable.ml))
   (select
    backend_metal.ml
    from
-   (sarek_metal -> backend_metal.available.ml)
+   (backend_probe_metal -> backend_metal.available.ml)
    (-> backend_metal.unavailable.ml))
   unix
   spoc.backend-error))
@@ -2245,12 +2287,12 @@
   (select
    backend_hip.ml
    from
-   (sarek-hip.plugin -> backend_hip.available.ml)
+   (backend_probe_hip -> backend_hip.available.ml)
    (-> backend_hip.unavailable.ml))
   (select
    backend_cuda_c.ml
    from
-   (sarek_cuda -> backend_cuda_c.available.ml)
+   (backend_probe_cuda -> backend_cuda_c.available.ml)
    (-> backend_cuda_c.unavailable.ml)))
  (preprocess
   (pps sarek_ppx)))

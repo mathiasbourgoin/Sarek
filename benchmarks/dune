@@ -25,27 +25,27 @@
   (select
    backend_cuda.ml
    from
-   (sarek_cuda -> backend_cuda.available.ml)
+   (backend_probe_cuda -> backend_cuda.available.ml)
    (-> backend_cuda.unavailable.ml))
   (select
    backend_opencl.ml
    from
-   (sarek_opencl -> backend_opencl.available.ml)
+   (backend_probe_opencl -> backend_opencl.available.ml)
    (-> backend_opencl.unavailable.ml))
   (select
    backend_vulkan.ml
    from
-   (sarek_vulkan -> backend_vulkan.available.ml)
+   (backend_probe_vulkan -> backend_vulkan.available.ml)
    (-> backend_vulkan.unavailable.ml))
   (select
    backend_metal.ml
    from
-   (sarek_metal -> backend_metal.available.ml)
+   (backend_probe_metal -> backend_metal.available.ml)
    (-> backend_metal.unavailable.ml))
   (select
    backend_hip.ml
    from
-   (sarek_hip -> backend_hip.available.ml)
+   (backend_probe_hip -> backend_hip.available.ml)
    (-> backend_hip.unavailable.ml))
   unix))
 
