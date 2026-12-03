@@ -43,7 +43,7 @@ dune runtest
 _build/default/sarek-cuda/test/test_cuda_error.exe
 ```
 
-Tests that link several GPU plugins (many `sarek/tests/e2e` rules and the documentation snippets) are disabled under the release profile (`-p <pkg>`, `--profile release`, `dune-release`), because no single package depends on all the plugins; run them with the dev profile.
+Tests that link several GPU plugins (many `sarek/tests/e2e` rules and the documentation snippets) are disabled under the release profile (`-p <pkg>`, `--profile release`, `dune-release`), because no single package depends on all the plugins; run them with the dev profile. In a package build, `Test_helpers.Benchmarks.init_backends ()` registers no GPU backend (its optional selects resolve to the no-op variant), so a test attached to a backend package must call that backend's `init ()` itself, as the OpenCL and Vulkan e2e tests do.
 
 ### CI workflows
 
