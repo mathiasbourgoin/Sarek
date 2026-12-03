@@ -216,12 +216,31 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
          emit_expr's register); record/variant initializers bind their SROA
          register set. *)
       let b = emit_value buf alloc env e in
-      (* A bare-variable initializer shares the source's register. If [v] is
-         assigned later, that write would also change the source, so give [v] a
-         copy of its own. Unassigned aliases keep sharing, as before. *)
+      (* A bare-variable initializer shares the source's register, in either
+         direction: if [v] is assigned later, that write also moves the source;
+         if the source is assigned, the source's write also moves [v]. Copy in
+         both cases so the two names are independent. The copy also runs for a
+         non-bare initializer when [v] is assigned: a scalar computation already
+         has a register of its own (the extra [mov] is dead), but a record or
+         tuple constructor binds leaves that can alias their operands'
+         registers. Unassigned aliases of unassigned sources keep sharing, as
+         before. *)
+      let bare_source =
+        let rec source_var = function
+          | EVar src -> Some src.var_name
+          | ECast (_, e) -> source_var e
+          | _ -> None
+        in
+        source_var e
+      in
       let b =
-        if Hashtbl.mem alloc.assigned_vars v.var_name then
-          copy_binding buf alloc b
+        if
+          Hashtbl.mem alloc.assigned_vars v.var_name
+          ||
+          match bare_source with
+          | Some name -> Hashtbl.mem alloc.assigned_vars name
+          | None -> false
+        then copy_binding buf alloc b
         else b
       in
       with_binding alloc env v.var_name b (fun () ->

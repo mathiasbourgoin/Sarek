@@ -91,10 +91,10 @@ type reg_alloc = {
       (** Scalars that hold a register of their own that nothing writes: scalar
           parameters and [let]s of a computed value. *)
   assigned_vars : (string, unit) Hashtbl.t;
-      (** Names assigned anywhere in the kernel body, or declared as a [DLocal]
-          or [DShared]: no address fact may be recorded for them, because a
-          write after a folded use reaches that use through the loop back-edge.
-          Populated once before emission. *)
+      (** Names assigned anywhere in the kernel body or in an inlined helper
+          body, or declared as a [DLocal] or [DShared]: no address fact may be
+          recorded for them, because a write after a folded use reaches that use
+          through the loop back-edge. Populated once before emission. *)
   affine_vars : (string, var * int) Hashtbl.t;
       (** [let v = a + c] with [a] stable and [c] a literal: [v] is [a] plus
           [c]. *)
