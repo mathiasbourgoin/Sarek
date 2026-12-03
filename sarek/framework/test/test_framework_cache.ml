@@ -324,6 +324,95 @@ let test_untrusted_dir_refused () =
     (Some "trusted")
     (Framework_cache.get ~key)
 
+let is_cache_error f =
+  match f () with
+  | _ -> false
+  | exception Framework_error.Framework_error (Framework_error.Cache_error _) ->
+      true
+
+let invalid_keys =
+  [
+    "";
+    ".";
+    "..";
+    "../outside";
+    "a/../../outside";
+    "/absolute/outside";
+    "sub/key";
+    "back\\slash";
+    "nul\000byte";
+    ".entry123.tmp";
+    "space key";
+    String.make (Framework_cache.max_key_length + 1) 'a';
+  ]
+
+(* A key is a file name inside the cache directory: one that could name
+   anything else (a parent, a subdirectory, a hidden temporary file) is a
+   caller error, reported through [Framework_error], counted in [errors] and
+   never touching the disk. *)
+let test_invalid_keys_refused () =
+  let root = fresh_root () in
+  let dir = Framework_cache.get_cache_dir () in
+  Framework_cache.reset_stats () ;
+  List.iter
+    (fun key ->
+      Alcotest.(check bool)
+        (Printf.sprintf "put refuses %S" key)
+        true
+        (is_cache_error (fun () -> Framework_cache.put ~key ~data:"x")) ;
+      Alcotest.(check bool)
+        (Printf.sprintf "get refuses %S" key)
+        true
+        (is_cache_error (fun () -> Framework_cache.get ~key)))
+    invalid_keys ;
+  Alcotest.(check int)
+    "one error per refused call"
+    (2 * List.length invalid_keys)
+    (Framework_cache.get_stats ()).errors ;
+  Alcotest.(check bool)
+    "nothing written outside the cache dir"
+    false
+    (Sys.file_exists (Filename.concat root "outside")) ;
+  Alcotest.(check (list string))
+    "nothing written inside it either"
+    []
+    (Array.to_list (Sys.readdir dir))
+
+let with_env name value f =
+  let saved = Sys.getenv_opt name in
+  Unix.putenv name value ;
+  Fun.protect
+    ~finally:(fun () -> Unix.putenv name (Option.value saved ~default:""))
+    f
+
+(* The check does not depend on the cache being on, and every key the cache
+   computes itself, up to the length bound, is accepted. *)
+let test_valid_keys_accepted () =
+  ignore (fresh_root ()) ;
+  with_env "SAREK_DISK_CACHE" "0" (fun () ->
+      Alcotest.(check bool)
+        "refused with the cache disabled too"
+        true
+        (is_cache_error (fun () -> Framework_cache.get ~key:"../outside"))) ;
+  let computed =
+    Framework_cache.compute_key_with_options
+      ~options:[("-cl-fast-relaxed-math", "")]
+      ~dev_name:"Device / with: odd ../ chars"
+      ~driver_version:"1.2.3"
+      ~name:"k"
+      ~source:"__kernel void k() {}"
+  in
+  Alcotest.(check bool)
+    "a computed key is valid"
+    true
+    (Framework_cache.valid_key computed) ;
+  let longest = String.make Framework_cache.max_key_length 'k' in
+  Framework_cache.put ~key:longest ~data:"edge" ;
+  Alcotest.(check (option string))
+    "a key of max length round-trips"
+    (Some "edge")
+    (Framework_cache.get ~key:longest)
+
 let () =
   let open Alcotest in
   run
@@ -357,6 +446,14 @@ let () =
             "World-writable cache dir is refused"
             `Quick
             test_untrusted_dir_refused;
+          test_case
+            "Keys that escape the cache dir are refused"
+            `Quick
+            test_invalid_keys_refused;
+          test_case
+            "Computed and edge-length keys are accepted"
+            `Quick
+            test_valid_keys_accepted;
         ] );
       ( "statistics",
         [

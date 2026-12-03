@@ -202,8 +202,9 @@ let hit_rate () : float =
 - `compute_key : dev_name:string -> driver_version:string -> source:string -> string` - Compute cache key (MD5)
 - `compute_key_with_options : options:(string * string) list -> dev_name:string -> driver_version:string -> name:string -> source:string -> string` - Same key with build options folded in (OpenCL)
 - `enabled : unit -> bool` - `false` when `SAREK_DISK_CACHE=0`; `get` then returns `None` and `put` writes nothing
-- `get : key:string -> string option` - Retrieve cached kernel
-- `put : key:string -> data:string -> unit` - Store compiled kernel
+- `valid_key : string -> bool` - `true` for a key `get`/`put` accept: 1 to `max_key_length` (200) bytes of `[A-Za-z0-9_.:-]`, not starting with `.`; every computed key is valid
+- `get : key:string -> string option` - Retrieve cached kernel; raises `Framework_error (Cache_error _)` for an invalid key
+- `put : key:string -> data:string -> unit` - Store compiled kernel; raises `Framework_error (Cache_error _)` for an invalid key (I/O errors are only logged)
 - `get_stats : unit -> stats` - Get cache statistics
 - `reset_stats : unit -> unit` - Reset statistics counters
 - `print_stats : unit -> unit` - Print formatted statistics to stdout
