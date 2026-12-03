@@ -477,9 +477,11 @@ jobs:
       # Dune's shared build cache, kept between runs. Every run used to rebuild
       # the whole tree from nothing (about 105 s of `dune build @install` and
       # most of the 168 s of `dune runtest`, run 46982832253). Each step that
-      # runs dune gets DUNE_CACHE_ROOT=/work/.dune-cache-ci; dune's default
-      # mode (enabled-except-user-rules) stores compiled artefacts there and
-      # never reruns tests from it. Entries are addressed by the digest of
+      # runs dune gets DUNE_CACHE_ROOT=/work/.dune-cache-ci and
+      # DUNE_CACHE=enabled: with dune 3.25's default mode
+      # (enabled-except-user-rules) nothing was stored there (measured: 0 B
+      # after a full build). Test actions produce no targets, so a test is
+      # never replayed from the cache. Entries are addressed by the digest of
       # every input of the rule (compiler, flags, sources), so a stale entry
       # cannot be reused for changed inputs: the cache only saves time. dune
       # ignores the directory because its name starts with a dot.
@@ -510,6 +512,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e DUNE_CACHE=enabled \
             -e OPAM_CACHE_HIT \
             -e OPAM_PACKAGES="ctypes ctypes-foreign ppxlib alcotest qcheck-core js_of_ocaml js_of_ocaml-ppx js_of_ocaml-compiler ocamlformat.0.28.1 bisect_ppx" \
             -w /work \
@@ -598,6 +601,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e DUNE_CACHE=enabled \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -610,6 +614,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e DUNE_CACHE=enabled \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -622,6 +627,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e DUNE_CACHE=enabled \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -639,6 +645,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e DUNE_CACHE=enabled \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -651,6 +658,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e DUNE_CACHE=enabled \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -705,6 +713,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e DUNE_CACHE=enabled \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -756,6 +765,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e DUNE_CACHE=enabled \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -773,6 +783,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
+            -e DUNE_CACHE=enabled \
             -w /work \
             spoc-ci:latest \
             bash -lc 'export OPAMROOT=/work/.opam-ci && \
