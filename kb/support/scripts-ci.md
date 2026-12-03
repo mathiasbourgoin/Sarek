@@ -27,8 +27,8 @@
 
 ## Features and APIs
 
-- Coverage scripts set `BISECT_FILE` and write reports under `_coverage/*-report` (`scripts/coverage-unit.sh:42-76`, `scripts/coverage-e2e.sh:110-138`, `scripts/coverage-benchmarks.sh:169-194`).
-- `ci.yml` builds a reusable Docker image from `ci/Dockerfile`, caches `.opam-ci`, runs `dune build @install`, `dune runtest`, `make e2e-fast`, and optional coverage (`.github/workflows/ci.yml:33-115`).
+- Coverage scripts set `BISECT_FILE` and write reports under `_coverage/*-report` (`scripts/coverage-unit.sh:36-73`, `scripts/coverage-e2e.sh:110-138`, `scripts/coverage-benchmarks.sh:169-194`).
+- `ci.yml` builds a reusable Docker image from `ci/Dockerfile`, caches `.opam-ci`, runs `dune build @install`, `dune runtest`, `make e2e-fast`, and blocking coverage (`.github/workflows/ci.yml:33-115`).
 - PR preview workflow converts benchmark results to web JSON, rewrites Jekyll `baseurl`, builds the site, deploys to `gh-pages`, and comments URLs (`.github/workflows/deploy-pr-preview.yml:41-88`).
 - Docs workflow appends `docs/odoc_custom.css` to generated `odoc.css` before deployment (`.github/workflows/docs.yml:247-258`).
 
