@@ -37,7 +37,7 @@ Four scripts are provided for different test scenarios:
 ```bash
 ./scripts/coverage-unit.sh
 ```
-Runs unit tests in `sarek/tests/unit/` and generates coverage report at `_coverage/unit-report/index.html`.
+Runs the unit tests of `sarek/tests/unit/` (with its subdirectories), `sarek/core/test/` and `spoc/*/test/` through their `runtest` aliases and generates coverage report at `_coverage/unit-report/index.html`.
 
 ### 2. E2E Tests
 ```bash
