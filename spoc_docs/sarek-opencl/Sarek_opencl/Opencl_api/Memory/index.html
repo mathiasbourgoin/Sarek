@@ -15,7 +15,24 @@
   <span><span><span class="type-var">'a</span> <a href="#type-buffer">buffer</a></span> <span class="arrow">&#45;&gt;</span></span>
   <span><span class="label">flags</span>:<a href="../../Opencl_types/index.html#type-cl_bitfield">Opencl_types.cl_bitfield</a> <span class="arrow">&#45;&gt;</span></span>
   <span><span class="label">byte_size</span>:int <span class="arrow">&#45;&gt;</span></span>
-  unit</span></code></div></div><div class="odoc-spec"><div class="spec value anchored" id="val-free"><a href="#val-free" class="anchor"></a><code><span><span class="keyword">val</span> free : <span><span><span class="type-var">'a</span> <a href="#type-buffer">buffer</a></span> <span class="arrow">&#45;&gt;</span></span> unit</span></code></div></div><div class="odoc-spec"><div class="spec value anchored" id="val-host_to_device"><a href="#val-host_to_device" class="anchor"></a><code><span><span class="keyword">val</span> host_to_device : 
+  unit</span></code></div></div><div class="odoc-spec"><div class="spec value anchored" id="val-free"><a href="#val-free" class="anchor"></a><code><span><span class="keyword">val</span> free : <span><span><span class="type-var">'a</span> <a href="#type-buffer">buffer</a></span> <span class="arrow">&#45;&gt;</span></span> unit</span></code></div></div><div class="odoc-spec"><div class="spec value anchored" id="val-check_range"><a href="#val-check_range" class="anchor"></a><code><span><span class="keyword">val</span> check_range : 
+  <span><span><span class="type-var">'a</span> <a href="#type-buffer">buffer</a></span> <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">offset</span>:int <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">byte_size</span>:int <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">host</span>:<span class="xref-unresolved">Stdlib</span>.Nativeint.t <span class="arrow">&#45;&gt;</span></span>
+  unit</span></code></div></div><div class="odoc-spec"><div class="spec value anchored" id="val-host_to_device_range"><a href="#val-host_to_device_range" class="anchor"></a><code><span><span class="keyword">val</span> host_to_device_range : 
+  <span><a href="../CommandQueue/index.html#type-t">CommandQueue.t</a> <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">src_ptr</span>:<span class="xref-unresolved">Stdlib</span>.Nativeint.t <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">dst</span>:<span><span class="type-var">'a</span> <a href="#type-buffer">buffer</a></span> <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">dst_offset</span>:int <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">byte_size</span>:int <span class="arrow">&#45;&gt;</span></span>
+  unit</span></code></div></div><div class="odoc-spec"><div class="spec value anchored" id="val-device_to_host_range"><a href="#val-device_to_host_range" class="anchor"></a><code><span><span class="keyword">val</span> device_to_host_range : 
+  <span><a href="../CommandQueue/index.html#type-t">CommandQueue.t</a> <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">src</span>:<span><span class="type-var">'a</span> <a href="#type-buffer">buffer</a></span> <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">src_offset</span>:int <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">dst_ptr</span>:<span class="xref-unresolved">Stdlib</span>.Nativeint.t <span class="arrow">&#45;&gt;</span></span>
+  <span><span class="label">byte_size</span>:int <span class="arrow">&#45;&gt;</span></span>
+  unit</span></code></div></div><div class="odoc-spec"><div class="spec value anchored" id="val-host_to_device"><a href="#val-host_to_device" class="anchor"></a><code><span><span class="keyword">val</span> host_to_device : 
   <span><a href="../CommandQueue/index.html#type-t">CommandQueue.t</a> <span class="arrow">&#45;&gt;</span></span>
   <span><span class="label">src</span>:<span><span>(<span class="type-var">'a</span>, <span class="type-var">'b</span>, <span class="xref-unresolved">Stdlib</span>.Bigarray.c_layout)</span> <span class="xref-unresolved">Stdlib</span>.Bigarray.Array1.t</span> <span class="arrow">&#45;&gt;</span></span>
   <span><span class="label">dst</span>:<span><span class="type-var">'c</span> <a href="#type-buffer">buffer</a></span> <span class="arrow">&#45;&gt;</span></span>

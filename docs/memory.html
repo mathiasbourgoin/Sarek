@@ -78,7 +78,8 @@
       <th>Metal</th>
       <th>Vulkan</th>
       <th>Native, Interpreter</th>
-      <th>OpenCL, WebGPU</th>
+      <th>OpenCL</th>
+      <th>WebGPU</th>
     </tr>
   </thead>
   <tbody>
@@ -89,6 +90,7 @@
       <td>yes (shared MTLBuffer, <code class="language-plaintext highlighter-rouge">memcpy</code>)</td>
       <td>yes (mapped <code class="language-plaintext highlighter-rouge">memcpy</code>, DMA from pinned memory, or staging)</td>
       <td>yes (<code class="language-plaintext highlighter-rouge">memmove</code>)</td>
+      <td>synchronous only (blocking <code class="language-plaintext highlighter-rouge">clEnqueueWriteBuffer</code>/<code class="language-plaintext highlighter-rouge">clEnqueueReadBuffer</code>), without <code class="language-plaintext highlighter-rouge">~stream</code></td>
       <td>refused</td>
     </tr>
     <tr>
@@ -99,6 +101,7 @@
       <td>launches batched on the stream; copies complete on return</td>
       <td>accepted, synchronous</td>
       <td>refused</td>
+      <td>refused</td>
     </tr>
     <tr>
       <td>Events: create, record, synchronize</td>
@@ -107,6 +110,7 @@
       <td>yes (newest command buffer of the stream)</td>
       <td>yes (fence)</td>
       <td>trivially complete</td>
+      <td>yes (existing <code class="language-plaintext highlighter-rouge">Event</code>)</td>
       <td>yes (existing <code class="language-plaintext highlighter-rouge">Event</code>)</td>
     </tr>
     <tr>
@@ -117,6 +121,7 @@
       <td>wait implied by the single queue and barriers; query real (<code class="language-plaintext highlighter-rouge">vkGetFenceStatus</code>)</td>
       <td>trivially complete</td>
       <td>refused</td>
+      <td>refused</td>
     </tr>
     <tr>
       <td>Pinned host memory (<code class="language-plaintext highlighter-rouge">alloc_pinned</code>)</td>
@@ -125,6 +130,7 @@
       <td>page-aligned host memory</td>
       <td>driver-allocated mapped host memory (HOST_VISIBLE, HOST_COHERENT, HOST_CACHED when available); copies need no staging; works on every device, AMD included; unmapped when its device is destroyed</td>
       <td>plain host memory</td>
+      <td>refused</td>
       <td>refused</td>
     </tr>
     <tr>
@@ -135,11 +141,13 @@
       <td>import of the pages around the range (same extension)</td>
       <td>no-op</td>
       <td>refused</td>
+      <td>refused</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">stage_to_device</code></td>
       <td>asynchronous, staged</td>
       <td>asynchronous, staged</td>
+      <td>synchronous ranged copy</td>
       <td>synchronous ranged copy</td>
       <td>synchronous ranged copy</td>
       <td>synchronous ranged copy</td>
