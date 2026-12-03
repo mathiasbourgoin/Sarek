@@ -191,6 +191,14 @@
  (modules test_hip_soa_refusal)
  (libraries sarek_hip sarek_ir sarek_backend_error alcotest))
 
+; #481: the HIP code-object cache key, the /proc/self/maps parser and the
+; include bypass rule. Pure: no HIP device, no ROCm runtime.
+
+(test
+ (name test_hip_disk_cache_key)
+ (modules test_hip_disk_cache_key)
+ (libraries sarek_hip spoc_framework_registry alcotest))
+
 ; Device-only vectors, ranged/async copies, pinned memory, stream launches and
 ; events on HIP hardware (specs/device-buffers-async-copy.md). Self-skips
 ; off-ROCm.
