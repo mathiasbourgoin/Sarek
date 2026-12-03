@@ -7,7 +7,7 @@
  (name codegen_golden_backends)
  (wrapped false)
  (modules gen_cuda gen_opencl gen_metal gen_glsl gen_wgsl)
- (libraries sarek_ir sarek_codegen))
+ (libraries spoc.ir sarek_codegen))
 
 (rule
  (action
@@ -31,12 +31,13 @@
 
 (test
  (name test_codegen_golden)
+ (package sarek)
  (modules test_codegen_golden)
  (libraries
   codegen_golden_backends
   opencl_gate
   metal_gate
-  sarek_ir
+  spoc.ir
   alcotest
   unix)
  (instrumentation
@@ -47,8 +48,9 @@
 
 (test
  (name test_cuda_f16_golden)
+ (package sarek)
  (modules test_cuda_f16_golden)
- (libraries sarek_ir sarek_codegen sarek_backend_error alcotest)
+ (libraries spoc.ir sarek_codegen spoc.backend-error alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
@@ -58,53 +60,61 @@
 
 (test
  (name test_f16_narrowing_golden)
+ (package sarek)
  (modules test_f16_narrowing_golden)
- (libraries sarek.stdlib sarek_ir sarek_codegen sarek_backend_error alcotest)
+ (libraries sarek.stdlib spoc.ir sarek_codegen spoc.backend-error alcotest)
  ; -linkall: Sarek_stdlib registers the [float] intrinsic at initialisation.
  (link_flags (-linkall)))
 
 (test
  (name test_f16_narrowing_property)
+ (package sarek)
  (modules test_f16_narrowing_property)
- (libraries sarek.interp sarek_ir sarek_codegen alcotest))
+ (libraries sarek.interp spoc.ir sarek_codegen alcotest))
 
 ; Process-wide opt-in: its own executable, cases in order.
 
 (test
  (name test_f16_single_rounding_golden)
+ (package sarek)
  (modules test_f16_single_rounding_golden)
- (libraries sarek_ir sarek_codegen alcotest))
+ (libraries spoc.ir sarek_codegen alcotest))
 
 ; Process restrictions (Sarek_policy.restrict): one-way, own executable.
 
 (test
  (name test_policy_restrict_codegen)
+ (package sarek)
  (modules test_policy_restrict_codegen)
- (libraries sarek_ir sarek_codegen alcotest))
+ (libraries spoc.ir sarek_codegen alcotest))
 
 (test
  (name test_f16_narrowing_theorem)
+ (package sarek)
  (modules test_f16_narrowing_theorem)
  (libraries sarek.interp))
 
 (test
  (name test_etuple_backend_refusal)
+ (package sarek)
  (modules test_etuple_backend_refusal)
- (libraries sarek_ir sarek_codegen sarek_backend_error alcotest)
+ (libraries spoc.ir sarek_codegen spoc.backend-error alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
 (test
  (name test_wgsl_array_equality_refusal)
+ (package sarek)
  (modules test_wgsl_array_equality_refusal)
- (libraries sarek_ir sarek_codegen sarek_backend_error alcotest)
+ (libraries spoc.ir sarek_codegen spoc.backend-error alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
 (test
  (name test_glsl_name_collision)
+ (package sarek)
  (modules test_glsl_name_collision)
- (libraries sarek_ir sarek_codegen alcotest)
+ (libraries spoc.ir sarek_codegen alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
@@ -116,29 +126,33 @@
 
 (test
  (name test_decl_order_all_backends)
+ (package sarek)
  (modules test_decl_order_all_backends)
- (libraries sarek_ir sarek_codegen alcotest)
+ (libraries spoc.ir sarek_codegen alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
 (test
  (name test_glsl_intrinsic_fallback)
+ (package sarek)
  (modules test_glsl_intrinsic_fallback)
- (libraries sarek_ir sarek_codegen sarek_backend_error alcotest)
+ (libraries spoc.ir sarek_codegen spoc.backend-error alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
 (test
  (name test_intrinsic_fallback_all)
+ (package sarek)
  (modules test_intrinsic_fallback_all)
- (libraries sarek_ir sarek_codegen sarek_backend_error alcotest)
+ (libraries spoc.ir sarek_codegen spoc.backend-error alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
 (test
  (name test_ematch_payload_binding)
+ (package sarek)
  (modules test_ematch_payload_binding)
- (libraries sarek_ir sarek_codegen sarek_backend_error alcotest unix)
+ (libraries spoc.ir sarek_codegen spoc.backend-error alcotest unix)
  (instrumentation
   (backend bisect_ppx)))
 
@@ -150,10 +164,11 @@
 
 (test
  (name test_backend_type_width_totality)
+ (package sarek)
  (modules test_backend_type_width_totality)
  (flags
   (:standard -w +8 -warn-error +8))
- (libraries sarek_ir sarek_codegen alcotest)
+ (libraries spoc.ir sarek_codegen alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
@@ -166,12 +181,13 @@
 (executable
  (name test_helper_local_shadowing)
  (modules test_helper_local_shadowing)
- (libraries sarek sarek.stdlib sarek_ir sarek_codegen spoc_core)
+ (libraries sarek sarek.stdlib spoc.ir sarek_codegen spoc_core)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_helper_local_shadowing.exe})))
 
@@ -193,19 +209,21 @@
 (executable
  (name test_module_const_in_helper)
  (modules test_module_const_in_helper)
- (libraries sarek sarek.stdlib sarek_ir sarek_codegen spoc_core)
+ (libraries sarek sarek.stdlib spoc.ir sarek_codegen spoc_core)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_module_const_in_helper.exe})))
 
 (test
  (name test_create_array_cm_decl)
+ (package sarek)
  (modules test_create_array_cm_decl)
- (libraries sarek_ir sarek_codegen sarek_backend_error alcotest)
+ (libraries spoc.ir sarek_codegen spoc.backend-error alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
@@ -213,18 +231,21 @@
 
 (test
  (name test_metal_coopmat_golden)
+ (package sarek)
  (modules test_metal_coopmat_golden)
- (libraries sarek_ir sarek_codegen sarek_backend_error alcotest))
+ (libraries spoc.ir sarek_codegen spoc.backend-error alcotest))
 
 (test
  (name test_coopmat_layout_codegen)
+ (package sarek)
  (modules test_coopmat_layout_codegen)
- (libraries sarek_ir sarek_codegen sarek_backend_error alcotest))
+ (libraries spoc.ir sarek_codegen spoc.backend-error alcotest))
 
 (test
  (name test_create_array_folded)
+ (package sarek)
  (modules test_create_array_folded)
- (libraries sarek sarek.stdlib sarek_ir sarek_codegen spoc_core)
+ (libraries sarek sarek.stdlib spoc.ir sarek_codegen spoc_core)
  (preprocess
   (pps sarek_ppx)))
 
@@ -236,17 +257,19 @@
   test_wrapping_signed_arith
   test_wrapping_signed_arith_exec
   test_wrapping_signed_arith_scale)
+ (package sarek)
  (modules
   wrapping_support
   test_wrapping_signed_arith
   test_wrapping_signed_arith_exec
   test_wrapping_signed_arith_scale)
- (libraries sarek_ir sarek_codegen alcotest unix))
+ (libraries spoc.ir sarek_codegen alcotest unix))
 
 (test
  (name test_for_bound_signed_idx)
+ (package sarek)
  (modules test_for_bound_signed_idx)
- (libraries sarek_ir sarek_codegen alcotest)
+ (libraries spoc.ir sarek_codegen alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
@@ -270,6 +293,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (diff test_policy_golden.expected test_policy_golden.actual)))
 
@@ -282,10 +306,11 @@
 (executable
  (name test_warp_shuffle_golden)
  (modules test_warp_shuffle_golden)
- (libraries sarek_ir sarek_codegen))
+ (libraries spoc.ir sarek_codegen))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (progn
    (with-stdout-to
@@ -295,6 +320,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (progn
    (with-stdout-to
@@ -304,6 +330,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (progn
    (with-stdout-to
@@ -313,6 +340,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (progn
    (with-stdout-to
@@ -322,6 +350,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (progn
    (with-stdout-to
@@ -331,6 +360,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (progn
    (with-stdout-to
@@ -343,13 +373,15 @@
 
 (test
  (name test_name_legalization)
+ (package sarek)
  (modules test_name_legalization)
- (libraries sarek_ir sarek_codegen opencl_gate metal_gate alcotest unix))
+ (libraries spoc.ir sarek_codegen opencl_gate metal_gate alcotest unix))
 
 ; Which binder a reference reaches after Sarek_ir_names renamed (module
 ; constant sharing a parameter's name, helper parameter rebound).
 
 (test
  (name test_name_scope)
+ (package sarek)
  (modules test_name_scope)
- (libraries sarek_ir sarek_codegen opencl_gate metal_gate alcotest))
+ (libraries spoc.ir sarek_codegen opencl_gate metal_gate alcotest))

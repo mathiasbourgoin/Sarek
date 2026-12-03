@@ -24,5 +24,6 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_transpile_proof.exe})))

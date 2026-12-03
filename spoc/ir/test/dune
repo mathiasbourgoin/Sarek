@@ -17,4 +17,5 @@
   test_sarek_policy_events
   test_sarek_kernel_scope
   test_sarek_warp)
+ (package spoc)
  (libraries sarek_ir alcotest astring str unix))

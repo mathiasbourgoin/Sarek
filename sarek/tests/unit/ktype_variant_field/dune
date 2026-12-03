@@ -6,6 +6,7 @@
 
 (test
  (name test_ktype_variant_field)
+ (package sarek)
  (libraries sarek spoc_core alcotest)
  (preprocess
   (pps sarek_ppx))

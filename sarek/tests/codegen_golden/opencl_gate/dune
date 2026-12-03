@@ -8,4 +8,4 @@
 (library
  (name opencl_gate)
  (modules ir_uniquify opencl_clang opencl_recursion)
- (libraries sarek_ir unix))
+ (libraries spoc.ir unix))

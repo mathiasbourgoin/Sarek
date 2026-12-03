@@ -1,3 +1,4 @@
 (test
  (name test_interpreter_error)
+ (package sarek)
  (libraries sarek_interpreter alcotest str))

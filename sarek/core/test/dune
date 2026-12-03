@@ -8,6 +8,7 @@
   test_kernel_arg
   test_gpu_memory
   test_staging_ring)
+ (package sarek)
  (modules
   test_memory
   test_kernel
@@ -21,11 +22,13 @@
 
 (tests
  (names test_vector_ids test_memory_sizing)
+ (package sarek)
  (modules test_vector_ids test_memory_sizing)
  (libraries spoc_core ctypes sarek_native))
 
 (test
  (name test_nativeint_round_trip)
+ (package sarek)
  (modules test_nativeint_round_trip)
  (libraries spoc_core ctypes sarek_native sarek_interpreter))
 
@@ -33,6 +36,7 @@
 
 (test
  (name test_log)
+ (package sarek)
  (modules test_log)
  (libraries spoc_core alcotest unix))
 
@@ -46,6 +50,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_DEBUG
@@ -56,6 +61,7 @@
 
 (test
  (name test_mapped_registration)
+ (package sarek)
  (modules test_mapped_registration)
  (libraries spoc_core ctypes unix sarek_native))
 

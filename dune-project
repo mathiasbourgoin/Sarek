@@ -35,7 +35,9 @@ IR types, and plugin registration interface.
 Install sarek for the full runtime and DSL.")
  (depends
   (ocaml (>= 5.4.0))
-  (ctypes (>= 0.24.0))))
+  (ctypes (>= 0.24.0))
+  (alcotest :with-test)
+  (astring :with-test)))
 
 ; Sarek: full runtime, DSL, PPX, stdlib, and CPU backends
 (package
@@ -59,6 +61,8 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (js_of_ocaml-ppx (>= 6.0.0))
   (yojson :with-test)
   (alcotest :with-test)
+  (astring :with-test)
+  (fmt :with-test)
   (qcheck-core :with-test)))
 
 ; CUDA backend plugin
@@ -70,7 +74,9 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (ocaml (>= 5.4.0))
   (sarek (= :version))
   (ctypes (>= 0.24.0))
-  (ctypes-foreign (>= 0.24.0)))
+  (ctypes-foreign (>= 0.24.0))
+  (alcotest :with-test)
+  (astring :with-test))
  (depopts
   conf-cuda))
 
@@ -83,7 +89,9 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (ocaml (>= 5.4.0))
   (sarek (= :version))
   (ctypes (>= 0.24.0))
-  (ctypes-foreign (>= 0.24.0))))
+  (ctypes-foreign (>= 0.24.0))
+  (alcotest :with-test)
+  (astring :with-test)))
 
 ; OpenCL backend plugin
 (package
@@ -94,7 +102,8 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (ocaml (>= 5.4.0))
   (sarek (= :version))
   (ctypes (>= 0.24.0))
-  (ctypes-foreign (>= 0.24.0)))
+  (ctypes-foreign (>= 0.24.0))
+  (alcotest :with-test))
  (depopts
   conf-opencl))
 
@@ -107,7 +116,9 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (ocaml (>= 5.4.0))
   (sarek (= :version))
   (ctypes (>= 0.24.0))
-  (ctypes-foreign (>= 0.24.0)))
+  (ctypes-foreign (>= 0.24.0))
+  (alcotest :with-test)
+  (astring :with-test))
  (depopts
   conf-vulkan))
 
@@ -120,7 +131,8 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (ocaml (>= 5.4.0))
   (sarek (= :version))
   (ctypes (>= 0.24.0))
-  (ctypes-foreign (>= 0.24.0))))
+  (ctypes-foreign (>= 0.24.0))
+  (alcotest :with-test)))
 
 ; Operator tools that aggregate every backend. They live in their own package,
 ; not in sarek: each backend package depends on sarek, so a sarek executable

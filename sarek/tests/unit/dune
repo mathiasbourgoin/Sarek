@@ -32,6 +32,7 @@
   test_diagnostic_locations
   test_unlowered
   test_launch_epilogue_fallback)
+ (package sarek)
  (modules
   test_types
   test_env
@@ -89,6 +90,7 @@
 
 (test
  (name test_cpu_runtime)
+ (package sarek)
  (modules test_cpu_runtime)
  (libraries sarek alcotest))
 
@@ -97,6 +99,7 @@
 
 (test
  (name test_cpu_runtime_multidomain)
+ (package sarek)
  (modules test_cpu_runtime_multidomain)
  (libraries sarek alcotest unix))
 
@@ -110,6 +113,7 @@
 
 (test
  (name test_detach_record_depth)
+ (package sarek)
  (modules test_detach_record_depth)
  (libraries sarek.interp alcotest))
 
@@ -122,16 +126,18 @@
 
 (test
  (name test_interp_field_store_resolution)
+ (package sarek)
  (modules test_interp_field_store_resolution)
- (libraries sarek.interp sarek_ir alcotest))
+ (libraries sarek.interp spoc.ir alcotest))
 
 ; backlog-206: the interpreter's kernel-array allocator, with no device and no
 ; PPX. The e2e evidence enumerates devices; this holds on a CI host too.
 
 (test
  (name test_interp_shared_array_slots)
+ (package sarek)
  (modules test_interp_shared_array_slots)
- (libraries sarek.interp sarek_ir alcotest))
+ (libraries sarek.interp spoc.ir alcotest))
 
 ; Fusion tests use sarek library directly (no ppx needed).
 ;
@@ -142,6 +148,7 @@
 
 (test
  (name test_fusion)
+ (package sarek)
  (modules test_fusion)
  (libraries sarek sarek.codegen str))
 
@@ -151,6 +158,7 @@
 
 (test
  (name test_float32)
+ (package sarek)
  (modules test_float32)
  (libraries sarek))
 
@@ -158,6 +166,7 @@
 
 (test
  (name test_float64)
+ (package sarek)
  (modules test_float64)
  (libraries sarek.float64))
 
@@ -165,6 +174,7 @@
 
 (test
  (name test_ptx_snapshot)
+ (package sarek)
  (modules test_ptx_snapshot)
  (libraries sarek.codegen ptx_f16_kernels alcotest unix str))
 
@@ -175,6 +185,7 @@
 
 (test
  (name test_coopmat_scale_add)
+ (package sarek)
  (modules test_coopmat_scale_add)
  (libraries sarek sarek.interp sarek.codegen alcotest))
 
@@ -184,6 +195,7 @@
 
 (test
  (name test_ptx_coopmat)
+ (package sarek)
  (modules test_ptx_coopmat)
  (libraries sarek.codegen sarek.gemm ptx_f16_kernels alcotest unix str))
 
@@ -197,6 +209,7 @@
 
 (test
  (name test_ptx_f16)
+ (package sarek)
  (modules test_ptx_f16)
  (libraries sarek.codegen ptx_f16_kernels alcotest))
 
@@ -208,15 +221,16 @@
 (library
  (name int8_kernels)
  (modules int8_kernels)
- (libraries sarek_ir))
+ (libraries spoc.ir))
 
 (library
  (name int8_refused_kernels)
  (modules int8_refused_kernels)
- (libraries sarek_ir int8_kernels))
+ (libraries spoc.ir int8_kernels))
 
 (test
  (name test_int8_storage)
+ (package sarek)
  (modules test_int8_storage)
  (libraries
   sarek
@@ -233,6 +247,7 @@
 
 (test
  (name test_ptx_intrinsic_sweep)
+ (package sarek)
  (modules test_ptx_intrinsic_sweep)
  (libraries sarek.codegen alcotest unix str))
 
@@ -243,6 +258,7 @@
 
 (test
  (name test_wgsl_escape)
+ (package sarek)
  (modules test_wgsl_escape)
  (libraries sarek.codegen alcotest))
 
@@ -252,14 +268,16 @@
 
 (test
  (name test_shader_recursion_vector)
+ (package sarek)
  (modules test_shader_recursion_vector)
- (libraries sarek.codegen sarek_backend_error alcotest unix))
+ (libraries sarek.codegen spoc.backend-error alcotest unix))
 
 ; Software f64 transcendentals for PTX: IR-level accuracy vs the OCaml stdlib
 ; (pure scalar evaluation of the helper bodies — CPU-only, no device needed)
 
 (test
  (name test_f64_softmath)
+ (package sarek)
  (modules test_f64_softmath)
  (libraries sarek.codegen spoc.ir alcotest))
 
@@ -268,6 +286,7 @@
 
 (test
  (name test_ir_layout)
+ (package sarek)
  (modules test_ir_layout)
  (libraries spoc.ir alcotest))
 
@@ -279,6 +298,7 @@
 
 (test
  (name test_ppx_scan_diagnostics)
+ (package sarek)
  (modules test_ppx_scan_diagnostics)
  (libraries sarek_ppx alcotest))
 
@@ -286,6 +306,7 @@
 
 (test
  (name test_soa)
+ (package sarek)
  (modules test_soa)
  (libraries spoc_core spoc.ir ctypes alcotest))
 
@@ -297,6 +318,7 @@
 
 (test
  (name test_opencl_gate)
+ (package sarek)
  (modules test_opencl_gate)
  (libraries sarek.codegen spoc.ir opencl_gate alcotest str unix))
 
@@ -307,6 +329,7 @@
 
 (test
  (name test_metal_gate)
+ (package sarek)
  (modules test_metal_gate)
  (libraries metal_gate alcotest str))
 
@@ -317,6 +340,7 @@
 
 (test
  (name test_sync_stmt_emission)
+ (package sarek)
  (modules test_sync_stmt_emission)
  (libraries sarek.codegen sarek_ppx_lib spoc.ir alcotest))
 
@@ -326,8 +350,9 @@
 
 (test
  (name test_backend_arm_parity)
+ (package sarek)
  (modules test_backend_arm_parity)
- (libraries sarek.codegen sarek_ir alcotest))
+ (libraries sarek.codegen spoc.ir alcotest))
 
 ; An emitter must declare every name it uses (backlog-156). Within ONE backend,
 ; between the half that declares a generated identifier and the half that uses
@@ -335,8 +360,9 @@
 
 (test
  (name test_emitted_name_declared)
+ (package sarek)
  (modules test_emitted_name_declared)
- (libraries sarek.codegen sarek_ir alcotest unix))
+ (libraries sarek.codegen spoc.ir alcotest unix))
 
 ; A backend's two entry points must agree (backlog-155). generate is defined as
 ; generate_with_types ~types:k.kern_types, so their outputs must be byte-equal;
@@ -345,8 +371,9 @@
 
 (test
  (name test_entry_point_agreement)
+ (package sarek)
  (modules test_entry_point_agreement)
- (libraries sarek.codegen sarek_ir alcotest))
+ (libraries sarek.codegen spoc.ir alcotest))
 
 ; Intrinsic-surface reconciliation: derives its expectation from
 ; Sarek_registry's link-time record of every let%sarek_intrinsic, and checks it
@@ -355,6 +382,7 @@
 
 (test
  (name test_intrinsic_surface)
+ (package sarek)
  (modules test_intrinsic_surface)
  (libraries
   sarek
@@ -362,8 +390,8 @@
   sarek.codegen
   sarek_stdlib
   sarek_ppx_lib
-  sarek_registry
-  sarek_ir
+  spoc.registry
+  spoc.ir
   opencl_gate
   alcotest
   str
@@ -381,6 +409,7 @@
 
 (test
  (name test_lower_ir_refusal_triggers)
+ (package sarek)
  (modules test_lower_ir_refusal_triggers)
  (libraries sarek_frontend))
 
@@ -391,6 +420,7 @@
 
 (test
  (name test_worklist_drive)
+ (package sarek)
  (modules test_worklist_drive)
  (libraries sarek.worklist spoc_core alcotest))
 
@@ -402,6 +432,7 @@
 
 (test
  (name test_tuple_vec_registry)
+ (package sarek)
  (modules test_tuple_vec_registry)
  (libraries sarek.tuple_vec spoc_core spoc.ir alcotest))
 
@@ -411,6 +442,7 @@
 
 (test
  (name test_tuple_native_descriptor)
+ (package sarek)
  (modules test_tuple_native_descriptor)
  (libraries sarek_ppx_lib ppxlib sarek.tuple_vec spoc_core spoc.ir alcotest))
 
@@ -423,6 +455,7 @@
 
 (test
  (name test_codegen_generation_state)
+ (package sarek)
  (modules test_codegen_generation_state)
  (libraries sarek.codegen spoc.ir sarek_transpile sarek_stdlib_meta alcotest))
 
@@ -436,27 +469,29 @@
 
 (test
  (name test_int_stdlib_templates)
+ (package sarek)
  (modules test_int_stdlib_templates)
  (libraries
   sarek.codegen
   sarek.stdlib
   sarek_stdlib_meta
-  sarek_registry
-  sarek_ir
+  spoc.registry
+  spoc.ir
   opencl_gate
   alcotest
   unix))
 
 (test
  (name test_int32_bitcasts_codegen)
+ (package sarek)
  (modules test_int32_bitcasts_codegen)
  (libraries
   sarek
   sarek.codegen
   sarek.stdlib
   sarek_stdlib_meta
-  sarek_registry
-  sarek_ir
+  spoc.registry
+  spoc.ir
   opencl_gate
   alcotest
   str
@@ -472,6 +507,7 @@
 
 (test
  (name test_int64_literals)
+ (package sarek)
  (modules test_int64_literals)
  (libraries
   sarek
@@ -481,7 +517,7 @@
   sarek.interpreter
   sarek.native
   spoc_core
-  sarek_ir
+  spoc.ir
   alcotest)
  (preprocess
   (pps sarek_ppx))
@@ -492,6 +528,7 @@
 
 (test
  (name test_min_int_negation)
+ (package sarek)
  (modules test_min_int_negation)
  (libraries
   sarek
@@ -501,7 +538,7 @@
   sarek.interpreter
   sarek.native
   spoc_core
-  sarek_ir
+  spoc.ir
   alcotest)
  (preprocess
   (pps sarek_ppx))
@@ -510,12 +547,13 @@
 
 (test
  (name test_lsr_unroll_codegen)
+ (package sarek)
  (modules test_lsr_unroll_codegen)
  (libraries
   sarek
   sarek.codegen
   sarek.stdlib
-  sarek_ir
+  spoc.ir
   opencl_gate
   alcotest
   str
@@ -532,13 +570,14 @@
 (executables
  (names bench_cpu_pool_idle_gc test_cpu_pool_idle)
  (modules bench_cpu_pool_idle_gc test_cpu_pool_idle cpu_pool_workload)
- (libraries sarek sarek.interp sarek_ir unix))
+ (libraries sarek sarek.interp spoc.ir unix))
 
 ; A launch on the shared CPU block pool from inside one of its tasks completes
 ; at any pool size (own watchdog: a deadlock exits 124).
 
 (test
  (name test_cpu_pool_nested)
+ (package sarek)
  (modules test_cpu_pool_nested)
  (libraries sarek sarek.interp unix))
 
@@ -547,6 +586,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_cpu_pool_idle.exe})))
 
@@ -554,6 +594,7 @@
 
 (test
  (name test_epilogue_defaults)
+ (package sarek)
  (modules test_epilogue_defaults)
  (libraries sarek.execute spoc_framework_registry alcotest))
 
@@ -562,6 +603,7 @@
 
 (test
  (name test_contraction_bound)
+ (package sarek)
  (modules test_contraction_bound)
  (libraries alcotest))
 
@@ -569,8 +611,9 @@
 
 (test
  (name test_epilogue_env_off)
+ (package sarek)
  (modules test_epilogue_env_off)
- (libraries sarek_execute sarek_ir alcotest)
+ (libraries sarek_execute spoc.ir alcotest)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -582,6 +625,7 @@
 
 (test
  (name test_launch_bounds)
+ (package sarek)
  (modules test_launch_bounds)
  (libraries
   sarek
@@ -589,8 +633,8 @@
   sarek.stdlib
   sarek.execute
   sarek.interpreter
-  spoc_framework
-  sarek_ir
+  spoc.framework
+  spoc.ir
   alcotest)
  (preprocess
   (pps sarek_ppx))
@@ -603,14 +647,16 @@
 
 (test
  (name test_warp_pass_safety)
+ (package sarek)
  (modules test_warp_pass_safety)
- (libraries sarek sarek.codegen sarek.execute sarek_ir alcotest))
+ (libraries sarek sarek.codegen sarek.execute spoc.ir alcotest))
 
 ; Capability gate and launch rule of the warp operations on fake devices
 ; (the shuffle plan, AC-6 / AC-7). No hardware.
 
 (test
  (name test_warp_capability)
+ (package sarek)
  (modules test_warp_capability)
  (libraries
   sarek
@@ -618,8 +664,8 @@
   sarek.execute
   sarek.interp
   spoc_core
-  spoc_framework
-  sarek_ir
+  spoc.framework
+  spoc.ir
   alcotest))
 
 ; PTX memory-level parallelism: unrolled runtime-trip loops, ld.global.nc and
@@ -627,13 +673,14 @@
 
 (test
  (name test_ptx_load_batching)
+ (package sarek)
  (modules test_ptx_load_batching)
  (libraries
   sarek
   sarek.interp
   sarek.stdlib
   sarek.codegen
-  sarek_ir
+  spoc.ir
   ptx_f16_kernels
   alcotest)
  (preprocess
@@ -647,5 +694,6 @@
 
 (test
  (name test_ptx_scope)
+ (package sarek)
  (modules test_ptx_scope)
- (libraries sarek sarek.interp sarek.codegen sarek_ir alcotest))
+ (libraries sarek sarek.interp sarek.codegen spoc.ir alcotest))

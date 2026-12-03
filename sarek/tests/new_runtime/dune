@@ -10,6 +10,7 @@
 
 (test
  (name test_set_arg_order)
+ (package sarek)
  (modules test_set_arg_order)
  (libraries sarek sarek.stdlib spoc_core sarek_native sarek_interpreter unix)
  (preprocess
@@ -39,12 +40,15 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_native_runtime.exe})))
 
 (rule
  (alias runtest)
  (enabled_if
-  (<> %{env:CUDA_PATH=} ""))
+  (and
+   (<> %{profile} release)
+   (<> %{env:CUDA_PATH=} "")))
  (action
   (run %{dep:test_runtime_comparison.exe})))

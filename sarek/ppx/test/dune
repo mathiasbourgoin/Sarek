@@ -2,6 +2,7 @@
 
 (test
  (name test_sarek_reserved)
+ (package sarek)
  (modules test_sarek_reserved)
  (libraries sarek_ppx_lib alcotest)
  (instrumentation
@@ -9,6 +10,7 @@
 
 (test
  (name test_sarek_error)
+ (package sarek)
  (modules test_sarek_error)
  (libraries sarek_ppx_lib alcotest str)
  (instrumentation
@@ -16,6 +18,7 @@
 
 (test
  (name test_sarek_debug)
+ (package sarek)
  (modules test_sarek_debug)
  (libraries sarek_ppx_lib alcotest)
  (instrumentation

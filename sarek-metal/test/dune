@@ -2,16 +2,19 @@
 
 (test
  (name test_metal_error)
+ (package sarek-metal)
  (modules test_metal_error)
- (libraries sarek_metal sarek_backend_error alcotest str))
+ (libraries sarek_metal spoc.backend-error alcotest str))
 
 (test
  (name test_sarek_ir_metal)
+ (package sarek-metal)
  (modules test_sarek_ir_metal)
- (libraries sarek_metal sarek_ir alcotest str))
+ (libraries sarek_metal spoc.ir alcotest str))
 
 (test
  (name test_metal_compile_options)
+ (package sarek-metal)
  (modules test_metal_compile_options)
  (libraries sarek_metal alcotest))
 
@@ -20,34 +23,37 @@
 
 (test
  (name test_metal_coopmat_probe)
+ (package sarek-metal)
  (modules test_metal_coopmat_probe)
- (libraries sarek_metal sarek_ir alcotest))
+ (libraries sarek_metal spoc.ir alcotest))
 
 ; The launch-time matrix rewrite on Metal (specs/matrix-pattern-rewrite.md):
 ; admission from the capability rule and the generated MSL. Pure, no device.
 
 (test
  (name test_metal_matrix_rewrite)
+ (package sarek-metal)
  (modules test_metal_matrix_rewrite)
  (libraries
   sarek
   sarek.stdlib
   sarek.execute
-  sarek_ir
-  spoc_core
-  spoc_framework
+  spoc.ir
+  sarek.core
+  spoc.framework
   sarek_metal
   alcotest)
  (preprocess
-  (pps sarek_ppx)))
+  (pps sarek.ppx)))
 
 ; backlog-214 - the Metal plugin refuses a non-empty ~soa_params instead of
 ; answering an SoA argument list with AoS source. Pure codegen, no device.
 
 (test
  (name test_metal_soa_refusal)
+ (package sarek-metal)
  (modules test_metal_soa_refusal)
- (libraries sarek_metal sarek_ir sarek_backend_error alcotest))
+ (libraries sarek_metal spoc.ir spoc.backend-error alcotest))
 
 ; Device-only vectors, ranged copies, pinned memory, streams/events on a Metal
 ; device (specs/metal-ranged-copies.md). Needs an Apple GPU, which no CI
@@ -154,6 +160,7 @@
 
 (test
  (name test_metal_wait_binding)
+ (package sarek-metal)
  (modules test_metal_wait_binding)
  (deps ../Metal_bindings.ml ../Metal_api.ml)
  (libraries alcotest str))

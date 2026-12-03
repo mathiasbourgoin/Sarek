@@ -1,3 +1,4 @@
 (tests
  (names test_sarek_registry)
+ (package spoc)
  (libraries sarek_registry))

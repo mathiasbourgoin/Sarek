@@ -24,6 +24,8 @@ depends: [
   "js_of_ocaml-ppx" {>= "6.0.0"}
   "yojson" {with-test}
   "alcotest" {with-test}
+  "astring" {with-test}
+  "fmt" {with-test}
   "qcheck-core" {with-test}
   "odoc" {with-doc}
 ]

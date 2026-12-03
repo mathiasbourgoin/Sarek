@@ -15,5 +15,6 @@
 
 (rule
  (alias runtest)
+ (package spoc)
  (action
   (run %{dep:gate_framework.exe})))

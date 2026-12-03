@@ -25,6 +25,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (progn
    (with-stdout-to

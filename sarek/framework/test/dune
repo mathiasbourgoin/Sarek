@@ -2,20 +2,23 @@
 
 (test
  (name test_framework_registry)
+ (package sarek)
  (modules test_framework_registry)
- (libraries spoc_framework_registry spoc_framework alcotest)
+ (libraries spoc_framework_registry spoc.framework alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
 (test
  (name test_intrinsic_registry)
+ (package sarek)
  (modules test_intrinsic_registry)
- (libraries spoc_framework_registry spoc_framework alcotest)
+ (libraries spoc_framework_registry spoc.framework alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
 (test
  (name test_framework_cache)
+ (package sarek)
  (modules test_framework_cache)
  (libraries spoc_framework_registry alcotest unix)
  (instrumentation
@@ -23,6 +26,7 @@
 
 (test
  (name test_framework_cache_dir)
+ (package sarek)
  (modules test_framework_cache_dir)
  (libraries spoc_framework_registry alcotest unix)
  (instrumentation
@@ -30,8 +34,9 @@
 
 (test
  (name test_framework_integration)
+ (package sarek)
  (modules test_framework_integration dummy_backend)
- (libraries spoc_framework_registry spoc_framework alcotest)
+ (libraries spoc_framework_registry spoc.framework alcotest)
  (instrumentation
   (backend bisect_ppx)))
 
@@ -45,7 +50,8 @@
 
 (test
  (name test_registry_probe_policy)
+ (package sarek)
  (modules test_registry_probe_policy probe_backend)
- (libraries spoc_framework_registry spoc_framework alcotest)
+ (libraries spoc_framework_registry spoc.framework alcotest)
  (instrumentation
   (backend bisect_ppx)))
