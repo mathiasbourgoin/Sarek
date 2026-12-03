@@ -199,8 +199,8 @@ production and extracted model stays green).
 - **R5 Native perf and memory.** 2 barriers per call and an `n`-slot array per block.
   Accepted (oracle only); a test with a block of 1024 threads must finish in bounded time.
 - **R6 Hardware coverage.** Available: the RX 7900 XTX workstation (HIP gfx1100, W=32; Vulkan RADV; CUDA
-  only through ZLUDA; OpenCL through whatever platforms exist). Metal: **only when
-  the Mac mini M4 is available**. Until then Metal and WGSL are golden-text only and marked
+  only through ZLUDA; OpenCL through whatever platforms exist). Metal: **only on the
+  Mac mini M4, in a session scheduled for it**. Until then Metal and WGSL are golden-text only and marked
   *unverified*. No stress of the iGPU (`hip:1`). Vulkan runs: scan the kernel log
   (`dmesg`) before and after, as required by the 2026-10-12 Vulkan incident.
 - **R7 PTX emitter is owned by another task** (`Sarek_ir_intrinsic_dispatch.ml` header):
@@ -264,7 +264,7 @@ Machine for the device runs: an RX 7900 XTX workstation (Ryzen 9 7950X, RX 7900 
 `HIP_VISIBLE_DEVICES=0`, `ROCR_VISIBLE_DEVICES=0`, `RUSTICL_ENABLE=radeonsi:0`,
 `SPOC_DISABLE_VULKAN=1`, under a GPU lock file (`flock`) and
 `scripts/gpu-kernel-log-gate.sh`; the kernel log stayed clean). Raw outputs are
-kept outside the repository, in `/tmp/ws-evidence/` on the RX 7900 XTX workstation. The load
+not published. The load
 average read 2 to 4 during the runs (other sessions), which does not matter for
 the pass/fail parity runs and is why the timing is marked provisional.
 
@@ -326,7 +326,7 @@ Options considered are in the earlier versions of this file (Git history). Bindi
   handle shuffle everywhere, Native included, if necessary through a slow sequential version.
 - **D6 PTX.** Same PR, unless another task touching the PTX emitter conflicts (then a
   follow-up, with the PTX row explicit in the coverage table).
-- **D7 Metal.** Golden tests only. No execution on the Mac mini M4 until it is available.
+- **D7 Metal.** Golden tests only. No execution on the Mac mini M4 outside a session scheduled for it.
 
 ## 14. Out of scope
 
@@ -341,6 +341,6 @@ report), CI workflow changes.
 SPOC work only in this worktree; never build or run gates in `~/dev/SPOC`. Roster
 pipeline in the worktree after validation; merge to SPOC `main` when the full pipeline
 passes and CI is green. Shared GPU: record load, alternate A/B pairs, no conclusive
-perf numbers unless the machine is quiet. Every new `let%sarek_intrinsic`
+perf numbers on a shared, loaded machine. Every new `let%sarek_intrinsic`
 or capability field gets a test; no `Obj`; typed modules/functors for the per-type
 exchange buffers.

@@ -10,7 +10,7 @@ version: 1.0.0
 
 # Spec — codegen-lsr-unroll
 
-Driven by a downstream LLM inference engine's kernels-vs-ggml report (the RX 7900 XTX workstation, RX 7900 XTX, 2026-10-10).
+Driven by a downstream LLM inference engine's kernels-vs-ggml report (an RX 7900 XTX workstation, 2026-10-10).
 Decisions not dictated by the brief were **made autonomously by the agent**
 under the owner's delegation and are marked *(agent decision)*. Owner rule:
 semantics-preserving optimisations may be default; anything that can change

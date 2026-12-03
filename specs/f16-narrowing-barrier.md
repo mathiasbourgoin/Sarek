@@ -188,8 +188,8 @@ this bound (`test_hip_f16_single_rounding`).
 
 ## 5. Evidence
 
-Machine: an RX 7900 XTX workstation, RX 7900 XTX (gfx1100, hip:0), ROCm 7.2.4, 2026-10-11. Logs
-not published.
+Machine: an RX 7900 XTX workstation (gfx1100, hip:0), ROCm 7.2.4, 2026-10-11. The `F3-*` names
+cited in this spec are run labels; the raw logs are not published.
 
 | What | Where | Result |
 |---|---|---|
