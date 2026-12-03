@@ -61,7 +61,7 @@
 - Release packaging: `spoc` and `sarek` no longer depend on `bisect_ppx` (`with-test`), whose newest
   opam release needs `ppxlib < 0.36` while Sarek needs `ppxlib >= 0.37` and `ocaml >= 5.4`, so
   `opam install -t` could not solve (#592). Measure coverage by installing `bisect_ppx` yourself
-  (see `COVERAGE.md`); CI does not currently measure it (its coverage step cannot find `bisect_ppx`). The source archive no longer ships the NVIDIA headers and GPLv3 text of
+  (see `COVERAGE.md`); CI installs it itself and measures unit-test coverage in a blocking step. The source archive no longer ships the NVIDIA headers and GPLv3 text of
   `dependencies/`, nor the unused `.travis/` and `docker_scripts/`; a new `.gitattributes` leaves
   internal material (`scripts/`, `docs/`, `specs/`, `kb/`, `formal/`, `benchmarks/`, `ci/`,
   `.github/`, `notebooks/`, `schema/`, the root `Dockerfile`, and `gh-pages/` apart from the Markdown
