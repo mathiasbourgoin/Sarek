@@ -15,7 +15,7 @@ You need OCaml 5.4.0 or later and Dune 3.15 or later, on Linux or macOS.
 ```bash
 opam install sarek                          # DSL, runtime, Native and Interpreter CPU backends
 opam install sarek-opencl sarek-tools       # add the backends you need, and sarek-device-info
-dune exec -- sarek-device-info              # list the devices Sarek finds
+sarek-device-info                           # list the devices Sarek finds
 ```
 
 | Package | Contains |
@@ -41,6 +41,7 @@ git clone https://github.com/mathiasbourgoin/Sarek.git
 cd Sarek
 opam install . --deps-only --working-dir   # dependencies, in the current switch
 dune build                                 # every package; add a target such as `sarek-hip` to build one
+dune exec -- sarek-device-info             # the tool, from the checkout
 ```
 
 ## Quick start
@@ -124,7 +125,7 @@ The `dune` file next to it names the PPX, the libraries the program calls and on
 | CUDA/C | NVIDIA, through NVRTC | generated source compiled with NVRTC, not executed | not recorded |
 | HIP | AMD, ROCm | backend built and its tests compiled; kernels not compiled or executed | RX 7900 XTX (ROCm 7.2.4), Ryzen 9 7950X integrated GPU |
 | Vulkan | GPUs, GLSL to SPIR-V | generated GLSL validated with `glslangValidator`, not executed | RX 7900 XTX (RADV) |
-| Metal | Apple GPUs | not built, generated source not compiled, not executed (no macOS runner) | Apple M4, macOS 15 |
+| Metal | Apple GPUs | built on Linux, MSL generation unit-tested; MSL not compiled, not executed (no macOS runner) | Apple M4, macOS 15 |
 | WGSL | code generation for a browser WebGPU host (not a device) | validated with `naga` | |
 
 CI is one Linux cell (Ubuntu, OCaml 5.4.0, in a container) with no GPU and no macOS runner, so no GPU backend is executed in CI. The hardware column records the machines used for manual validation, not a support guarantee: other GPUs, drivers and ROCm versions are untested. Windows is not supported (the runtime has POSIX-only C code). Details per backend: [Backends](https://mathiasbourgoin.github.io/Sarek/docs/backends.html).
@@ -136,10 +137,10 @@ The supported modules for this release are:
 - the kernel language: `[%kernel ...]` and the rules in [Kernel language notes](https://mathiasbourgoin.github.io/Sarek/docs/kernel_language.html);
 - `Sarek_stdlib` (the kernel intrinsics, `Sarek_stdlib.Std`);
 - `Spoc_core.Device`, `Spoc_core.Vector` and `Spoc_core.Transfer`;
-- the `Sarek.Execute` launch entry points used in the guides (`dims1d`, `dims2d`, `dims3d`, `grid_for`, `run_vectors`, `run_vectors_outcome`);
+- the `Sarek.Execute` launch entry points used in the guides (`dims1d`, `dims2d`, `dims3d`, `grid_for`, `run_vectors`, `run_vectors_outcome`). The quick start also reads `kirc.Sarek.Kirc_types.body_ir` from the pair `[%kernel ...]` returns; that field is the only part of `Sarek.Kirc_types` the guides use, so treat it as supported for that use and no more. A launch function that takes the kernel directly is a likely future change;
 - the backend `init ()` functions, the package and library names, `sarek-device-info`, and the [documented environment variables](https://mathiasbourgoin.github.io/Sarek/docs/environment.html).
 
-Everything else is internal and may change at any release, even when it is installed and has no `.mli` file. A few documented modules (`Execute.Window`, `Sarek_policy`, `Sarek_gemm`, `Sarek_matrix`, `Spoc_core.Advanced`) are meant to be used but are the most likely to change. Versions are release dates, `YYYYMMDD`, above the 2021 packages' `20210823`; the scheme promises no compatibility, and breaking changes to the supported modules are listed in [CHANGES.md](CHANGES.md). `spoc` installs modules named `Sarek_*` because it holds the kernel IR; the runtime modules named `Spoc_*` ship in `sarek`. The full list, the reason for the names and how the packages relate are in [Supported API and stability](https://mathiasbourgoin.github.io/Sarek/docs/supported_api.html).
+Everything else is internal and may change at any release, even when it is installed and has no `.mli` file. A few documented modules are meant to be used but are the most likely to change: `Sarek.Execute.Window`, `Sarek_policy`, `Sarek_gemm`, `Sarek_matrix`, `Spoc_core.Advanced`, `Spoc_core.Soa_vector` with `Sarek.Soa_launch`, and the raw layer `Spoc_core.Kernel`, `Runtime` and `Memory`. Versions are release dates, `YYYYMMDD`, above the 2021 packages' `20210823`; the scheme promises no compatibility, and breaking changes to the supported modules are listed in [CHANGES.md](CHANGES.md), in an entry that names the module and what a caller must change. `spoc` installs modules named `Sarek_*` because it holds the kernel IR; the runtime modules named `Spoc_*` ship in `sarek`. The full list, the reason for the names and how the packages relate are in [Supported API and stability](https://mathiasbourgoin.github.io/Sarek/docs/supported_api.html).
 
 ## Known limitations
 
@@ -147,7 +148,7 @@ Open issues that can change what a program computes, or that a first user is lik
 
 - `let%shared` without a size generates invalid OpenCL and assumes 256 in WGSL ([#450](https://github.com/mathiasbourgoin/Sarek/issues/450)); bare `float` does not have one meaning in every compiler stage ([#129](https://github.com/mathiasbourgoin/Sarek/issues/129)).
 - Float-to-`int32` conversion of infinity and NaN differs between backends ([#531](https://github.com/mathiasbourgoin/Sarek/issues/531)); `Int32.abs` and `Int64.abs` of the minimum value are undefined in CUDA C and HIP ([#580](https://github.com/mathiasbourgoin/Sarek/issues/580)).
-- The barrier-divergence analysis can accept a kernel in a corner case ([#582](https://github.com/mathiasbourgoin/Sarek/issues/582)).
+- The barrier-divergence analysis can accept a kernel in a corner case ([#582](https://github.com/mathiasbourgoin/Sarek/issues/582)); on CUDA/PTX a `for` loop whose runtime bound is the largest `int32` never terminates ([#573](https://github.com/mathiasbourgoin/Sarek/issues/573)).
 - Several Metal atomics fail to compile or are not lowered ([#562](https://github.com/mathiasbourgoin/Sarek/issues/562), [#563](https://github.com/mathiasbourgoin/Sarek/issues/563), [#571](https://github.com/mathiasbourgoin/Sarek/issues/571), [#579](https://github.com/mathiasbourgoin/Sarek/issues/579)).
 - Vulkan on AMD drivers: importing host memory was followed by a kernel oops and is off by default and refused ([#503](https://github.com/mathiasbourgoin/Sarek/issues/503)); asynchronous launches produced GPU page faults in one test, cause unconfirmed, fallback `SPOC_VULKAN_BATCH=1` ([#504](https://github.com/mathiasbourgoin/Sarek/issues/504)).
 - `Device.best ()` ignores whether a device is a GPU: with a HIP or Vulkan GPU and a CPU-only OpenCL runtime it returns the OpenCL CPU device ([#600](https://github.com/mathiasbourgoin/Sarek/issues/600)).

@@ -163,10 +163,10 @@ let check_warp_barrier_not_callable () =
     true
     (Sarek_core_primitives.is_core_primitive "block_barrier")
 
-(** The COUNT, not just the one absent name. docs/ptx-emitter.md's "Warp primitives are
-    emitted but not reachable from kernel source" bullet states that the front
-    end declares three synchronising intrinsic names, and it previously said
-    four -- it had copied the four-element refusal-guard list in
+(** The COUNT, not just the one absent name. docs/ptx-emitter.md's "Warp
+    primitives are emitted but not reachable from kernel source" bullet states
+    that the front end declares three synchronising intrinsic names, and it
+    previously said four -- it had copied the four-element refusal-guard list in
     [Sarek_lower_ir.synchronising_intrinsics], which is a guard and not a
     declaration, and no test tied the prose to the table. The absent-name check
     above would not have caught it: absence of one name says nothing about the

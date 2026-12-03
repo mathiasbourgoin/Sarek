@@ -46,7 +46,7 @@ no GPU and no macOS runner.
 | CUDA/C | generated source compiled with NVRTC, not executed | not recorded in the documentation |
 | HIP | the OCaml backend is built and its tests are compiled; kernels are not compiled with hiprtc or executed | RX 7900 XTX (ROCm 7.2.4) and the Ryzen 9 7950X integrated GPU (gfx1036) |
 | Vulkan | generated GLSL validated with `glslangValidator`, not executed | RX 7900 XTX (RADV) |
-| Metal | not built on macOS, generated source not compiled, not executed | Apple M4 (macOS 15) |
+| Metal | built on Linux and MSL generation unit-tested (no device needed); MSL not compiled, not executed (no macOS runner) | Apple M4 (macOS 15) |
 | WGSL | generated WGSL validated with `naga` | the in-browser [Learn course](../learn/) runs it on WebGPU |
 
 The hardware column comes from the measurements and notes in the repository

@@ -34,6 +34,11 @@ each backend is tested is in the [backend matrix](backends.html#how-each-backend
   The analysis that rejects a `block_barrier ()` under thread-dependent control flow can accept
   a kernel in which a helper's parameter has the same name as the helper itself. Do not treat
   acceptance as proof that every barrier is reached by all threads.
+- **PTX `for` loop bounded by `max_int`**
+  ([#573](https://github.com/mathiasbourgoin/Sarek/issues/573)). On CUDA/PTX, a `for i = lo to
+  bound` loop whose bound is not a compile-time constant and equals the largest `int32` never
+  terminates, because the counter wraps before the loop test. Loops with constant bounds are
+  not affected.
 
 ## Backends
 

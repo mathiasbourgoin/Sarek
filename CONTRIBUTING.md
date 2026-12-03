@@ -57,9 +57,20 @@ dune runtest
 
 # Run specific backend tests
 _build/default/sarek-cuda/test/test_cuda_error.exe
+dune test sarek-cuda
+dune test sarek-opencl
+
+# Run without any GPU backend (Native and Interpreter only)
+SPOC_DISABLE_GPU=1 dune runtest
+
+# Skip one backend: SPOC_DISABLE_CUDA, SPOC_DISABLE_HIP, SPOC_DISABLE_OPENCL,
+# SPOC_DISABLE_VULKAN or SPOC_DISABLE_METAL
+SPOC_DISABLE_OPENCL=1 dune runtest
 ```
 
 Tests that link several GPU plugins (many `sarek/tests/e2e` rules and the documentation snippets) are disabled under the release profile (`-p <pkg>`, `--profile release`, `dune-release`), because no single package depends on all the plugins; run them with the dev profile. In a package build, `Test_helpers.Benchmarks.init_backends ()` registers no GPU backend (its optional selects resolve to the no-op variant), so a test attached to a backend package must call that backend's `init ()` itself, as the OpenCL and Vulkan e2e tests do.
+
+See [COVERAGE.md](COVERAGE.md) for coverage measurement.
 
 ### CI workflows
 
@@ -75,6 +86,17 @@ These rules apply to every workflow in `.github/workflows/`.
 - Document public APIs
 - Keep README files factual and technical
 - Avoid marketing language or performance claims without evidence
+
+#### Documentation sources and deployment
+
+The site sources are in `gh-pages/`: user guides in `gh-pages/docs/*.md`, examples in
+`gh-pages/examples/*.md`, Jekyll layouts in `gh-pages/_layouts/` (the navigation menu is in
+`page.html` and `index.html` there). The API documentation is generated from code comments by
+`odoc`. Changes merged to `main` are deployed to GitHub Pages by CI. A new guide page needs a
+link in the navigation of both layouts and, if it has an `ocaml` block, a rule in the snippet
+check below. Notes for contributors rather than users (implementation notes, design records)
+go in `docs/`, which the release archive does not contain, so a page shipped in a README must
+link to it with an absolute URL.
 
 #### Documentation snippets
 
