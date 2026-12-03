@@ -264,6 +264,7 @@ let file_words =
     "sysroot";
     "config";
     "prefix-map";
+    "ms-";
   ]
 
 let contains ~sub s =
@@ -336,8 +337,11 @@ let spliced source =
   let b = Buffer.create (String.length source) in
   let n = String.length source in
   let line_end i =
-    if i < n && source.[i] = '\r' && i + 1 < n && source.[i + 1] = '\n' then
-      Some (i + 2)
+    if
+      i + 1 < n
+      && ((source.[i] = '\r' && source.[i + 1] = '\n')
+         || (source.[i] = '\n' && source.[i + 1] = '\r'))
+    then Some (i + 2)
     else if i < n && (source.[i] = '\n' || source.[i] = '\r') then Some (i + 1)
     else None
   in
@@ -398,7 +402,8 @@ let plain_system_include line =
     [embed_tokens] or [included] do not count. *)
 let directive_words = ["include"; "import"; "embed"]
 
-let file_identifiers = ["include_next"; "__has_include"; "__has_embed"]
+let file_identifiers =
+  ["include_next"; "include_alias"; "__has_include"; "__has_embed"; "incbin"]
 
 let is_ident_char c =
   (c >= 'a' && c <= 'z')
@@ -424,9 +429,59 @@ let has_word ~word s =
     spelled without those characters under [-std=c++14] or [-ftrigraphs]. *)
 let trigraphs = ["??="; "??/"]
 
+(** Inline-assembly keywords. The assembler decodes the template's escapes, so a
+    template can spell [.incbin] or [.include] in a way no word search sees;
+    only the empty template Sarek emits ([asm volatile("" : ...)], the f16
+    narrowing barrier) is accepted. *)
+let asm_keywords = ["asm"; "__asm"; "__asm__"]
+
+let asm_qualifiers =
+  ["volatile"; "__volatile__"; "__volatile"; "inline"; "goto"]
+
+(** Every whole-word [asm] in [text] is followed (after blanks and qualifiers)
+    by [(], blanks, [""], blanks, then [:] or [)]. *)
+let only_empty_asm text =
+  let n = String.length text in
+  let word_at i w =
+    let k = String.length w in
+    i + k <= n
+    && String.sub text i k = w
+    && (i + k = n || not (is_ident_char text.[i + k]))
+  in
+  let rec skip_qualifiers i =
+    let i = drop_spaces text i in
+    match List.find_opt (word_at i) asm_qualifiers with
+    | Some q -> skip_qualifiers (i + String.length q)
+    | None -> i
+  in
+  let empty_template_at i =
+    let i = skip_qualifiers i in
+    i < n
+    && text.[i] = '('
+    &&
+    let i = drop_spaces text (i + 1) in
+    i + 1 < n
+    && text.[i] = '"'
+    && text.[i + 1] = '"'
+    &&
+    let i = drop_spaces text (i + 2) in
+    i < n && (text.[i] = ':' || text.[i] = ')')
+  in
+  let rec scan i =
+    if i >= n then true
+    else if i > 0 && is_ident_char text.[i - 1] then scan (i + 1)
+    else
+      match List.find_opt (word_at i) asm_keywords with
+      | Some w ->
+          empty_template_at (i + String.length w) && scan (i + String.length w)
+      | None -> scan (i + 1)
+  in
+  scan 0
+
 let source_reads_file source =
   let text = spliced source in
-  List.exists (fun t -> contains ~sub:t text) trigraphs
+  (not (only_empty_asm (String.map (function '\n' -> ' ' | c -> c) text)))
+  || List.exists (fun t -> contains ~sub:t text) trigraphs
   || List.exists (fun w -> contains ~sub:w text) file_identifiers
   || String.split_on_char '\n' text
      |> List.exists (fun line ->

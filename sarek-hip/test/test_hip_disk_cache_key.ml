@@ -274,6 +274,8 @@ let test_bypass () =
       "-fprofile-use";
       "-fprofile-instr-use=prof";
       "-fsanitize-ignorelist=ignore";
+      "-fms-extensions";
+      "-fms-compatibility";
       "-fmodule-map-file=m";
       "-fplugin=p";
       "-wfoo";
@@ -316,6 +318,15 @@ let test_bypass () =
       ("split __has_include", "#if __has_\\\ninclude(\"x.h\")\n#endif");
       ("system include behind a comment", "#  /* c */ include <hip/hip_fp16.h>");
       ("word in a comment", "// #include \"x.h\" mentioned in a comment");
+      ("splice LF CR", "#inc\\\n\rlude \"/abs/x.h\"");
+      ( "pragma include_alias",
+        "#pragma include_alias(<stddef.h>, </abs/x.h>)\n#include <stddef.h>" );
+      ( "asm .incbin",
+        "__device__ void f() { asm volatile(\".inc\\x62in \\\"/abs/x\\\"\"); }"
+      );
+      ( "asm plain .incbin",
+        "__device__ void f() { __asm__(\".incbin \\\"/x\\\"\"); }" );
+      ("non-empty asm", "__device__ void f() { asm(\"s_nop 0\"); }");
     ] ;
   List.iter
     (fun (label, env) ->
@@ -381,6 +392,11 @@ let test_bypass () =
       "  #  include   <hip/hip_runtime.h>  ";
       "__global__ void embed_tokens(float *x) {}";
       "int included = 0; int imports_n = 0; int has_embedding = 1;";
+      "__device__ float f(float x) { asm volatile(\"\" : \"+v\"(x)); return x; \
+       }";
+      "__device__ float g(float x) { __asm__ __volatile__ ( \"\" ) ; return x; \
+       }";
+      "int asmcount = 0; int my_asm = 1;";
     ]
 
 (* The preambles Sarek itself emits (f16 include guard, cooperative-matrix
@@ -394,6 +410,10 @@ let test_generated_preambles_cache () =
         (D.bypass_reason ~options:[] ~source:(text ^ source) ()))
     [
       ("f16 include guard", Sarek_codegen.Sarek_ir_cuda.cuda_fp16_include);
+      ( "f32 barrier (inline asm)",
+        Sarek_codegen.Sarek_ir_cuda.sarek_f32_barrier_decl );
+      ( "exact-product narrowing",
+        Sarek_codegen.Sarek_ir_cuda.sarek_narrow_exact_product_decl );
       ( "coopmat preamble",
         Sarek_codegen.Sarek_ir_cuda_coopmat_preamble.text ~scale_add:true );
       ( "coopmat preamble, no scale_add",
