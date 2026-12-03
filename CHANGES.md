@@ -46,6 +46,14 @@
 
 ### Fixed
 
+- The disk cache failed when `~/.cache` (or the `XDG_CACHE_HOME` directory) did not exist, as on
+  a fresh account or in a container: the `spoc` directory was created without its parents, and
+  `Framework_cache.get` raised `Framework_error`, which the Vulkan backend does not catch, so a
+  Vulkan kernel compilation failed. The cache directory is now created with every missing
+  parent, each mode 0o700, and a directory that cannot be created or stat'ed turns the cache
+  off (`get` misses, `put` writes nothing, at most one warning per process, counted in `errors`)
+  instead of raising; `get` and `put` still raise for an invalid key. Part of #587. Tests:
+  `sarek/framework/test/test_framework_cache_dir.ml`.
 - `Framework_cache.get` and `put` joined any key string onto the cache directory, so a key such as
   `../outside` read or wrote outside it (#133). They now accept only a key of
   1 to 200 bytes of `[A-Za-z0-9_.:-]` that does not start with `.` (new `valid_key`,
