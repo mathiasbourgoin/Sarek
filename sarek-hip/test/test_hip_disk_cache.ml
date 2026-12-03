@@ -93,8 +93,13 @@ let child mode =
         | _ -> []
       in
       let before = Sarek_hip.Hip_rtc.compilation_count () in
+      let t0 = Unix.gettimeofday () in
       ignore (H.Kernel.compile_with_options hd ~name ~source ~options) ;
+      let elapsed = Unix.gettimeofday () -. t0 in
       let delta = Sarek_hip.Hip_rtc.compilation_count () - before in
+      (* Information only (not asserted): the compile time, for measuring the
+         cache by hand with [child plain]. *)
+      Printf.printf "COMPILE_MS %.3f\n" (elapsed *. 1000.) ;
       let sum = if mode = "plain" then checksum dev else "-" in
       Printf.printf "RESULT %d %s\n%!" delta sum ;
       exit 0

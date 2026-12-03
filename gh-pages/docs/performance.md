@@ -187,6 +187,8 @@ OpenCL compiles a kernel from source the first time a process uses it, and used 
 | rusticl, Mesa shader cache off | 7.7 / 3.8 / 5.3 ms | 2.2 / 1.9 / 4.2 ms |
 | rusticl, Mesa shader cache on (default) | 1.8 / 0.8 / 0.9 ms | 0.7 / 0.5 / 0.6 ms |
 
+HIP keeps the code object hiprtc returns. Measured on tartarus (RX 7900 XTX, ROCm 7.2.4; the machine was loaded, so treat the numbers as provisional), compiling one small kernel in a new process took, over 6 processes each: 142-156 ms with comgr's own cache off (`AMD_COMGR_CACHE=0`), 16-19 ms with comgr's cache warm (the ROCm default), and 5-9 ms from Sarek's disk cache, a figure that includes reading the device and toolchain identity once per process. With ROCm's default settings the gain is therefore about 10 ms per kernel; it is larger where comgr's cache is off or cold. The launch cost after the first launch is unchanged (`bench_launch_overhead`, 3 runs before and after: 3.6-3.7 us per 3-argument launch, 4.5-5.2 us per 10-argument launch, within noise).
+
 Mesa keeps its own cache, so on rusticl the gain is small by default. Metal has no disk cache of ours: not needed, the OS shader cache already serves a new process (measured on Apple M4, macOS 15, 5 rounds, ms median, for a Q8_0 matvec / RMS norm / RoPE kernel: a source new to the machine costs 2.6-3.6 ms for the library plus 3.6-9.5 ms for the pipeline (about 7.0-12.2 ms per kernel in total), a later process at most 0.04 ms for either). The results are the same bits as a build from source. See [Compile cache](environment.html#compile-cache) for the key, the fallback and `SAREK_DISK_CACHE=0`.
 
 ## See also
