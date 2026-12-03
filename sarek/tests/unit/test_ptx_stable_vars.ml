@@ -149,6 +149,115 @@ let witness_assigned_let () =
                 ~assign:(SAssign (LVar a, add_int32 a 8l)) ) );
   }
 
+(** W4: the folded [let v = a + 1] lives inside a helper that assigns [a]; the
+    exclusion must scan [kern_funcs], not only [kern_body]. *)
+let witness_helper_assigns () =
+  let o = mk_var "o" 0 (TVec TFloat32) in
+  let n = mk_var "n" 1 TInt32 in
+  let lim = mk_var "lim" 2 TInt32 in
+  let a = mk_var "a" 3 TInt32 in
+  let v = mk_var "v" 4 TInt32 in
+  let i = mk_var "i" 5 TInt32 in
+  let p = mk_var "p" 7 TInt32 in
+  let l = mk_var "l" 8 TInt32 in
+  let h = mk_var "h" 9 TUnit in
+  let helper =
+    {
+      hf_name = "h";
+      hf_params = [mk_var "o" 6 (TVec TFloat32); p; l];
+      hf_ret_type = TUnit;
+      hf_body =
+        SLet
+          ( a,
+            EBinop (Mul, EVar p, EConst (CInt32 2l)),
+            SLet
+              ( v,
+                add_int32 a 1l,
+                SFor
+                  ( i,
+                    EConst (CInt32 0l),
+                    EVar l,
+                    Upto,
+                    SSeq
+                      [
+                        SAssign (store_v v, EConst (CFloat32 1.0));
+                        SAssign (LVar a, add_int32 a 8l);
+                      ] ) ) );
+    }
+  in
+  {
+    default_kernel with
+    kern_name = "w4_helper_assigns";
+    kern_params = [vec_param "o" 0; scalar_param "n" 1; scalar_param "lim" 2];
+    kern_funcs = [helper];
+    kern_body = SExpr (EApp (EVar h, [EVar o; EVar n; EVar lim]));
+  }
+
+(** W5: the write is under a nested [if] in the loop body. *)
+let witness_nested_branch () =
+  let n = mk_var "n" 1 TInt32 in
+  let c = mk_var "c" 2 TInt32 in
+  let lim = mk_var "lim" 3 TInt32 in
+  let v = mk_var "v" 4 TInt32 in
+  let i = mk_var "i" 5 TInt32 in
+  {
+    default_kernel with
+    kern_name = "w5_nested_branch_assigns";
+    kern_params =
+      [
+        vec_param "o" 0;
+        scalar_param "n" 1;
+        scalar_param "c" 2;
+        scalar_param "lim" 3;
+      ];
+    kern_body =
+      SLet
+        ( v,
+          add_int32 n 1l,
+          SFor
+            ( i,
+              EConst (CInt32 0l),
+              EVar lim,
+              Upto,
+              SSeq
+                [
+                  SAssign (store_v v, EConst (CFloat32 1.0));
+                  SIf (EVar c, SAssign (LVar n, add_int32 n 8l), None);
+                ] ) );
+  }
+
+(** W6: the write is in a nested loop. *)
+let witness_nested_loop () =
+  let n = mk_var "n" 1 TInt32 in
+  let lim = mk_var "lim" 2 TInt32 in
+  let v = mk_var "v" 3 TInt32 in
+  let i = mk_var "i" 4 TInt32 in
+  let j = mk_var "j" 5 TInt32 in
+  {
+    default_kernel with
+    kern_name = "w6_nested_loop_assigns";
+    kern_params = [vec_param "o" 0; scalar_param "n" 1; scalar_param "lim" 2];
+    kern_body =
+      SLet
+        ( v,
+          add_int32 n 1l,
+          SFor
+            ( i,
+              EConst (CInt32 0l),
+              EVar lim,
+              Upto,
+              SSeq
+                [
+                  SAssign (store_v v, EConst (CFloat32 1.0));
+                  SFor
+                    ( j,
+                      EConst (CInt32 0l),
+                      EVar lim,
+                      Upto,
+                      SAssign (LVar n, add_int32 n 8l) );
+                ] ) );
+  }
+
 let () =
   Alcotest.run
     "ptx_stable_vars"
@@ -167,5 +276,15 @@ let () =
             "W3: an immutable let is assigned"
             `Quick
             (fun () -> check_not_folded "W3" (witness_assigned_let ()));
+          Alcotest.test_case "W4: a helper assigns the name" `Quick (fun () ->
+              check_not_folded "W4" (witness_helper_assigns ()));
+          Alcotest.test_case
+            "W5: the write is under a nested if"
+            `Quick
+            (fun () -> check_not_folded "W5" (witness_nested_branch ()));
+          Alcotest.test_case
+            "W6: the write is in a nested loop"
+            `Quick
+            (fun () -> check_not_folded "W6" (witness_nested_loop ()));
         ] );
     ]

@@ -39,6 +39,9 @@ val hoist_stmt : Sarek_ir_types.stmt -> Sarek_ir_types.stmt
     body assigns the variable names [assigned] runs (exposed for tests). *)
 val stable : assigned:string list -> Sarek_ir_types.expr -> bool
 
-(** Every variable name [s] assigns (the root of each [SAssign] l-value),
-    through every nested statement. *)
+(** Every variable name [s] assigns through every nested statement. Only the
+    root of each [SAssign] l-value is returned: an array-element write
+    ([LArrayElem]/[LArrayElemExpr]) goes through a pointer and cannot alias a
+    scalar register. Helper bodies are separate statements: a caller that needs
+    the names a kernel writes anywhere must scan [kern_funcs] as well. *)
 val assigned_names : Sarek_ir_types.stmt -> string list

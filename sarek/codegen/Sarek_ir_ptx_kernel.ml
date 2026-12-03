@@ -446,14 +446,18 @@ let generate ?(sm_target = "sm_86") ?(soa_params = []) ?block (k : kernel) :
     k.kern_params ;
   (* Address facts are recorded flow-insensitively, while a write after a folded
      use reaches that use again through the loop back-edge. A name the kernel
-     assigns anywhere, or declares as a [DLocal]/[DShared], therefore gets no
-     fact: it is dropped from [stable_vars] here and [record_let_facts] refuses
-     to record any for it later. *)
+     or any inlined helper assigns anywhere, or that it declares as a
+     [DLocal]/[DShared], therefore gets no fact: it is dropped from
+     [stable_vars] here and [record_let_facts] refuses to record any for it
+     later. Helpers are inlined at their call sites, and [assigned_vars] is not
+     scoped to an inline, so their bodies must be scanned too. *)
   List.iter
     (fun name ->
       Hashtbl.replace alloc.assigned_vars name () ;
       Hashtbl.remove alloc.stable_vars name)
-    (Sarek_ir_for_bound.assigned_names k.kern_body) ;
+    (let assigned s = Sarek_ir_for_bound.assigned_names s in
+     assigned k.kern_body
+     @ List.concat_map (fun hf -> assigned hf.hf_body) k.kern_funcs) ;
   List.iter
     (function
       | DLocal (v, _) ->
