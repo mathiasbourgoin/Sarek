@@ -136,7 +136,7 @@ A HIP entry is keyed by the device name, its `gcnArchName`, compute capability a
 
 - an option outside a short allowlist: `-D`, `-U`, `-O<level>`, `-std=<standard>`, `-W<warning>` (not `-Wp,` or `-Wa,`), `-w`, `-g<kind>`, and `-f`/`-m` flags whose name does not suggest a file (`profile`, `bitcode`, `list`, `module`, `include`...) and whose value has no `/` or `.`. The words of `HIPRTC_COMPILE_OPTIONS_APPEND` and `HIPRTC_LINK_OPTIONS_APPEND` are checked the same way;
 - a non-empty `CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`, `OBJCPLUS_INCLUDE_PATH`, `COMPILER_PATH` or `CLANG_CONFIG_PATH`;
-- a source directive `#include`, `#include_next`, `#import` (also spelled `%:`, with blanks, comments and line splices allowed) whose operand is not a `<...>` header without `..`, any `#embed`, `__has_include` or `__has_embed`.
+- a source that may include or embed a file: after line splices are joined, the whole word `include`, `import` or `embed` anywhere (a comment counts; `embed_tokens` does not), except on a line that is exactly `#include <header>` with a header name not starting with `/` and free of `..`; or `include_next`, `__has_include`, `__has_embed`, or a trigraph (`??=`, `??/`) anywhere. The includes Sarek generates (`<cuda_fp16.h>`, `<mma.h>`) keep the cache.
 
 `SAREK_DEBUG=device` prints the first reason in a process.
 

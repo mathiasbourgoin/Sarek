@@ -14,8 +14,7 @@ A HIP kernel compiled by hiprtc in one process is loaded from disk by later proc
 - **Bypass** (`Hip_disk_cache.bypass_reason`), neither read nor write the cache; the first reason is logged under `SAREK_DEBUG=device`:
   - a caller option, or a word of `HIPRTC_COMPILE_OPTIONS_APPEND` / `HIPRTC_LINK_OPTIONS_APPEND`, outside `safe_option`: `-D`, `-U`, `-O<alnum>`, `-std=<alnum,+>`, `-W<name>[=value]` (no comma), `-w`, `-g<name>`, and `-f`/`-m` flags whose lowercase name holds none of the file words (`profile`, `list`, `file`, `module`, `bitcode`, `embed`, `dir`, `path`, `sanitize`, `plugin`, `pass`, `include`, `sysroot`, `config`, `prefix-map`) and whose value has no `/` or `.`;
   - a non-empty `CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`, `OBJCPLUS_INCLUDE_PATH`, `COMPILER_PATH` or `CLANG_CONFIG_PATH`;
-  - on a logical line (CR, CRLF and LF line ends, backslash-newline splices removed), `#` or `%:` (blanks and closed block comments around it) then `include`, `include_next` or `import` with an operand other than `<...>` free of `</` and `..`, or `embed` with any operand; `__has_include` or `__has_embed` anywhere.
-  A directive formed only after macro expansion (`_Pragma`) is not detected.
+  - `source_reads_file`: in the source with splices joined (a backslash, optional blanks, then a line end) and line ends normalised, the whole word `include`, `import` or `embed` on any line other than a plain `#include <name>` (name not starting with `/`, no `..`), or `include_next`, `__has_include`, `__has_embed`, `??=`, `??/` anywhere. The rule looks for words, not directives, so comments, digraphs and splices cannot hide one; a whole-word use in a comment or an identifier only costs a miss. The preambles Sarek generates stay cacheable (tested).
 - Every failure of the cache itself (identity, key, read, write) is a miss.
 
 ## Key

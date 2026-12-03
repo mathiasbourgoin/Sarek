@@ -328,79 +328,110 @@ let drop_spaces s i =
   let rec go i = if i < n && is_space s.[i] then go (i + 1) else i in
   go i
 
-(** The source as the preprocessor splits it into lines: [\r\n] and a lone [\r]
-    end a line, and a backslash-newline is removed (a line splice). *)
-let logical_lines source =
+(** The source with line splices removed and every line end turned into [\n]: a
+    backslash, optional blanks, then [\r\n], [\n] or a lone [\r] is a splice
+    (clang accepts the blanks, with a warning); other [\r\n] and [\r] end a
+    line. *)
+let spliced source =
   let b = Buffer.create (String.length source) in
   let n = String.length source in
+  let line_end i =
+    if i < n && source.[i] = '\r' && i + 1 < n && source.[i + 1] = '\n' then
+      Some (i + 2)
+    else if i < n && (source.[i] = '\n' || source.[i] = '\r') then Some (i + 1)
+    else None
+  in
   let rec go i =
     if i < n then
       match source.[i] with
-      | '\r' when i + 1 < n && source.[i + 1] = '\n' ->
-          Buffer.add_char b '\n' ;
-          go (i + 2)
+      | '\\' -> (
+          let j = drop_spaces source (i + 1) in
+          match line_end j with
+          | Some k -> go k
+          | None ->
+              Buffer.add_char b '\\' ;
+              go (i + 1))
       | '\r' ->
           Buffer.add_char b '\n' ;
-          go (i + 1)
-      | '\\' when i + 1 < n && source.[i + 1] = '\n' -> go (i + 2)
-      | '\\' when i + 2 < n && source.[i + 1] = '\r' && source.[i + 2] = '\n' ->
-          go (i + 3)
+          go (match line_end i with Some k -> k | None -> i + 1)
       | c ->
           Buffer.add_char b c ;
           go (i + 1)
   in
   go 0 ;
-  String.split_on_char '\n' (Buffer.contents b)
+  Buffer.contents b
 
-(** Skip blanks and block comments [/* ... */] that close on this line. *)
-let rec skip_blanks_and_comments line i =
-  let i = drop_spaces line i in
+(** [#include <name>] alone on its line, in its plainest spelling: [#] first
+    (after blanks), blanks, [include], blanks, [<], a name that does not start
+    with [/] and holds no [..], [>], then only blanks. A system header that
+    belongs to the toolchain the key already covers. *)
+let plain_system_include line =
   let n = String.length line in
-  if i + 1 < n && line.[i] = '/' && line.[i + 1] = '*' then
-    let rec close j =
-      if j + 1 >= n then None
-      else if line.[j] = '*' && line.[j + 1] = '/' then Some (j + 2)
-      else close (j + 1)
-    in
-    match close (i + 2) with
-    | Some j -> skip_blanks_and_comments line j
-    | None -> n
-  else i
-
-let file_directives = ["include_next"; "include"; "import"; "embed"]
-
-(** A preprocessor line ([#] or the digraph [%:], blanks and closed block
-    comments allowed around it) naming a file directive whose operand is not a
-    system header [<...>]: a quoted name, a macro, an absolute [</...>], a
-    [<...>] holding [..], or any [embed]. *)
-let reads_user_file line =
-  let n = String.length line in
-  let i = skip_blanks_and_comments line 0 in
-  let after_hash =
-    if i < n && line.[i] = '#' then Some (i + 1)
-    else if i + 1 < n && line.[i] = '%' && line.[i + 1] = ':' then Some (i + 2)
+  let expect s i =
+    let k = String.length s in
+    if i + k <= n && String.sub line i k = s then Some (i + k) else None
+  in
+  let ( let* ) = Option.bind in
+  let check =
+    let* i = expect "#" (drop_spaces line 0) in
+    let* i = expect "include" (drop_spaces line i) in
+    let* i = expect "<" (drop_spaces line i) in
+    let* close = String.index_from_opt line i '>' in
+    let name = String.sub line i (close - i) in
+    if
+      name <> ""
+      && name.[0] <> '/'
+      && (not (contains ~sub:".." name))
+      && (not (String.contains name '<'))
+      && drop_spaces line (close + 1) = n
+    then Some ()
     else None
   in
-  match after_hash with
-  | None -> false
-  | Some i -> (
-      let i = skip_blanks_and_comments line i in
-      match
-        List.find_opt
-          (fun d ->
-            let k = String.length d in
-            i + k <= n && String.sub line i k = d)
-          file_directives
-      with
-      | None -> false
-      | Some "embed" -> true
-      | Some d ->
-          let j = skip_blanks_and_comments line (i + String.length d) in
-          let operand = String.sub line j (n - j) in
-          not
-            (has_prefix ~prefix:"<" operand
-            && (not (has_prefix ~prefix:"</" operand))
-            && not (contains ~sub:".." operand)))
+  Option.is_some check
+
+(** Identifiers whose presence as a whole word anywhere in the spliced source,
+    outside a {!plain_system_include} line, may mean the preprocessor reads a
+    file ([#include], [#import], [#embed], in any spelling: comments, digraphs
+    and splices do not matter since only the word is looked for), and
+    identifiers that do so wherever they appear. A kernel that merely uses such
+    a word as a whole identifier or in a comment loses the cache, nothing else;
+    [embed_tokens] or [included] do not count. *)
+let directive_words = ["include"; "import"; "embed"]
+
+let file_identifiers = ["include_next"; "__has_include"; "__has_embed"]
+
+let is_ident_char c =
+  (c >= 'a' && c <= 'z')
+  || (c >= 'A' && c <= 'Z')
+  || (c >= '0' && c <= '9')
+  || c = '_'
+
+(** [word] occurs in [s] with no identifier character on either side. *)
+let has_word ~word s =
+  let n = String.length s and k = String.length word in
+  let rec scan i =
+    if i + k > n then false
+    else if
+      String.sub s i k = word
+      && (i = 0 || not (is_ident_char s.[i - 1]))
+      && (i + k = n || not (is_ident_char s.[i + k]))
+    then true
+    else scan (i + 1)
+  in
+  scan 0
+
+(** Trigraphs [??=] ([#]) and [??/] (backslash) let a directive or a splice be
+    spelled without those characters under [-std=c++14] or [-ftrigraphs]. *)
+let trigraphs = ["??="; "??/"]
+
+let source_reads_file source =
+  let text = spliced source in
+  List.exists (fun t -> contains ~sub:t text) trigraphs
+  || List.exists (fun w -> contains ~sub:w text) file_identifiers
+  || String.split_on_char '\n' text
+     |> List.exists (fun line ->
+         (not (plain_system_include line))
+         && List.exists (fun word -> has_word ~word line) directive_words)
 
 (** Environment variables that add include directories, toolchain programs or a
     configuration file behind the options: set and non-empty, they bypass. *)
@@ -416,16 +447,17 @@ let bypass_env_vars =
 
 (** Environment variables whose words are hiprtc options. *)
 let option_env_vars =
-  ["HIPRTC_COMPILE_OPTIONS_APPEND"; "HIPRTC_LINK_OPTIONS_APPEND"]
+  [
+    "HIPRTC_COMPILE_OPTIONS_APPEND";
+    "HIPRTC_LINK_OPTIONS_APPEND";
+    "RC_DEBUG_OPTIONS";
+  ]
 
 (** Why this compilation does not use the disk cache, or [None] if it may:
     - a caller option outside {!safe_option}, or a word of an {!option_env_vars}
       variable in [env] outside it;
     - a non-empty {!bypass_env_vars} variable in [env];
-    - a file directive {!reads_user_file} on a logical line of the source, or
-      any [__has_include] / [__has_embed]. [env] is [(name, value)] pairs. A
-      directive the preprocessor would only see after macro expansion of
-      something other than its operand (e.g. [_Pragma]) is not detected. *)
+    - {!source_reads_file}. [env] is [(name, value)] pairs. *)
 let bypass_reason ?(env = []) ~options ~source () =
   let value v = Option.join (List.assoc_opt v env) in
   let env_words =
@@ -443,12 +475,8 @@ let bypass_reason ?(env = []) ~options ~source () =
       with
       | Some v -> Some (Printf.sprintf "environment variable %s" v)
       | None ->
-          if
-            contains ~sub:"__has_include" source
-            || contains ~sub:"__has_embed" source
-          then Some "__has_include/__has_embed in the source"
-          else if List.exists reads_user_file (logical_lines source) then
-            Some "a file directive in the source"
+          if source_reads_file source then
+            Some "the source may include or embed a file"
           else None)
 
 let bypasses ?env ~options ~source () =

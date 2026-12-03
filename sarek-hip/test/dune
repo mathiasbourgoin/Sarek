@@ -197,7 +197,7 @@
 (test
  (name test_hip_disk_cache_key)
  (modules test_hip_disk_cache_key)
- (libraries sarek_hip spoc_framework_registry alcotest))
+ (libraries sarek_hip sarek_codegen spoc_framework_registry alcotest))
 
 ; Device-only vectors, ranged/async copies, pinned memory, stream launches and
 ; events on HIP hardware (specs/device-buffers-async-copy.md). Self-skips

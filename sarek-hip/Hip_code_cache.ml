@@ -226,11 +226,6 @@ let target (device : device) ~env =
 
 (** {1 Cached compile} *)
 
-(** The disk-cache key of this compilation, or [None] when the disk cache is not
-    used for it: [SAREK_DISK_CACHE=0] (checked before any identity work), the
-    bypass rule ({!Hip_disk_cache.bypasses}), or an identity that cannot be
-    read. [options] are the caller's; the key is computed on the effective list.
-    Never raises. *)
 let bypass_logged = Atomic.make false
 
 let log_bypass reason =
@@ -240,6 +235,11 @@ let log_bypass reason =
       "HIP code-object disk cache bypassed (first case in this process): %s"
       reason
 
+(** The disk-cache key of this compilation, or [None] when the disk cache is not
+    used for it: [SAREK_DISK_CACHE=0] (checked before any identity work), the
+    bypass rule ({!Hip_disk_cache.bypasses}), or an identity that cannot be
+    read. [options] are the caller's; the key is computed on the effective list.
+    Never raises. *)
 let key (device : device) ~name ~source ~options =
   if not (Cache.enabled ()) then None
   else
