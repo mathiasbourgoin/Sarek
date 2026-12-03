@@ -69,5 +69,6 @@
 
 (test
  (name test_runtime_default_discovery)
+ (package sarek)
  (modules test_runtime_default_discovery)
  (libraries spoc_core sarek_native))
