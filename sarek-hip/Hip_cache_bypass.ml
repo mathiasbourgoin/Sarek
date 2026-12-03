@@ -154,10 +154,12 @@ let spliced source =
 
 (** The headers a plain include may name and keep the cache: the ones Sarek's
     generated source names. Both sit in an arm hiprtc never takes (the f16
-    guard, the CUDA arm of the cooperative-matrix preamble), and hiprtc cannot
-    resolve either. Any other header bypasses: a toolchain header may define a
-    token-pasting macro (ROCm's [helpers.hpp], clang's [InstrProfData.inc]),
-    which would build words the rules below cannot see. *)
+    guard, the CUDA arm of the cooperative-matrix preamble), and hiprtc has no
+    default search path (Sarek_ir_cuda notes it cannot find even
+    [hip/hip_fp16.h]), so a hand-written unguarded include of either fails
+    rather than reading a file. Any other header bypasses: a toolchain header
+    may define a token-pasting macro (ROCm's [helpers.hpp], clang's
+    [InstrProfData.inc]), which would build words the rules below cannot see. *)
 let allowed_headers = ["cuda_fp16.h"; "mma.h"]
 
 (** [#include <name>] alone on its line, in its plainest spelling: [#] first

@@ -6,7 +6,8 @@
 (******************************************************************************
  * HIP persistent code-object cache - identity and the cached compile (#481).
  *
- * [Hip_disk_cache] is the pure part (key, entries, maps parser, bypass rule).
+ * [Hip_disk_cache] (key, entries, maps parser) and [Hip_cache_bypass] (when
+ * not to use the cache) are the pure parts.
  * This module gathers the identity it keys on from the running process and
  * wraps a compile-then-load in the disk cache:
  *

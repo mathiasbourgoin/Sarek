@@ -92,6 +92,7 @@ let test_bypass () =
       ("pragma GCC dependency", "#pragma GCC dependency \"/x\"");
       ("_Pragma dependency", "_Pragma(\"GCC dependency \\\"/x\\\"\")");
       ("__DATE__", "const char *d = __DATE__;");
+      ("__TIME__", "const char *d = __TIME__;");
       ("__TIMESTAMP__", "const char *d = __TIMESTAMP__;");
       ("word in a comment", "// #include \"x.h\" mentioned in a comment");
       ("splice LF CR", "#inc\\\n\rlude \"/abs/x.h\"");
