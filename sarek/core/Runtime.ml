@@ -27,22 +27,27 @@ let dims3d = Framework_sig.dims_3d
 
 let to_framework_dims (d : dims) = d
 
-(** Initialize the runtime and get the best available device *)
+(** Initialize the runtime and get the best available device.
+
+    Without [?framework], every backend {!Device.init} enumerates by default
+    ({!Device.default_frameworks}: CUDA, HIP, OpenCL, Vulkan, Metal, Native,
+    Interpreter) is discovered, so a HIP-only or Metal machine works. Devices
+    are enumerated once per process ({!Device.init} returns the cached list
+    afterwards, whatever [?framework] says; {!Device.reset} clears it). The
+    choice is {!Device.best}: first CUDA, then OpenCL, then the first device
+    enumerated. Fails with [Failure "No GPU device available"] when no backend
+    exposes a device; a CPU backend (Native, Interpreter) counts as a device, as
+    it does for {!Device.best}. *)
 let init_device ?framework () =
-  let frameworks =
-    match framework with Some f -> [f] | None -> ["CUDA"; "OpenCL"]
-  in
-  let _ = Device.init ~frameworks () in
+  let _ = Device.init ?frameworks:(Option.map (fun f -> [f]) framework) () in
   match Device.best () with
   | Some d -> d
   | None -> failwith "No GPU device available"
 
-(** Get all available devices *)
+(** Get all available devices. Without [?framework], same default as
+    {!init_device}. *)
 let all_devices ?framework () =
-  let frameworks =
-    match framework with Some f -> [f] | None -> ["CUDA"; "OpenCL"]
-  in
-  Device.init ~frameworks ()
+  Device.init ?frameworks:(Option.map (fun f -> [f]) framework) ()
 
 (** Outer kernel memo, keyed by {!Spoc_framework.Compile_cache.make_key} so this
     layer uses the same key {e shape} as the per-backend caches underneath it —

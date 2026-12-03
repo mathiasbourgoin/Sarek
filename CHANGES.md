@@ -46,6 +46,16 @@
 
 ### Fixed
 
+- `Runtime.init_device ()` and `Runtime.all_devices ()` enumerated only `["CUDA"; "OpenCL"]` when no
+  `?framework` was given, so HIP, Vulkan and Metal devices (and the Native and Interpreter
+  backends) were never found: on a Mac or a HIP-only machine `init_device ()` failed with "No GPU
+  device available" although `Device.init ()` listed the device (#518). They now pass no list, so
+  `Device.init` applies its own default, the new `Device.default_frameworks`. The choice is still
+  `Device.best` and the error is unchanged; as `Device.best` already falls back to Native, a
+  machine with no GPU now gets a Native CPU device from `init_device ()` instead of the failure.
+  Not changed: `Device.best` still ignores `is_gpu`. Test:
+  `sarek/core/test/test_runtime_default_discovery.ml` (Native only, no GPU).
+
 - The disk cache failed when `~/.cache` (or the `XDG_CACHE_HOME` directory) did not exist, as on
   a fresh account or in a container: the `spoc` directory was created without its parents, and
   `Framework_cache.get` raised `Framework_error`, which the Vulkan backend does not catch, so a

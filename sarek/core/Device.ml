@@ -37,11 +37,15 @@ let resolve_framework fw_name =
   if List.mem fw_name all then [fw_name]
   else List.filter (String.starts_with ~prefix:(fw_name ^ "/")) all
 
+(** Framework families enumerated by {!init} when no list is given, in
+    enumeration (and therefore global id) order. Names that no linked backend
+    registered are skipped. [Runtime.init_device] and [Runtime.all_devices] use
+    the same default by not passing a list. *)
+let default_frameworks =
+  ["CUDA"; "HIP"; "OpenCL"; "Vulkan"; "Metal"; "Native"; "Interpreter"]
+
 (** Initialize all available backends and enumerate devices *)
-let init
-    ?(frameworks =
-      ["CUDA"; "HIP"; "OpenCL"; "Vulkan"; "Metal"; "Native"; "Interpreter"]) ()
-    =
+let init ?(frameworks = default_frameworks) () =
   if !initialized then !devices
   else begin
     let all_devices = ref [] in
