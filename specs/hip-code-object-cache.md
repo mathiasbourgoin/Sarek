@@ -1,0 +1,46 @@
+# HIP persistent code-object cache (#481)
+
+## Goal
+
+A HIP kernel compiled by hiprtc in one process is loaded from disk by later processes, without running hiprtc, as long as nothing that changes the code object has changed. The cache never loads an object built for other inputs, and a bad entry costs one compilation, never an error.
+
+## Behaviour
+
+- **Hit:** the stored code object is loaded with `hipModuleLoadData`; hiprtc does not run (`Hip_rtc.compilation_count` does not move).
+- **Miss:** hiprtc runs as before; once the object has loaded and its kernel resolved, it is stored, sealed with its MD5 (`Hip_disk_cache.seal`).
+- **Bad entry:** an entry that fails the seal, fails to load (another ISA, garbage) or has no such kernel is replaced: one compilation, then the entry is overwritten. A module whose kernel cannot be resolved is unloaded first.
+- **Compile error:** propagates as without the cache; nothing is written.
+- **Off:** `SAREK_DISK_CACHE=0` (checked before any identity work), an untrusted cache directory (`Framework_cache.trusted_dir`), or an identity that cannot be read.
+- **Bypass:** options starting with `-I`, `-i`, `--include`, `--rocm-path`, `--hip-path` or `--rocm-device-lib-path`, or a source containing `#include "` or `#include </`, neither read nor write the cache.
+- Every failure of the cache itself (identity, key, read, write) is a miss.
+
+## Key
+
+`Hip_disk_cache.key`, through `Framework_cache.compute_key_with_options`:
+
+| Component | Source |
+|---|---|
+| device name, compute capability, integrated | `Hip_api.Device.t` |
+| `gcnArchName` | `hipGetDevicePropertiesR0600`, read into a 4 KiB buffer at offset 1160 (measured with `offsetof`, ROCm 7.2.4 header); rejected unless the name at offset 0 equals `hipDeviceGetName` and the arch is `gfx<hex>[:features]` |
+| runtime, driver, hiprtc versions | `hipRuntimeGetVersion`, `hipDriverGetVersion`, `hiprtcVersion` |
+| `libhiprtc`, `libamd_comgr` size and mtime | the one live file per library in `/proc/self/maps` (basename prefix `libhiprtc.so` / `libamd_comgr.so`); comgr is loaded by its soname if hiprtc has not loaded it yet |
+| environment | `HIPRTC_COMPILE_OPTIONS_APPEND`, `HSA_OVERRIDE_GFX_VERSION`, `ROCM_PATH`, `HIP_PATH`, `HIP_PLATFORM` (value or unset) |
+| options | `Hip_rtc.hiprtc_options` output as one length-prefixed value, so order and boundaries count |
+| kernel name, source | as given |
+
+The device ordinal is not keyed (enumeration order is not stable). There is no `--offload-arch` component: the entry points compile for the selected device and never pass an explicit arch. Identity is read once per process (the arch once per device) under a mutex.
+
+## Residual risks (accepted)
+
+- A ROCm component changed without changing the versions or the size and mtime of libhiprtc and libamd_comgr (device libraries, a rebuilt comgr restored with the same date and size, GPU firmware) leaves old entries in use. Delete `$XDG_CACHE_HOME/spoc` or run once with `SAREK_DISK_CACHE=0`.
+- An object the driver accepts but that computes differently is not detected.
+- Entries are never evicted.
+
+## Tests
+
+- `sarek-hip/test/test_hip_disk_cache_key.ml` (runtest, pure): every key input changes the key; determinism and `valid_key`; option boundaries; same name with another arch; maps parsing (real versioned filename, `-builtins`, `(deleted)`, two files, spaces); include rule; seal.
+- `sarek-hip/test/test_hip_disk_cache.ml` (e2e-hip, first HIP device if discrete): re-executes itself as child processes with a fresh cache directory and checks the hiprtc count of each child's own compile: miss then hit with identical output, `SAREK_DISK_CACHE=0`, truncated entry, a gfx1036 object (ELF `e_flags` checked before planting, so the test cannot pass on a silent fallback to the current GPU) rejected and replaced, an entry without the kernel, include bypass, untrusted directory, compile error.
+
+## Follow-ups
+
+Opened with the PR: a CUDA/NVRTC equivalent; bounding the cache size and removing orphaned temporary files (all backends); hardening the cache directory (parent directory, symlinks, check-then-use races, `Unix_error` escaping).

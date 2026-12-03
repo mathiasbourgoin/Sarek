@@ -66,6 +66,10 @@ Both must be set to exactly `1` (`Hip_shared.ml:51-53`). Set `SPOC_DISABLE_HIP=1
 
 Epilogue fusion needs no grant on HIP (and Metal) because hiprtc is called with `-ffp-contract=off` placed after any option you add, so a merged kernel cannot be contracted into a different result (`Hip_rtc.ml:264-271`; policy in [docs/fp-contraction-policy.md](../docs/fp-contraction-policy.md)). Turn either off with `SAREK_OPT_DISABLE=window` and `SAREK_OPT_DISABLE=epilogue` (comma-separated, one-way); on other backends fusion needs the `Cross_kernel_contraction` grant. The consequences, including errors surfacing in a later call, are in [Launch window and fusion](../gh-pages/docs/performance.md).
 
+## Code-object cache
+
+A kernel compiled by hiprtc is stored on disk (`$XDG_CACHE_HOME/spoc`) and loaded by later processes without running hiprtc again, if the device, its `gcnArchName`, the ROCm versions, the loaded `libhiprtc` and `libamd_comgr` files, a few environment variables, the options and the source are unchanged. A stored object that fails to load is replaced by a fresh compilation. Compilations with include options or quoted/absolute `#include`s do not use it, and it is off where `/proc/self/maps` is missing (Windows). `SAREK_DISK_CACHE=0` turns it off. The key and its limits are in [Environment variables](../gh-pages/docs/environment.md#compile-cache); the code is `Hip_disk_cache.ml` (key, pure) and `Hip_code_cache.ml` (identity and loading).
+
 ## Matrix units (gfx11 WMMA)
 
 On gfx11 (RDNA3) devices with a 32-wide wavefront, cooperative-matrix statements (`SCoopmat`) of shape 16x16x16 are lowered to the `__builtin_amdgcn_wmma_*_16x16x16_*_w32` instructions. The probe offers these configurations (`Hip_coopmat.ml:43-54`):

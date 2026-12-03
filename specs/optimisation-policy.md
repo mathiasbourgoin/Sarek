@@ -66,7 +66,7 @@ inventory records what existed at the audited revision.
 | 19b (new) | `SPOC_VULKAN_BATCH` (default 32 again after #504's interim default 1; `1` is the fallback; not an `optimisation` of the explain report, so `SAREK_EXPLAIN` does not mention it) | env | T | 32 | user | process | `sarek-vulkan/Vulkan_api_batch.ml:23` |
 | 19c (new) | `SPOC_VULKAN_FENCE_TIMEOUT_S` | env | T (diag) | unbounded | user | process | `sarek-vulkan/Vulkan_api_base.ml:64` |
 | 20 (changed) | `SAREK_HIP_IGPU_UNCACHED=0` (now documented) | env | U | uncached | user | process | `sarek-hip/Hip_api.ml:279` |
-| 20b (new) | `SAREK_DISK_CACHE=0` (OpenCL #489, Vulkan SPIR-V) | env | T | on | user | per lookup | `sarek/framework/Framework_cache.ml:73` |
+| 20b (new) | `SAREK_DISK_CACHE=0` (OpenCL #489, Vulkan SPIR-V, HIP #481) | env | T | on | user | per lookup | `sarek/framework/Framework_cache.ml:73` |
 | 21 (changed) | `Transfer.alloc_pinned` / `register_host` / `free_pinned` (now also Vulkan) | API | R | none | program | per buffer | `sarek/core/Transfer.ml:1558`, `sarek/core/Transfer.ml:1603`, `sarek/core/Transfer.ml:1653` |
 | 22 | `Advanced.Pinned` | API | R | none | program | per buffer | `sarek/core/Advanced.ml:53`, `sarek/core/Advanced.ml:107` |
 | 23 | `Host_ptr_buffer.of_bigarray` / `attach` | API | R | copies | program | per buffer | `sarek/core/Host_ptr_buffer.ml:121`, `sarek/core/Host_ptr_buffer.ml:133` |
