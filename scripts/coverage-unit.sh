@@ -32,36 +32,21 @@ if ! command -v bisect-ppx-report >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "Building with coverage instrumentation..."
-LIBRARY_PATH=/opt/cuda/targets/x86_64-linux/lib:$LIBRARY_PATH \
-  dune build --force --instrument-with bisect_ppx \
-              sarek/tests/unit/ \
-              sarek/core/test/ \
-              spoc/framework/test/ \
-              spoc/ir/test/ \
-              spoc/registry/test/
-
-echo ""
-echo "Running unit tests..."
+echo "Building and running the unit tests with coverage instrumentation..."
 export BISECT_FILE="$PROJECT_ROOT/_coverage/unit"
 
-# Run all sarek unit tests
-for test in _build/default/sarek/tests/unit/test_*.exe; do
-  echo "Running $(basename $test)..."
-  $test
+# Run through dune's runtest aliases, not by executing test_*.exe directly:
+# a test's dune rule may set its environment or arguments (for example
+# SAREK_OPT_DISABLE for test_epilogue_env_off), and a direct run would test
+# something else. --force reruns tests dune considers up to date, so every
+# test writes its coverage data.
+aliases="@sarek/tests/unit/runtest @sarek/core/test/runtest"
+for dir in spoc/*/test; do
+  aliases="$aliases @$dir/runtest"
 done
-
-# Run core tests
-for test in _build/default/sarek/core/test/test_*.exe; do
-  echo "Running $(basename $test)..."
-  $test
-done
-
-# Run spoc tests
-for test in _build/default/spoc/*/test/test_*.exe; do
-  echo "Running $(basename $test)..."
-  $test
-done
+# shellcheck disable=SC2086 # the aliases are separate words on purpose
+LIBRARY_PATH=/opt/cuda/targets/x86_64-linux/lib:$LIBRARY_PATH \
+  dune build --force --instrument-with bisect_ppx $aliases
 
 # The run must have produced coverage data; an empty _coverage means the
 # instrumentation did not take effect and a green report would be a lie.
