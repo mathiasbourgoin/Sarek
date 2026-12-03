@@ -24,7 +24,7 @@
   (select
    backend_hip.ml
    from
-   (sarek-hip.plugin -> backend_hip.available.ml)
+   (backend_probe_hip -> backend_hip.available.ml)
    (-> backend_hip.unavailable.ml)))
  (preprocess
   (pps sarek.ppx dstest_intrinsics))
