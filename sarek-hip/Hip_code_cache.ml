@@ -97,23 +97,26 @@ let mapped_file ~prefix maps =
 (* hiprtc loads libamd_comgr when it first compiles, so before the first
    compilation of the process comgr may not be mapped yet. Loading it by the
    soname hiprtc uses maps the file hiprtc will use (the loader shares one copy
-   per soname). The handle is kept for the life of the process. *)
-let comgr_sonames =
-  ["libamd_comgr.so.3"; "libamd_comgr.so.2"; "libamd_comgr.so"]
+   per soname). The handle is kept for the life of the process. The soname
+   follows hiprtc's major version (ROCm 6 links comgr 2, ROCm 7 comgr 3):
+   loading another major would key a file hiprtc never uses. *)
+let comgr_soname ~hiprtc_major =
+  match hiprtc_major with
+  | 6 -> Some "libamd_comgr.so.2"
+  | 7 -> Some "libamd_comgr.so.3"
+  | _ -> None
 
 let comgr_handle : Dl.library option ref = ref None
 
-let load_comgr () =
-  let rec first = function
-    | [] -> ()
-    | soname :: rest -> (
-        match Dl.dlopen ~filename:soname ~flags:[Dl.RTLD_LAZY] with
-        | lib -> comgr_handle := Some lib
-        | exception Dl.DL_error _ -> first rest)
-  in
-  first comgr_sonames
+let load_comgr ~hiprtc_major =
+  match comgr_soname ~hiprtc_major with
+  | None -> ()
+  | Some soname -> (
+      match Dl.dlopen ~filename:soname ~flags:[Dl.RTLD_LAZY] with
+      | lib -> comgr_handle := Some lib
+      | exception Dl.DL_error _ -> ())
 
-let library_files () =
+let library_files ~hiprtc_major =
   let ( let* ) = Option.bind in
   let* maps = read_maps () in
   let* hiprtc = mapped_file ~prefix:D.hiprtc_prefix maps in
@@ -121,24 +124,26 @@ let library_files () =
     match mapped_file ~prefix:D.comgr_prefix maps with
     | Some _ as found -> found
     | None ->
-        load_comgr () ;
+        load_comgr ~hiprtc_major ;
         Option.bind (read_maps ()) (mapped_file ~prefix:D.comgr_prefix)
   in
   let* comgr in
   Some (hiprtc, comgr)
 
 (** The toolchain without the environment (read on every key, since a test or a
-    wrapper may change it), or [None] when any part cannot be read. *)
+    wrapper may change it), or [None] when any part cannot be read. May raise (a
+    binding missing from an older runtime raises [Dl.DL_error]); see
+    {!toolchain}. *)
 let read_toolchain () =
   let ( let* ) = Option.bind in
   if not (Hip_rtc.is_available ()) then None
   else
     let* runtime_version = read_int Hip_bindings.hipRuntimeGetVersion in
     let* driver_version = read_int Hip_bindings.hipDriverGetVersion in
-    let* hiprtc_version =
-      try Some (Hip_rtc.version ()) with Hip_rtc.Hiprtc_error _ -> None
+    let hiprtc_version = Hip_rtc.version () in
+    let* hiprtc_file, comgr_file =
+      library_files ~hiprtc_major:(fst hiprtc_version)
     in
-    let* hiprtc_file, comgr_file = library_files () in
     Some
       {
         D.runtime_version;
@@ -149,11 +154,17 @@ let read_toolchain () =
         env = [];
       }
 
+(** Exceptions the cache absorbs, as a miss: everything but resource exhaustion
+    and an interrupt. *)
+let recoverable = function
+  | Out_of_memory | Stack_overflow | Sys.Break -> false
+  | _ -> true
+
 (** {1 Memoised identity}
 
     Read once per process (per device for the arch) under one lock: several
     domains may compile at once, and a bare [Lazy] raises when forced
-    concurrently. *)
+    concurrently. A read that raises is memoised as no identity. *)
 
 let lock = Mutex.create ()
 
@@ -167,7 +178,7 @@ let log_unknown what =
   if Atomic.compare_and_set unknown_logged false true then
     Spoc_core.Log.debugf
       Spoc_core.Log.Device
-      "HIP code-object disk cache off for this process: %s cannot be read"
+      "HIP code-object disk cache not used: %s cannot be read"
       what
 
 let toolchain () =
@@ -175,7 +186,7 @@ let toolchain () =
       match !toolchain_memo with
       | Some t -> t
       | None ->
-          let t = read_toolchain () in
+          let t = try read_toolchain () with e when recoverable e -> None in
           toolchain_memo := Some t ;
           t)
 
@@ -184,17 +195,20 @@ let arch (device : device) =
       match Hashtbl.find_opt arch_memo device.ordinal with
       | Some a -> a
       | None ->
-          let a = read_arch device in
+          let a = try read_arch device with e when recoverable e -> None in
           Hashtbl.replace arch_memo device.ordinal a ;
           a)
 
-let target (device : device) =
+let target (device : device) ~env =
   match (toolchain (), arch device) with
   | None, _ ->
-      log_unknown "the toolchain identity (versions, libhiprtc, libamd_comgr)" ;
+      log_unknown
+        "the toolchain identity (versions, libhiprtc, libamd_comgr), for the \
+         whole process" ;
       None
   | _, None ->
-      log_unknown "the device gcnArchName" ;
+      log_unknown
+        (Printf.sprintf "the gcnArchName of HIP device %d" device.ordinal) ;
       None
   | Some toolchain, Some arch ->
       Some
@@ -207,27 +221,31 @@ let target (device : device) =
               minor = device.minor;
               integrated = device.integrated;
             };
-          toolchain = {toolchain with env = D.keyed_env ()};
+          toolchain = {toolchain with env};
         }
 
 (** {1 Cached compile} *)
 
-let recoverable = function Out_of_memory | Stack_overflow -> false | _ -> true
-
 (** The disk-cache key of this compilation, or [None] when the disk cache is not
     used for it: [SAREK_DISK_CACHE=0] (checked before any identity work), the
-    include rule, or an identity that cannot be read. [options] are the
-    caller's; the key is computed on the effective list. Never raises. *)
+    bypass rule ({!Hip_disk_cache.bypasses}), or an identity that cannot be
+    read. [options] are the caller's; the key is computed on the effective list.
+    Never raises. *)
 let key (device : device) ~name ~source ~options =
   if not (Cache.enabled ()) then None
-  else if D.bypasses ~options ~source then None
   else
-    try
-      Option.map
-        (fun target ->
-          D.key target ~options:(Hip_rtc.hiprtc_options options) ~name ~source)
-        (target device)
-    with e when recoverable e -> None
+    let env = D.keyed_env () in
+    let include_env =
+      List.map (fun v -> (v, Sys.getenv_opt v)) D.include_env_vars
+    in
+    if D.bypasses ~env:(env @ include_env) ~options ~source () then None
+    else
+      try
+        Option.map
+          (fun target ->
+            D.key target ~options:(Hip_rtc.hiprtc_options options) ~name ~source)
+          (target device ~env)
+      with e when recoverable e -> None
 
 let lookup ~key =
   match Cache.get ~key with

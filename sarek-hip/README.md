@@ -68,7 +68,7 @@ Epilogue fusion needs no grant on HIP (and Metal) because hiprtc is called with 
 
 ## Code-object cache
 
-A kernel compiled by hiprtc is stored on disk (`$XDG_CACHE_HOME/spoc`) and loaded by later processes without running hiprtc again, if the device, its `gcnArchName`, the ROCm versions, the loaded `libhiprtc` and `libamd_comgr` files, a few environment variables, the options and the source are unchanged. A stored object that fails to load is replaced by a fresh compilation. Compilations with include options or quoted/absolute `#include`s do not use it, and it is off where `/proc/self/maps` is missing (Windows). `SAREK_DISK_CACHE=0` turns it off. The key and its limits are in [Environment variables](../gh-pages/docs/environment.md#compile-cache); the code is `Hip_disk_cache.ml` (key, pure) and `Hip_code_cache.ml` (identity and loading).
+A kernel compiled by hiprtc is stored on disk (`$XDG_CACHE_HOME/spoc`) and loaded by later processes without running hiprtc again, if the device, its `gcnArchName`, the ROCm versions, the loaded `libhiprtc` and `libamd_comgr` files, a few environment variables, the options and the source are unchanged. A stored object that fails to load is replaced by a fresh compilation. Compilations that may read a file the key cannot see (include options, any option outside a short allowlist, quoted or macro `#include`s) do not use it, and it is off where `/proc/self/maps` is missing (Windows). `SAREK_DISK_CACHE=0` turns it off. The key and its limits are in [Environment variables](../gh-pages/docs/environment.md#compile-cache); the code is `Hip_disk_cache.ml` (key, pure) and `Hip_code_cache.ml` (identity and loading).
 
 ## Matrix units (gfx11 WMMA)
 

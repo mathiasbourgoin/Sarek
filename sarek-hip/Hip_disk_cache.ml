@@ -50,10 +50,15 @@ type toolchain = {
 type target = {device : device; toolchain : toolchain}
 
 (** Environment variables that change the code object hiprtc produces, or the
-    toolchain it loads. Their values (or absence) are keyed. *)
+    toolchain it loads (found with [strings] in libhiprtc and libamd_comgr, ROCm
+    7.2). Their values (or absence) are keyed. *)
 let keyed_env_vars =
   [
     "HIPRTC_COMPILE_OPTIONS_APPEND";
+    "HIPRTC_LINK_OPTIONS_APPEND";
+    "HIP_FORCE_SPIRV_CODEOBJECT";
+    "CLANG_CONFIG_PATH";
+    "AMD_COMGR_USE_VFS";
     "HSA_OVERRIDE_GFX_VERSION";
     "ROCM_PATH";
     "HIP_PATH";
@@ -171,37 +176,91 @@ let file_id path =
   | st -> Some {size = st.Unix.st_size; mtime = st.Unix.st_mtime}
   | exception Unix.Unix_error _ -> None
 
-(** {1 Bypass} *)
+(** {1 Bypass}
 
-(** Option prefixes that make the code object depend on files the key cannot see
-    (headers, a different toolchain root): [-I...], every [-i...] form
-    ([-isystem], [-iquote], [-idirafter], [-include], [-imacros]), [--include],
-    and the ROCm/HIP path overrides. *)
-let include_option_prefixes =
-  [
-    "-I";
-    "-i";
-    "--include";
-    "--rocm-path";
-    "--hip-path";
-    "--rocm-device-lib-path";
-  ]
+    The key covers the source text, not the files the compiler reads besides it.
+    A compilation that may read such a file (a header, a response file, a
+    toolchain directory) neither reads nor writes the disk cache. The option
+    rule is an allowlist, so an option nobody thought of bypasses rather than
+    risking a stale object. *)
+
+(** Option prefixes that cannot make the compiler read a file: macros,
+    optimisation and language levels, warnings, debug info, and [-f]/[-m] flags.
+    A [-f]/[-m] flag whose value holds a [/] or a [.] might name a file
+    ([-fprofile-use=x.prof]) and is not safe. *)
+let safe_option opt =
+  let starts prefix = has_prefix ~prefix opt in
+  let no_path () = not (String.contains opt '/' || String.contains opt '.') in
+  List.exists starts ["-D"; "-U"; "-O"; "-std="; "-W"; "-w"; "-g"]
+  || ((starts "-f" || starts "-m") && no_path ())
+
+(** Whitespace-separated words of an option string such as
+    [HIPRTC_COMPILE_OPTIONS_APPEND]. *)
+let words s =
+  String.split_on_char
+    ' '
+    (String.map (function '\t' | '\n' -> ' ' | c -> c) s)
+  |> List.filter (( <> ) "")
+
+let is_space c = c = ' ' || c = '\t'
+
+let drop_spaces s i =
+  let n = String.length s in
+  let rec go i = if i < n && is_space s.[i] then go (i + 1) else i in
+  go i
 
 let contains ~sub s =
   let n = String.length s and k = String.length sub in
   let rec scan i = i + k <= n && (String.sub s i k = sub || scan (i + 1)) in
   scan 0
 
-(** [true] when the compilation reads files the key does not cover: an include
-    option, or a source that includes a quoted or absolute header. Such a
-    compilation neither reads nor writes the disk cache. *)
-let bypasses ~options ~source =
-  List.exists
-    (fun opt ->
-      List.exists (fun prefix -> has_prefix ~prefix opt) include_option_prefixes)
-    options
-  || contains ~sub:"#include \"" source
-  || contains ~sub:"#include </" source
+let file_directives = ["include_next"; "include"; "import"; "embed"]
+
+(** A preprocessor line ([#], optional blanks, then a file directive) whose
+    operand is not a system header [<...>] (not an absolute [</...>] either): a
+    quoted name, a macro, anything else. *)
+let reads_user_file line =
+  let i = drop_spaces line 0 in
+  let n = String.length line in
+  if i >= n || line.[i] <> '#' then false
+  else
+    let i = drop_spaces line (i + 1) in
+    match
+      List.find_opt
+        (fun d ->
+          let k = String.length d in
+          i + k <= n && String.sub line i k = d)
+        file_directives
+    with
+    | None -> false
+    | Some d ->
+        let j = drop_spaces line (i + String.length d) in
+        not (j + 1 < n && line.[j] = '<' && line.[j + 1] <> '/')
+
+(** Environment variables that add include directories behind the options. *)
+let include_env_vars = ["CPATH"; "C_INCLUDE_PATH"; "CPLUS_INCLUDE_PATH"]
+
+(** [true] when the compilation may read files the key does not cover:
+    - a caller option outside {!safe_option}, or a word of
+      [HIPRTC_COMPILE_OPTIONS_APPEND] in [env] outside it;
+    - a non-empty [CPATH], [C_INCLUDE_PATH] or [CPLUS_INCLUDE_PATH] in [env];
+    - a source line [#include], [#include_next], [#import] or [#embed] (blanks
+      allowed around the [#]) whose operand is not [<...>], or any
+      [__has_include]. [env] is {!keyed_env}-shaped: [(name, value)] pairs. A
+      directive hidden by a comment between [#] and its name is not seen. *)
+let bypasses ?(env = []) ~options ~source () =
+  let value v = Option.join (List.assoc_opt v env) in
+  let append =
+    match value "HIPRTC_COMPILE_OPTIONS_APPEND" with
+    | Some s -> words s
+    | None -> []
+  in
+  List.exists (fun o -> not (safe_option o)) (options @ append)
+  || List.exists
+       (fun v -> match value v with Some s -> s <> "" | None -> false)
+       include_env_vars
+  || contains ~sub:"__has_include" source
+  || List.exists reads_user_file (String.split_on_char '\n' source)
 
 (** {1 Entries} *)
 

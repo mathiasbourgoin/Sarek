@@ -172,6 +172,13 @@ let elf_mach code =
 
 let gfx1036_mach = 0x45
 
+(* A rewritten entry is a sealed code object (hiprtc output is not assumed to
+   be byte-identical from run to run). *)
+let valid_entry path =
+  match D.unseal (read_file path) with
+  | Some code -> elf_mach code <> None
+  | None -> false
+
 let check_compiles label expected (r : outcome) =
   report
     label
@@ -194,6 +201,14 @@ let parent dev =
   let hd = H.Device.get dev.Device.backend_id in
   let cdev = H.Kernel.cache_device hd in
   let dir = Filename.temp_dir ~perms:0o700 "sarek-hip-disk-cache" "" in
+  (* Removed on every exit, early failures included. *)
+  at_exit (fun () ->
+      if Sys.file_exists dir then
+        try
+          (try Unix.chmod (Filename.concat dir "spoc") 0o700
+           with Unix.Unix_error _ -> ()) ;
+          remove_tree dir
+        with Sys_error _ | Unix.Unix_error _ -> ()) ;
   Unix.putenv "XDG_CACHE_HOME" dir ;
   Unix.putenv "SAREK_DISK_CACHE" "1" ;
   Printf.printf
@@ -237,7 +252,7 @@ let parent dev =
   (* AC-5: truncated entry. *)
   write_file entry (String.sub stored 0 (String.length stored / 2)) ;
   check_compiles "truncated entry: one recompilation" 1 (run_child "plain") ;
-  report "truncated entry: rewritten" (read_file entry = stored) "" ;
+  report "truncated entry: rewritten" (valid_entry entry) "" ;
   (* AC-6: an entry with a valid seal holding another ISA. *)
   let foreign =
     Sarek_hip.Hip_rtc.compile_to_code_object ~name ~arch:"gfx1036" source
@@ -254,7 +269,10 @@ let parent dev =
     let r = run_child "plain" in
     check_compiles "gfx1036 entry on this GPU: one recompilation" 1 r ;
     report "gfx1036 entry: output correct" (r.sum = reference.sum) "" ;
-    report "gfx1036 entry: overwritten" (read_file entry = stored) ""
+    report
+      "gfx1036 entry: overwritten"
+      (valid_entry entry && D.unseal (read_file entry) <> Some foreign)
+      ""
   end ;
   (* AC-11: an entry that loads but has no such kernel. *)
   let other =
@@ -263,7 +281,10 @@ let parent dev =
   write_file entry (D.seal other) ;
   let r = run_child "plain" in
   check_compiles "entry without the kernel: one recompilation" 1 r ;
-  report "entry without the kernel: overwritten" (read_file entry = stored) "" ;
+  report
+    "entry without the kernel: overwritten"
+    (valid_entry entry && D.unseal (read_file entry) <> Some other)
+    "" ;
   check_compiles "after recovery: hit again" 0 (run_child "plain") ;
   (* AC-8: include options bypass the cache. *)
   check_compiles
@@ -293,7 +314,6 @@ let parent dev =
   in
   report "bad source: compile error propagates" raised "" ;
   report "bad source: nothing written" (entries () = [key]) "" ;
-  remove_tree dir ;
   if !failures = 0 then begin
     print_endline "  HIP code-object disk cache: PASS" ;
     exit 0
