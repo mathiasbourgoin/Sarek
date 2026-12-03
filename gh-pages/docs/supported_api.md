@@ -55,8 +55,9 @@ A release is numbered by its date, `YYYYMMDD` (for example, a release made on 15
 is `20261215`). The number is above `20210823`, the last version of the packages published
 under these names in 2021, so opam resolves to the new releases. The scheme makes no
 compatibility promise: it tells you when a release was made, not what changed. Breaking changes
-to the supported modules above are listed in [CHANGES.md](https://github.com/mathiasbourgoin/Sarek/blob/main/CHANGES.md)
-under the release that makes them. Pin a version in your `opam` file if you need
+to the supported modules above are listed in [CHANGES.md](https://github.com/mathiasbourgoin/Sarek/blob/main/CHANGES.md),
+which is grouped by month; the entry of the change names the supported module it breaks and what
+a caller must do. Pin a version in your `opam` file if you need
 reproducibility.
 
 ## Why does `spoc` install `Sarek_*` modules, and how do the packages relate?

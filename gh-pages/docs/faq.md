@@ -54,7 +54,7 @@ This error typically occurs with newer GPU architectures when there's a version 
 
 3. **Verify your setup**:
    ```bash
-   dune exec -- sarek-device-info
+   sarek-device-info
    ```
 
 ### What does "CUDA Version" in nvidia-smi mean?
@@ -63,7 +63,7 @@ The "CUDA Version" shown by `nvidia-smi` (e.g., "12.9") is the maximum CUDA runt
 ### How do I list available CUDA devices?
 Use the device info utility:
 ```bash
-dune exec -- sarek-device-info
+sarek-device-info
 ```
 
 This shows all detected devices across all backends (CUDA, HIP, OpenCL, Vulkan, Metal, Native, Interpreter) with their capabilities.
@@ -104,7 +104,7 @@ Note: ROCm does not support most integrated APUs, so installing it will not fix 
 
 ### "No devices available" / a backend doesn't appear
 
-- Run `dune exec -- sarek-device-info` to see what is actually detected.
+- Run `sarek-device-info` to see what is actually detected.
 - Check the backend's loader is installed (OpenCL ICD, Vulkan loader, CUDA driver).
 - Make sure you haven't left a `SPOC_DISABLE_*` variable set (see
   [Device & Backend Selection](device_selection.html)).

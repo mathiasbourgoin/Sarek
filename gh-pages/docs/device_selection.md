@@ -13,8 +13,10 @@ or device.
 ## List available devices
 
 ```bash
-dune exec -- sarek-device-info
+sarek-device-info          # from the opam package sarek-tools
 ```
+
+In a source checkout, run `dune exec -- sarek-device-info` instead.
 
 This prints every detected device across all backends with its framework and
 capabilities, e.g.:
@@ -38,8 +40,10 @@ OpenCL and Vulkan).
 OpenCL, Vulkan, Metal, Native, Interpreter (`Device.default_frameworks`). Pass
 `~frameworks:["OpenCL"; "Native"]` to the first call to choose another set.
 `Runtime.init_device ()` and `Runtime.all_devices ()` use the same default; without a
-`?framework` argument they find HIP, Vulkan and Metal devices too, and a machine with no GPU gets
-a Native CPU device instead of the failure "No GPU device available".
+`?framework` argument they find HIP, Vulkan and Metal devices too. A backend is found only if the
+program has registered it (its `init ()` call): a program that registers and links the Native
+backend gets a Native CPU device on a machine with no GPU, and one that does not fails with "No
+GPU device available".
 
 `Device.best ()`, and so `Runtime.init_device ()`, returns the first CUDA device; if there is
 none, the first OpenCL device (a CPU runtime counts); if there is none, the first device
@@ -67,7 +71,7 @@ Examples:
 
 ```bash
 # Run only on Vulkan (skip the OpenCL view of the same GPU)
-SPOC_DISABLE_OPENCL=1 dune exec -- sarek-device-info
+SPOC_DISABLE_OPENCL=1 sarek-device-info
 
 # Force CPU-only execution (no GPU backends register)
 SPOC_DISABLE_GPU=1 dune exec -- my_program.exe

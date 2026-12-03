@@ -27,7 +27,7 @@ The library names come from the `dlopen` calls in each backend (`Cuda_bindings.m
 `Metal_bindings.ml`). Check what a machine exposes with:
 
 ```bash
-dune exec -- sarek-device-info     # opam package sarek-tools
+sarek-device-info     # from the opam package sarek-tools; in a source checkout: dune exec -- sarek-device-info
 ```
 
 If a backend does not appear, see [Troubleshooting](faq.html#troubleshooting) and
@@ -78,7 +78,7 @@ kernels that explicitly select the CUDA/C (NVRTC) backend will not run.
 ```bash
 # Prerequisites: ROCm and a supported AMD GPU (tested with ROCm 7.2, RDNA3).
 # Download a ZLUDA release and point the dynamic loader at it:
-LD_LIBRARY_PATH=/path/to/zluda dune exec -- sarek-device-info
+LD_LIBRARY_PATH=/path/to/zluda sarek-device-info
 # -> AMD Radeon RX 7900 XTX [ZLUDA] (CUDA/PTX)
 ```
 

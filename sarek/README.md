@@ -240,7 +240,7 @@ Generate coverage locally:
 
 - **[ARCHITECTURE.md](../ARCHITECTURE.md)** - System architecture
 - **[PROJECT_STATUS.md](../PROJECT_STATUS.md)** - Project status
-- **[CONTRIBUTING.md](../CONTRIBUTING.md)** - Contribution guidelines
+- **[CONTRIBUTING.md](https://github.com/mathiasbourgoin/Sarek/blob/main/CONTRIBUTING.md)** - Contribution guidelines
 - Component READMEs in each subdirectory
 
 ## Examples
@@ -257,5 +257,5 @@ See [tests/e2e/](tests/e2e/) for working examples:
 ## Getting Help
 
 - Check component-specific READMEs for detailed information
-- See [../CONTRIBUTING.md](../CONTRIBUTING.md) for contribution guidelines
+- See [CONTRIBUTING.md](https://github.com/mathiasbourgoin/Sarek/blob/main/CONTRIBUTING.md) for contribution guidelines
 - Report issues at [GitHub Issues](https://github.com/mathiasbourgoin/Sarek/issues)
