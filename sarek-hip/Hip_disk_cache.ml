@@ -478,9 +478,18 @@ let only_empty_asm text =
   in
   scan 0
 
+(** Token pasting ([##], digraph [%:%:]) can build any identifier, an [asm] or a
+    [__has_include] among them, from pieces no word search sees. Without it,
+    every identifier after preprocessing appears literally in the source or in a
+    [-D] value, which is what makes the word rules below sound. *)
+let token_pastes = ["##"; "%:%:"]
+
+(** [source_reads_file source]: [source] is the kernel source followed by the
+    [-D] values, one per line (see {!bypass_reason}). *)
 let source_reads_file source =
   let text = spliced source in
-  (not (only_empty_asm (String.map (function '\n' -> ' ' | c -> c) text)))
+  List.exists (fun t -> contains ~sub:t text) token_pastes
+  || (not (only_empty_asm (String.map (function '\n' -> ' ' | c -> c) text)))
   || List.exists (fun t -> contains ~sub:t text) trigraphs
   || List.exists (fun w -> contains ~sub:w text) file_identifiers
   || String.split_on_char '\n' text
@@ -512,7 +521,8 @@ let option_env_vars =
     - a caller option outside {!safe_option}, or a word of an {!option_env_vars}
       variable in [env] outside it;
     - a non-empty {!bypass_env_vars} variable in [env];
-    - {!source_reads_file}. [env] is [(name, value)] pairs. *)
+    - {!source_reads_file} on the source and the [-D] values. [env] is
+      [(name, value)] pairs. *)
 let bypass_reason ?(env = []) ~options ~source () =
   let value v = Option.join (List.assoc_opt v env) in
   let env_words =
@@ -530,8 +540,17 @@ let bypass_reason ?(env = []) ~options ~source () =
       with
       | Some v -> Some (Printf.sprintf "environment variable %s" v)
       | None ->
-          if source_reads_file source then
-            Some "the source may include or embed a file"
+          (* A [-D] value is expanded into the source: the word rules must
+             see it too. *)
+          let macro_values =
+            List.filter_map
+              (fun o ->
+                if has_prefix ~prefix:"-D" o then Some (rest ~prefix:"-D" o)
+                else None)
+              (options @ env_words)
+          in
+          if source_reads_file (String.concat "\n" (source :: macro_values))
+          then Some "the source may include or embed a file"
           else None)
 
 let bypasses ?env ~options ~source () =

@@ -327,6 +327,15 @@ let test_bypass () =
       ( "asm plain .incbin",
         "__device__ void f() { __asm__(\".incbin \\\"/x\\\"\"); }" );
       ("non-empty asm", "__device__ void f() { asm(\"s_nop 0\"); }");
+      ( "pasted asm",
+        "#define CAT(a,b) a##b\n\
+         void k() { CAT(__as,m__)(\".\\151ncbin \\\"/x\\\"\"); }" );
+      ("pasted digraph", "#define CAT(a,b) a%:%:b\nint x;");
+      ( "pasted __has_include",
+        "#define CAT(a,b) a##b\n\
+         #define H CAT(__has_inc,lude)\n\
+         #if H(\"/x\")\n\
+         #endif" );
     ] ;
   List.iter
     (fun (label, env) ->
@@ -398,6 +407,29 @@ let test_bypass () =
        }";
       "int asmcount = 0; int my_asm = 1;";
     ]
+
+(* A [-D] value is expanded into the source, so it can supply the keyword. *)
+let test_define_supplies_keyword () =
+  let src = "void k() { X(\".\\151ncbin \\\"/x\\\"\"); }" in
+  List.iter
+    (fun opt ->
+      Alcotest.(check bool)
+        (opt ^ " bypasses")
+        true
+        (D.bypasses ~options:[opt] ~source:src ()))
+    ["-DX=__asm__"; "-DX=asm"; "-DHI=__has_include"; "-DP=a##b"] ;
+  Alcotest.(check bool)
+    "keyword through HIPRTC_COMPILE_OPTIONS_APPEND bypasses"
+    true
+    (D.bypasses
+       ~env:[("HIPRTC_COMPILE_OPTIONS_APPEND", Some "-DX=__asm__")]
+       ~options:[]
+       ~source:src
+       ()) ;
+  Alcotest.(check bool)
+    "a plain -D keeps the cache"
+    false
+    (D.bypasses ~options:["-DN=4"; "-DUSE_F16"] ~source:"int a;" ())
 
 (* The preambles Sarek itself emits (f16 include guard, cooperative-matrix
    text with both its HIP and CUDA arms) must stay cacheable. *)
@@ -560,6 +592,10 @@ let () =
       ( "bypass",
         [
           Alcotest.test_case "include rule" `Quick test_bypass;
+          Alcotest.test_case
+            "-D value supplies a keyword"
+            `Quick
+            test_define_supplies_keyword;
           Alcotest.test_case
             "generated preambles cache"
             `Quick
