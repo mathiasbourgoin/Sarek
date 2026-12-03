@@ -7,7 +7,7 @@
 (library
  (name sarek_codegen)
  (public_name sarek.codegen)
- (libraries sarek_ir sarek_registry sarek_backend_error)
+ (libraries spoc.ir spoc.registry spoc.backend-error)
  (modules
   Sarek_ir_warp_text
   Sarek_ir_intrinsic_dispatch

@@ -8,10 +8,10 @@
  (name sarek_interp)
  (public_name sarek.interp)
  (libraries
-  sarek_ir
+  spoc.ir
   spoc_core
-  spoc_framework
-  sarek_registry
+  spoc.framework
+  spoc.registry
   sarek_tuple_vec
   unix)
  (modules

@@ -2,7 +2,7 @@
  (name sarek_frontend)
  (public_name sarek.frontend)
  (wrapped false)
- (libraries ppxlib sarek_ir)
+ (libraries ppxlib spoc.ir)
  ; -warn-error +8 is load-bearing, not decoration: Sarek_unsupported's refusal
  ; tables are deliberately wildcard-free so the COMPILER is what notices when
  ; ppxlib grows a Parsetree constructor. Measured 2026-07-31 with an arm deleted
@@ -52,7 +52,7 @@
  (name sarek_native_gen)
  (public_name sarek.native_gen)
  (wrapped false)
- (libraries ppxlib spoc_core sarek_ir sarek_frontend)
+ (libraries ppxlib spoc_core spoc.ir sarek_frontend)
  (flags
   (:standard -w +8-4))
  (preprocess

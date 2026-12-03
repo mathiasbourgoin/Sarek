@@ -16,6 +16,8 @@ depends: [
   "dune" {>= "3.15"}
   "ocaml" {>= "5.4.0"}
   "ctypes" {>= "0.24.0"}
+  "alcotest" {with-test}
+  "astring" {with-test}
   "odoc" {with-doc}
 ]
 build: [

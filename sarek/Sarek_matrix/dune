@@ -5,6 +5,6 @@
   sarek
   sarek_execute
   sarek_stdlib
-  sarek_ir
+  spoc.ir
   spoc_core
-  spoc_framework))
+  spoc.framework))

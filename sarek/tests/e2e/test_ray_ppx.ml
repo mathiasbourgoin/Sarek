@@ -128,7 +128,10 @@ let verify gpu_out expected =
   let w = int_of_float (sqrt (float_of_int n)) in
   let h = n / w in
   let ok = ref true in
-  let ppm = open_out "/tmp/ray_ppx.ppm" in
+  let ppm_path =
+    Filename.concat (Filename.get_temp_dir_name ()) "ray_ppx.ppm"
+  in
+  let ppm = open_out ppm_path in
   Printf.fprintf ppm "P3\n%d %d\n255\n" w h ;
 
   for i = 0 to n - 1 do
@@ -167,7 +170,7 @@ let verify gpu_out expected =
     Printf.fprintf ppm "%d %d %d\n" (to_byte r) (to_byte g) (to_byte b)
   done ;
   close_out ppm ;
-  if !ok then Printf.printf "Ray PPX PASSED (ppm: /tmp/ray_ppx.ppm)\n%!" ;
+  if !ok then Printf.printf "Ray PPX PASSED (ppm: %s)\n%!" ppm_path ;
   !ok
 
 let () =

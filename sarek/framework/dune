@@ -10,7 +10,7 @@
   Framework_cache
   Framework_error
   Fp_exactness)
- (libraries spoc_framework unix)
+ (libraries spoc.framework unix)
  (preprocess no_preprocessing)
  (instrumentation
   (backend bisect_ppx)))

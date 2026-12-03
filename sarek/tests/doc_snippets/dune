@@ -196,7 +196,13 @@
  (name snippets)
  (deps doc_snippets.cma doc_snippets_alerts.cma))
 
+; The snippet library links the five GPU plugin packages, which no single
+; package depends on: `dune build -p <pkg> @runtest` (profile release) skips
+; it. A development build, and `dune build @snippets`, still run it.
+
 (alias
  (name runtest)
+ (enabled_if
+  (<> %{profile} release))
  (deps
   (alias snippets)))

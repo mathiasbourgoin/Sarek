@@ -22,5 +22,6 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:gate_numeric.exe})))

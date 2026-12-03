@@ -4,16 +4,17 @@
 
 (test
  (name ptx_sass_batching)
+ (package sarek-cuda)
  (libraries
   sarek
   sarek.stdlib
   sarek.codegen
   sarek.execute
-  sarek_ir
+  spoc.ir
   sarek_cuda
   str
   unix)
  (preprocess
-  (pps sarek_ppx))
+  (pps sarek.ppx))
  (flags
   (:standard -w -32-33-34-69)))

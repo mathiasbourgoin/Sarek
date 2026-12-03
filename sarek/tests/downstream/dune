@@ -33,5 +33,6 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_downstream_intrinsic.exe})))

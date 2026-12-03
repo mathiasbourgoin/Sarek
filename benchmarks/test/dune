@@ -4,4 +4,5 @@
 
 (tests
  (names test_system_info)
+ (package sarek)
  (libraries benchmark_common))

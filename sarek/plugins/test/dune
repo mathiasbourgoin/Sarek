@@ -9,6 +9,7 @@
 
 (cram
  (applies_to install_consumer)
+ (package sarek)
  (deps
   (package spoc)
   (package sarek)))

@@ -2,8 +2,9 @@
 
 (test
  (name test_codegen_ptx_conformance)
+ (package sarek)
  (modules test_codegen_ptx_conformance)
- (libraries alcotest sarek_codegen sarek_ir sarek_ptx_shift_model)
+ (libraries alcotest sarek_codegen spoc.ir sarek_ptx_shift_model)
  ; Relax warnings on the abstract OCaml mirror: constructors defined for
  ; completeness (matching the Rocq spec) may not all be used in the test suite.
  (flags
@@ -11,10 +12,11 @@
 
 (test
  (name test_layout_conformance)
+ (package sarek)
  (modules test_layout_conformance)
  ; qcheck-core is already in the switch; used only for the seeded random
  ; shape generator (deterministic: fixed Random.State seed).
- (libraries alcotest qcheck-core sarek_ir sarek_ptx_layout_model)
+ (libraries alcotest qcheck-core spoc.ir sarek_ptx_layout_model)
  ; -69 allows the extracted [leaf.lf_path] field, which this suite never reads:
  ; the theory names leaves by nat-index path and the production layout names
  ; them by string path, so the paths are deliberately not compared (see the

@@ -12,6 +12,7 @@
 
 (alias
  (name runtest)
+ (package sarek)
  (deps
   (:unit
    (alias unit/runtest))

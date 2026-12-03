@@ -15,6 +15,8 @@ depends: [
   "sarek" {= version}
   "ctypes" {>= "0.24.0"}
   "ctypes-foreign" {>= "0.24.0"}
+  "alcotest" {with-test}
+  "astring" {with-test}
   "odoc" {with-doc}
 ]
 build: [

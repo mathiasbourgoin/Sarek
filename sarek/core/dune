@@ -5,14 +5,14 @@
  (name spoc_core)
  (public_name sarek.core)
  (libraries
-  spoc_framework
+  spoc.framework
   spoc_framework_registry
   spoc_core_base
-  sarek_backend_error
+  spoc.backend-error
   ctypes
   unix
-  sarek_ir
-  sarek_registry)
+  spoc.ir
+  spoc.registry)
  (modules
   Log
   Device

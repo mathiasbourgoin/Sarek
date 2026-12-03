@@ -6,6 +6,7 @@
 
 (test
  (name test_ir_fields)
+ (package sarek)
  (libraries sarek spoc_core spoc.ir ctypes alcotest)
  (preprocess
   (pps sarek_ppx))

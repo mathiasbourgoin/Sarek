@@ -14,7 +14,7 @@
   sarek_stdlib
   sarek_execute
   sarek_codegen
-  sarek_ir
+  spoc.ir
   spoc_core
   alcotest)
  (preprocess
@@ -24,6 +24,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -35,6 +36,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -46,6 +48,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -57,6 +60,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -68,6 +72,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -79,6 +84,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -90,6 +96,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -101,6 +108,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -112,6 +120,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -123,6 +132,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -134,6 +144,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -145,6 +156,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -156,6 +168,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (setenv
    SAREK_OPT_DISABLE
@@ -192,6 +205,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (diff unknown.expected unknown.err)))
 
@@ -237,6 +251,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (diff empty.expected removed.err)))
 
@@ -267,6 +282,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (diff explain.expected explain.err)))
 
@@ -295,6 +311,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (diff empty.expected explain-off.err)))
 
@@ -323,6 +340,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (diff explain-unknown.expected explain-unknown.err)))
 
@@ -353,5 +371,6 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (diff empty.expected explain-replaced.err)))

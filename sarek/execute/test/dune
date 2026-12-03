@@ -3,13 +3,14 @@
 
 (test
  (name test_launch_memo)
+ (package sarek)
  (modules test_launch_memo)
  (libraries
   sarek_execute
   sarek_codegen
-  sarek_ir
+  spoc.ir
   spoc_core
-  spoc_framework
+  spoc.framework
   spoc_framework_registry
   alcotest
   unix))
@@ -20,23 +21,25 @@
 
 (test
  (name test_launch_check_cost)
+ (package sarek)
  (modules test_launch_check_cost)
- (libraries sarek_execute sarek_ir spoc_core spoc_framework alcotest unix))
+ (libraries sarek_execute spoc.ir spoc_core spoc.framework alcotest unix))
 
 ; Launch window (specs/launch-window.md, CHECK-1). Own executable: it
 ; registers a process-global probe backend.
 
 (test
  (name test_launch_window)
+ (package sarek)
  (modules test_launch_window)
  (libraries
   sarek_execute
   sarek_codegen
   sarek_interp
   unix
-  sarek_ir
+  spoc.ir
   spoc_core
-  spoc_framework
+  spoc.framework
   spoc_framework_registry
   alcotest))
 
@@ -46,8 +49,9 @@
 
 (test
  (name test_matrix_specialise_policy)
+ (package sarek)
  (modules test_matrix_specialise_policy)
- (libraries sarek sarek_stdlib sarek_execute sarek_ir spoc_core alcotest)
+ (libraries sarek sarek_stdlib sarek_execute spoc.ir spoc_core alcotest)
  (preprocess
   (pps sarek_ppx)))
 
@@ -56,12 +60,13 @@
 (library
  (name coverage_fixtures)
  (modules coverage_fixtures)
- (libraries sarek_execute sarek_ir spoc_framework))
+ (libraries sarek_execute spoc.ir spoc.framework))
 
 (test
  (name test_epilogue_coverage)
+ (package sarek)
  (modules test_epilogue_coverage)
- (libraries coverage_fixtures sarek_ir alcotest))
+ (libraries coverage_fixtures spoc.ir alcotest))
 
 (executable
  (name bench_epilogue_coverage)
@@ -72,23 +77,26 @@
 
 (test
  (name test_fused_names)
+ (package sarek)
  (modules test_fused_names)
- (libraries coverage_fixtures sarek_execute sarek_ir alcotest))
+ (libraries coverage_fixtures sarek_execute spoc.ir alcotest))
 
 ; Effective policy at the launch decision points (specs/optimisation-policy.md,
 ; M2). Process restrictions are one-way: their own executable.
 
 (test
  (name test_policy_restrict_execute)
+ (package sarek)
  (modules test_policy_restrict_execute)
- (libraries sarek_execute sarek_ir spoc_core alcotest))
+ (libraries sarek_execute spoc.ir spoc_core alcotest))
 
 ; Kernel-scoped grants: matrix rewrite opt-ins and epilogue contraction.
 
 (test
  (name test_policy_kernel_scope)
+ (package sarek)
  (modules test_policy_kernel_scope)
- (libraries sarek sarek_stdlib sarek_execute sarek_ir spoc_core alcotest)
+ (libraries sarek sarek_stdlib sarek_execute spoc.ir spoc_core alcotest)
  (preprocess
   (pps sarek_ppx)))
 
@@ -96,8 +104,9 @@
 
 (test
  (name test_policy_fused)
+ (package sarek)
  (modules test_policy_fused)
- (libraries sarek_execute sarek_codegen sarek_ir alcotest))
+ (libraries sarek_execute sarek_codegen spoc.ir alcotest))
 
 ; End-to-end launch cost gate (docs/launch-cost-gate.md): N launches through
 ; Execute.run_vectors on a probe backend, IR-size independence and a fixed-cost
@@ -106,12 +115,13 @@
 
 (test
  (name test_launch_cost)
+ (package sarek)
  (modules test_launch_cost)
  (libraries
   sarek_execute
-  sarek_ir
+  spoc.ir
   spoc_core
-  spoc_framework
+  spoc.framework
   spoc_framework_registry
   alcotest
   unix))

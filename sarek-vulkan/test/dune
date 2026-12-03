@@ -2,47 +2,55 @@
 
 (test
  (name test_vulkan_error)
+ (package sarek-vulkan)
  (modules test_vulkan_error)
  (libraries sarek_vulkan alcotest str))
 
 (test
  (name test_sarek_ir_glsl)
+ (package sarek-vulkan)
  (modules test_sarek_ir_glsl)
- (libraries sarek_vulkan sarek_ir alcotest str))
+ (libraries sarek_vulkan spoc.ir alcotest str))
 
 (test
  (name test_vulkan_cache_two_kernels)
+ (package sarek-vulkan)
  (modules test_vulkan_cache_two_kernels)
  (libraries sarek_vulkan alcotest)
  (locks vulkan-gpu))
 
 (test
  (name test_vulkan_ffi_check_funnel)
+ (package sarek-vulkan)
  (modules test_vulkan_ffi_check_funnel)
- (libraries sarek_vulkan sarek_backend_error alcotest)
+ (libraries sarek_vulkan spoc.backend-error alcotest)
  (locks vulkan-gpu))
 
 (test
  (name test_vulkan_buffer_index_validation)
+ (package sarek-vulkan)
  (modules test_vulkan_buffer_index_validation)
- (libraries sarek_vulkan spoc_framework alcotest str)
+ (libraries sarek_vulkan spoc.framework alcotest str)
  (locks vulkan-gpu))
 
 (test
  (name test_vulkan_error_observability)
+ (package sarek-vulkan)
  (modules test_vulkan_error_observability)
- (libraries sarek_vulkan sarek_ir sarek_backend_error alcotest))
+ (libraries sarek_vulkan spoc.ir spoc.backend-error alcotest))
 
 (test
  (name test_vulkan_f16_tripwire)
+ (package sarek-vulkan)
  (modules test_vulkan_f16_tripwire)
- (libraries sarek_vulkan spoc_framework alcotest)
+ (libraries sarek_vulkan spoc.framework alcotest)
  (locks vulkan-gpu))
 
 (test
  (name test_vulkan_coopmat_capability)
+ (package sarek-vulkan)
  (modules test_vulkan_coopmat_capability)
- (libraries sarek_vulkan spoc_framework sarek_ir alcotest str)
+ (libraries sarek_vulkan spoc.framework spoc.ir alcotest str)
  (locks vulkan-gpu))
 
 ; backlog-62 slice 3 — the integer coopmat path, executed against an exact host
@@ -53,8 +61,9 @@
 
 (test
  (name test_vulkan_coopmat_integer)
+ (package sarek-vulkan)
  (modules test_vulkan_coopmat_integer)
- (libraries sarek_vulkan spoc_framework sarek_ir alcotest astring)
+ (libraries sarek_vulkan spoc.framework spoc.ir alcotest astring)
  (locks vulkan-gpu))
 
 ; backlog-214 - the Vulkan plugin refuses a non-empty ~soa_params instead of
@@ -62,8 +71,9 @@
 
 (test
  (name test_vulkan_soa_refusal)
+ (package sarek-vulkan)
  (modules test_vulkan_soa_refusal)
- (libraries sarek_vulkan sarek_ir sarek_backend_error alcotest))
+ (libraries sarek_vulkan spoc.ir spoc.backend-error alcotest))
 
 ; Fence discipline: event record/synchronize, elapsed refusal, and a failed
 ; launch or submit leaving the stream and event usable. A broken fence hangs
@@ -72,8 +82,9 @@
 
 (test
  (name test_vulkan_fence_sync)
+ (package sarek-vulkan)
  (modules test_vulkan_fence_sync)
- (libraries sarek_vulkan spoc_framework sarek_backend_error alcotest)
+ (libraries sarek_vulkan spoc.framework spoc.backend-error alcotest)
  (locks vulkan-gpu)
  (action
   (setenv
@@ -86,20 +97,22 @@
 
 (test
  (name test_vulkan_push_constant_budget)
+ (package sarek-vulkan)
  (modules test_vulkan_push_constant_budget)
- (libraries sarek_vulkan sarek_ir sarek_backend_error alcotest))
+ (libraries sarek_vulkan spoc.ir spoc.backend-error alcotest))
 
 ; Host-memory import is explicit opt-in and refused on AMD drivers (Sarek #503).
 ; The opt-in variables are cleared so this never imports host pages.
 
 (test
  (name test_vulkan_host_import_policy)
+ (package sarek-vulkan)
  (modules test_vulkan_host_import_policy)
  (libraries
   sarek_vulkan
-  spoc_framework
-  spoc_core
-  sarek_backend_error
+  spoc.framework
+  sarek.core
+  spoc.backend-error
   alcotest
   ctypes)
  (locks vulkan-gpu)
@@ -116,6 +129,7 @@
 
 (rule
  (alias runtest)
+ (package sarek-vulkan)
  (deps test_vulkan_host_import_policy.exe)
  (locks vulkan-gpu)
  (action
@@ -144,6 +158,7 @@
   test_vulkan_async_release
   test_vulkan_event_wait
   test_vulkan_copy_domains)
+ (package sarek-vulkan)
  (modules
   test_vulkan_async_launches
   test_vulkan_async_robustness
@@ -153,8 +168,8 @@
   vulkan_async_support)
  (libraries
   sarek_vulkan
-  spoc_framework
-  sarek_backend_error
+  spoc.framework
+  spoc.backend-error
   alcotest
   unix
   ctypes
@@ -176,14 +191,15 @@
 
 (tests
  (names test_vulkan_ranged_copies test_vulkan_host_lifecycle)
+ (package sarek-vulkan)
  (modules
   test_vulkan_ranged_copies
   test_vulkan_host_lifecycle
   vulkan_async_support)
  (libraries
   sarek_vulkan
-  spoc_framework
-  sarek_backend_error
+  spoc.framework
+  spoc.backend-error
   alcotest
   unix
   ctypes
@@ -225,5 +241,6 @@
 
 (test
  (name test_vulkan_warp_capability)
+ (package sarek-vulkan)
  (modules test_vulkan_warp_capability)
- (libraries sarek_vulkan sarek_ir alcotest))
+ (libraries sarek_vulkan spoc.ir alcotest))

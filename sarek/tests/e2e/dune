@@ -38,10 +38,10 @@
   backend_vulkan
   backend_metal)
  (libraries
-  spoc_core
+  sarek.core
   ; Always-available backends
-  sarek_native
-  sarek_interpreter
+  sarek.native
+  sarek.interpreter
   ; Optionally include GPU backends if available and not disabled
   (select
    backend_cuda.ml
@@ -64,7 +64,7 @@
    (sarek_metal -> backend_metal.available.ml)
    (-> backend_metal.unavailable.ml))
   unix
-  sarek_backend_error))
+  spoc.backend-error))
 
 (executables
  (names
@@ -162,7 +162,7 @@
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocessor_deps registered_defs.ml)
  (preprocess
   (pps sarek_ppx sarek.visibility))
@@ -189,10 +189,19 @@
 ;     alias, not part of default `runtest`.
 ;   - Manual/report-only tools (do not gate; print diagnostics or an
 ;     explicitly-documented non-failing report) -> `e2e-manual` alias.
+;
+; Package builds (`dune build -p <pkg> @runtest`, profile release, which is
+; what `opam install -t` runs): each runtest rule below belongs to the one
+; package that has every library its executable links, so a package build
+; runs only the tests it can build. The tests that link the CUDA, OpenCL and
+; Vulkan plugins together are skipped there with
+; `(enabled_if (<> %{profile} release))`: no package depends on all of them.
+; A development build runs them unchanged.
 ; -----------------------------------------------------------------------
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_vector_add.exe})))
 
@@ -201,191 +210,243 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_f16_host_path.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_module_const.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_ktype_record.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_ktype_mixed_align.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_klet_fun.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_klet_variant.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_ktype_helper.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_nbody_ppx.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_ray_ppx.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_registered_type.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_registered_variant.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_cross_module_type.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_registered_const.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_visibility_private.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_convention.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_convention_kernel.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_fusion_api.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_stencil.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_mul.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_reduce.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_complex_types.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_math_intrinsics.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_bitwise_ops.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_scan.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_transpose.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_sort.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_histogram.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_convolution.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_mandelbrot.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_polymorphism.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_module_poly.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_bounded_recursion.exe})))
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_nested_types.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_stdlib_meta_proof.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_float32_sin_pure.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_cpu_opencl_known_issue.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_float_check_shape.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_domain_pool_stress.exe})))
 
@@ -442,6 +503,7 @@
 
 (alias
  (name runtest)
+ (package sarek)
  (deps
   test_pragma.exe
   test_barrier_converged.exe
@@ -453,6 +515,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_inline_pragma.exe})))
 
@@ -463,26 +527,31 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_native_create_array.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_native_downto.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_bare_float_is_float32.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_intrinsic_native_surface.exe})))
 
 (rule
  (alias runtest)
+ (package sarek-vulkan)
  (enabled_if %{lib-available:sarek_vulkan})
  (action
   (run %{dep:test_vulkan_interleaved_push_constants.exe})))
@@ -533,7 +602,7 @@
 (executable
  (name test_bare_float_is_float32)
  (modules test_bare_float_is_float32)
- (libraries sarek sarek_native sarek_stdlib sarek_ir spoc_core unix)
+ (libraries sarek sarek_native sarek_stdlib spoc.ir spoc_core unix)
  (preprocess
   (pps sarek_ppx)))
 
@@ -551,7 +620,7 @@
   sarek_native
   sarek_stdlib
   sarek.float64
-  sarek_ir
+  spoc.ir
   spoc_core
   unix)
  (preprocess
@@ -578,7 +647,7 @@
 (executable
  (name test_float32_sin_pure)
  (modules test_float32_sin_pure)
- (libraries sarek sarek_ir spoc_core test_helpers unix)
+ (libraries sarek spoc.ir spoc_core test_helpers unix)
  (preprocess no_preprocessing))
 
 ; Strictness guard for the CPU-OpenCL float32-math KNOWN-ISSUE classifier used
@@ -619,7 +688,7 @@
 (executable
  (name test_domain_pool_stress)
  (modules test_domain_pool_stress)
- (libraries sarek sarek_ir spoc_core unix)
+ (libraries sarek spoc.ir spoc_core unix)
  (preprocess no_preprocessing))
 
 ; Float64 math intrinsics report across every fp64-capable device.
@@ -651,7 +720,7 @@
  (name test_vulkan_interleaved_push_constants)
  (modules test_vulkan_interleaved_push_constants)
  (optional)
- (libraries sarek sarek_vulkan spoc_core))
+ (libraries sarek sarek_vulkan sarek.core))
 
 ; Vulkan-only regression test: a float64 (double-precision) Sarek kernel
 ; must compile, run, and produce correct results on Vulkan (shaderFloat64 +
@@ -721,6 +790,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_df64.exe})))
 
@@ -740,6 +810,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_df64_no_contraction.exe})))
 
@@ -755,7 +826,7 @@
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocessor_deps
   (file ../../Sarek_df64/Sarek_df64.ml))
  (preprocess
@@ -765,6 +836,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_real64.exe})))
 
@@ -781,6 +853,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_worklist.exe})))
 
@@ -797,6 +870,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_sarek_gemm.exe})))
 
@@ -814,16 +888,17 @@
   sarek
   sarek.stdlib
   sarek.float64
-  sarek_ir
+  spoc.ir
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_float64_kernel_arith.exe})))
 
@@ -834,7 +909,7 @@
 (executable
  (name test_defunc)
  (modules test_defunc)
- (libraries sarek sarek.stdlib sarek_ir spoc_core test_helpers unix)
+ (libraries sarek sarek.stdlib spoc.ir spoc_core test_helpers unix)
  (preprocess
   (pps sarek_ppx))
  (flags
@@ -842,6 +917,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_defunc.exe})))
 
@@ -875,6 +951,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_tuple_vector.exe})))
 
@@ -909,6 +987,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_static_tag_erasure.exe})))
 
@@ -938,6 +1018,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_soa_aos_equiv.exe})))
 
@@ -1027,6 +1109,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run
    sh
@@ -1064,6 +1148,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run
    sh
@@ -1081,16 +1167,17 @@
   sarek
   sarek.stdlib
   sarek.float64
-  sarek_ir
+  spoc.ir
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_bare_float_infers_f64.exe})))
 
@@ -1110,7 +1197,7 @@
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocessor_deps
   (file ../../Sarek_df64/Sarek_df64.ml))
  (preprocess
@@ -1120,6 +1207,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_real64_single_source.exe})))
 
@@ -1156,6 +1244,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_record_field_tag_erasure.exe})))
 
@@ -1174,16 +1264,17 @@
  (libraries
   sarek
   sarek.stdlib
-  sarek_ir
+  spoc.ir
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_ptx_signed_arith.exe})))
 
@@ -1203,16 +1294,17 @@
  (libraries
   sarek
   sarek.stdlib
-  sarek_ir
+  spoc.ir
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_ptx_float_ne_nan.exe})))
 
@@ -1222,28 +1314,30 @@
  (libraries
   sarek
   sarek.stdlib
-  sarek_ir
+  spoc.ir
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_glsl_mod_single_eval.exe})))
 
 (executable
  (name test_reserved_prefix_positive)
  (modules test_reserved_prefix_positive)
- (libraries sarek sarek.stdlib sarek_ir)
+ (libraries sarek sarek.stdlib spoc.ir)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_reserved_prefix_positive.exe})))
 
@@ -1279,6 +1373,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_local_tuple.exe})))
 
@@ -1313,6 +1409,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_helper_tuple_ret.exe})))
 
@@ -1329,13 +1427,13 @@
  (libraries
   sarek
   sarek.stdlib
-  sarek_ir
+  spoc.ir
   spoc_core
   test_helpers
   sarek_native
   sarek_interpreter
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocess
   (pps sarek_ppx))
  (flags
@@ -1343,6 +1441,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_ktype_record_variant_field.exe})))
 
@@ -1356,6 +1455,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (setenv
    RUSTICL_FEATURES
@@ -1393,23 +1494,26 @@
   test_backend_cache_scope)
  (libraries
   spoc_core
-  spoc_framework
+  spoc.framework
   spoc_framework_registry
   test_helpers
   alcotest))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_runtime_cache_device_key.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_runtime_cache_teardown.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_runtime_cache_reset_ids.exe})))
 
@@ -1442,11 +1546,14 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_ematch_payload_e2e.exe})))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_backend_cache_scope.exe})))
 
@@ -1464,14 +1571,15 @@
  (modules test_vulkan_cache_device_scope)
  (optional)
  (libraries
-  spoc_core
-  spoc_framework
-  spoc_framework_registry
+  sarek.core
+  spoc.framework
+  sarek.framework.registry
   sarek_vulkan
   alcotest))
 
 (rule
  (alias runtest)
+ (package sarek-vulkan)
  (action
   (run %{dep:test_vulkan_cache_device_scope.exe})))
 
@@ -1556,6 +1664,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_int8_storage_e2e.exe})))
 
@@ -1572,17 +1681,18 @@
   sarek
   sarek.stdlib
   sarek.float64
-  sarek_ir
+  spoc.ir
   sarek_interpreter
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_f64_scalar_conversions.exe})))
 
@@ -1597,18 +1707,19 @@
   sarek
   sarek.stdlib
   sarek.float64
-  sarek_ir
+  spoc.ir
   sarek_codegen
   sarek_interpreter
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_tailrec_vector_param.exe})))
 
@@ -1625,17 +1736,18 @@
   sarek
   sarek.stdlib
   sarek.float64
-  sarek_ir
+  spoc.ir
   sarek_interpreter
   spoc_core
   test_helpers
   unix
-  sarek_backend_error)
+  spoc.backend-error)
  (preprocess
   (pps sarek_ppx)))
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_helper_scoping.exe})))
 
@@ -1657,7 +1769,7 @@
  (libraries
   sarek
   sarek.stdlib
-  sarek_ir
+  spoc.ir
   sarek_interpreter
   spoc_core
   test_helpers
@@ -1667,6 +1779,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_hf_param_identity.exe})))
 
@@ -1713,6 +1826,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_helper_param_const_collision.exe})))
 
@@ -1744,6 +1859,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (run %{dep:test_record_nested_struct_order.exe})))
 
@@ -1803,6 +1920,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (setenv
    LD_LIBRARY_PATH
@@ -1844,6 +1963,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (setenv
    LD_LIBRARY_PATH
@@ -1896,6 +2017,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (setenv
    LD_LIBRARY_PATH
@@ -1933,6 +2056,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{profile} release))
  (action
   (setenv
    LD_LIBRARY_PATH
@@ -1948,7 +2073,7 @@
 (executable
  (name test_undeclared_variant_payload_record)
  (modules test_undeclared_variant_payload_record)
- (libraries sarek sarek.stdlib sarek_ir sarek.codegen spoc_core sarek_native)
+ (libraries sarek sarek.stdlib spoc.ir sarek.codegen spoc_core sarek_native)
  (preprocess
   (pps sarek_ppx))
  (flags
@@ -1956,6 +2081,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_undeclared_variant_payload_record.exe})))
 
@@ -1966,6 +2092,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_blocking_ffi_releases_lock.exe})))
 
@@ -1976,7 +2103,7 @@
 (library
  (name device_buffers_suite)
  (modules device_buffers_suite)
- (libraries sarek sarek_stdlib spoc_core ctypes sarek_backend_error)
+ (libraries sarek sarek_stdlib spoc_core ctypes spoc.backend-error)
  (preprocess
   (pps sarek_ppx))
  (flags
@@ -1989,6 +2116,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_device_buffers.exe})))
 
@@ -2003,6 +2131,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_nonblocking_streams.exe} Native Interpreter)))
 
@@ -2015,6 +2144,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_advanced_pinned.exe})))
 
@@ -2103,12 +2233,12 @@
   sarek.gemm
   sarek.matrix
   sarek.interp
-  sarek_ir
+  spoc.ir
   spoc_core
-  spoc_framework
+  spoc.framework
   test_helpers
   unix
-  sarek_backend_error
+  spoc.backend-error
   sarek.codegen
   sarek.execute
   int8_kernels
@@ -2127,6 +2257,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_int32_bitcasts.exe})))
 
@@ -2139,6 +2270,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_warp_shuffle_parity.exe})))
 
@@ -2148,6 +2280,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_warp_shuffle_reduce.exe})))
 
@@ -2161,6 +2294,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_launch_window.exe})))
 
@@ -2178,6 +2312,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_lsr_unroll.exe})))
 
@@ -2188,6 +2323,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_wrapping_arith.exe})))
 
@@ -2200,6 +2336,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_coopmat_hip_e2e.exe})))
 
@@ -2212,6 +2349,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_coopmat_scale_add_e2e.exe})))
 
@@ -2221,6 +2359,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_ptx_coopmat_e2e.exe})))
 
@@ -2230,6 +2369,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_ptx_coopmat_int8_e2e.exe})))
 
@@ -2241,6 +2381,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_coopmat_misalign_e2e.exe})))
 
@@ -2251,6 +2392,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_coopmat_layout_e2e.exe})))
 
@@ -2261,6 +2403,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_rewrite.exe})))
 
@@ -2269,6 +2412,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_rewrite_float.exe})))
 
@@ -2279,6 +2423,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_col_major.exe})))
 
@@ -2287,6 +2432,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_int64_index.exe})))
 
@@ -2296,6 +2442,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_dynamic.exe})))
 
@@ -2305,6 +2452,7 @@
 
 (test
  (name test_backend_failure)
+ (package sarek)
  (modules test_backend_failure)
  (libraries test_helpers))
 
@@ -2316,6 +2464,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (progn
    (with-accepted-exit-codes
@@ -2386,18 +2535,19 @@
  (libraries
   sarek
   sarek.stdlib
-  sarek_ir
-  spoc_core
+  spoc.ir
+  sarek.core
   sarek.execute
   test_helpers
-  sarek_native
-  sarek_interpreter
+  sarek.native
+  sarek.interpreter
   sarek_opencl)
  (preprocess
-  (pps sarek_ppx)))
+  (pps sarek.ppx)))
 
 (rule
  (alias runtest)
+ (package sarek-opencl)
  (action
   (run %{dep:test_opencl_zero_copy_vector.exe})))
 
@@ -2410,24 +2560,26 @@
  (libraries
   sarek
   sarek.stdlib
-  sarek_ir
-  spoc_core
-  spoc_framework
+  spoc.ir
+  sarek.core
+  spoc.framework
   sarek.execute
   test_helpers
-  sarek_native
-  sarek_interpreter
+  sarek.native
+  sarek.interpreter
   sarek_opencl)
  (preprocess
-  (pps sarek_ppx)))
+  (pps sarek.ppx)))
 
 (rule
  (alias runtest)
+ (package sarek-opencl)
  (action
   (run %{dep:test_opencl_cpu_default_copy.exe})))
 
 (rule
  (alias runtest)
+ (package sarek-opencl)
  (action
   (run %{dep:test_opencl_host_ptr_buffer.exe})))
 
@@ -2456,6 +2608,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (progn
    (run %{dep:test_matrix_optin.exe} relaxed-only)
@@ -2466,6 +2619,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_kernel_scope.exe})))
 
@@ -2473,6 +2627,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_subgroup.exe})))
 
@@ -2481,6 +2636,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_fragment.exe})))
 
@@ -2489,6 +2645,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_matrix_cuda_compile.exe})))
 
@@ -2498,6 +2655,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_epilogue_exact.exe})))
 
@@ -2507,6 +2665,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_epilogue_metal_pragma.exe})))
 
@@ -2519,12 +2678,13 @@
  (name test_vulkan_window_push_budget)
  (modules test_vulkan_window_push_budget)
  (optional)
- (libraries sarek sarek.stdlib sarek_vulkan sarek.execute sarek_ir spoc_core)
+ (libraries sarek sarek.stdlib sarek_vulkan sarek.execute spoc.ir sarek.core)
  (preprocess
-  (pps sarek_ppx)))
+  (pps sarek.ppx)))
 
 (rule
  (alias runtest)
+ (package sarek-vulkan)
  (enabled_if %{lib-available:sarek_vulkan})
  (action
   (setenv
@@ -2609,6 +2769,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_native_typed_access_exact.exe})))
 
@@ -2630,7 +2791,7 @@
   sarek.interp
   sarek.codegen
   sarek.execute
-  sarek_ir
+  spoc.ir
   spoc_core
   ptx_f16_kernels
   test_helpers)
@@ -2641,6 +2802,7 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_ptx_f16_e2e.exe})))
 
@@ -2660,5 +2822,6 @@
 
 (rule
  (alias runtest)
+ (package sarek)
  (action
   (run %{dep:test_link_keepalive.exe} Native Interpreter)))
