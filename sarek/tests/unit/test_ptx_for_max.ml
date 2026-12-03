@@ -54,6 +54,21 @@ let count_mutable_stop =
       done ;
       o.(0l) <- acc]
 
+(* [hi] is an alias of the mutable [n] the body decrements. They share a
+   register unless the [SLet] copies it, so the equality exit would compare the
+   counter with the register the body is changing. *)
+let count_alias_stop =
+  [%kernel
+    fun (o : int32 vector) (n0 : int32) ->
+      let n = mut n0 in
+      let hi = n in
+      let acc = mut 0l in
+      for _i = 0l to hi do
+        n := _i - 1l ;
+        acc := acc + 1l
+      done ;
+      o.(0l) <- acc]
+
 (* The arguments follow the kernel's parameter order (after [o]). *)
 (* A regression makes the Interpreter wrap instead of exiting, i.e. hang until
    a 32-bit wrap. Fail the test with a message instead of stalling CI. *)
@@ -205,6 +220,12 @@ let test_interp_mutable_stop () =
     6
     (run_count (ir_of count_mutable_stop) [("n0", 5)])
 
+let test_interp_alias_stop () =
+  Alcotest.(check int)
+    "an alias of a mutable bound is evaluated once: 6 iterations for n0 = 5"
+    6
+    (run_count (ir_of count_alias_stop) [("n0", 5)])
+
 (* Pre-hoist the equality guard compares the counter with [n]'s live register,
    which the body decrements; the loop can then skip equality. *)
 let find_self_op op ptx =
@@ -248,6 +269,56 @@ let has_mov ptx dst src =
       | "mov.u32", [d; s] -> String.equal d dst && String.equal s src
       | _ -> false)
     (String.split_on_char '\n' ptx)
+
+let sub_result ptx =
+  let rec go = function
+    | [] -> None
+    | l :: rest -> (
+        match fields (strip_semi l) with
+        | "sub.u32", [dst; _; _] -> Some dst
+        | _ -> go rest)
+  in
+  go (String.split_on_char '\n' ptx)
+
+let mov_dst_of ptx src =
+  let rec go = function
+    | [] -> None
+    | l :: rest -> (
+        match fields (strip_semi l) with
+        | "mov.u32", [dst; s] when String.equal s src -> Some dst
+        | _ -> go rest)
+  in
+  go (String.split_on_char '\n' ptx)
+
+let test_ptx_alias_stop () =
+  let ptx = ptx_of (ir_of count_alias_stop) in
+  let counter =
+    match find_self_op "add.u32" ptx with
+    | Some r -> r
+    | None -> Alcotest.fail "no loop counter increment"
+  in
+  let stop =
+    match eq_other ptx counter with
+    | Some r -> r
+    | None -> Alcotest.fail "no equality guard on the loop counter"
+  in
+  (* [n := _i - 1l] emits [sub.u32 tmp, _i, 1; mov.u32 n_reg, tmp]. *)
+  let n_reg =
+    match sub_result ptx with
+    | None -> Alcotest.fail "no body mutation of the mutable alias source"
+    | Some tmp -> (
+        match mov_dst_of ptx tmp with
+        | Some r -> r
+        | None -> Alcotest.fail "the body mutation does not write a register")
+  in
+  Alcotest.(check bool)
+    "the equality bound is the alias copy, not the mutable variable's register"
+    false
+    (String.equal stop n_reg) ;
+  Alcotest.(check bool)
+    "the alias is copied into its own register before the loop"
+    true
+    (has_mov ptx stop n_reg)
 
 let test_ptx_mutable_stop () =
   let ptx = ptx_of (ir_of count_mutable_stop) in
@@ -299,8 +370,16 @@ let () =
             `Quick
             test_interp_mutable_stop;
           Alcotest.test_case
+            "Interpreter: an alias of a mutable bound is evaluated once"
+            `Quick
+            test_interp_alias_stop;
+          Alcotest.test_case
             "PTX: a mutable bound is hoisted out of the loop"
             `Quick
             test_ptx_mutable_stop;
+          Alcotest.test_case
+            "PTX: an alias of a mutable bound is copied out of the loop"
+            `Quick
+            test_ptx_alias_stop;
         ] );
     ]
