@@ -434,7 +434,7 @@ sarek-explain &lt;kernel&gt; - policy refused grant-revoked &lt;grant&gt;
       <td>a directory</td>
       <td><code class="language-plaintext highlighter-rouge">$HOME/.cache</code></td>
       <td>each cache lookup and store</td>
-      <td>Where the <code class="language-plaintext highlighter-rouge">spoc</code> cache directory lives. Not a Sarek variable; set it to move or isolate the cache (the tests point it at a temporary directory).</td>
+      <td>Where the <code class="language-plaintext highlighter-rouge">spoc</code> cache directory lives; it and any missing parent are created mode 0o700, and a directory that cannot be created turns the cache off. Not a Sarek variable; set it to move or isolate the cache (the tests point it at a temporary directory).</td>
     </tr>
   </tbody>
 </table>
