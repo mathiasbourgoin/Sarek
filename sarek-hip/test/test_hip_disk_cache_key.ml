@@ -308,6 +308,14 @@ let test_bypass () =
       ("CR-only line end", "int a;\r#include \"x.h\"\r");
       ("embed system", "#embed <data.bin>");
       ("parent in <...>", "#include <../../x.h>");
+      ("comment ending on the line", "/* a\n*/ #include \"x.h\"");
+      ("splice with a blank", "#\\ \ninclude \"x.h\"");
+      ("splice with CR", "#\\\rinclude \"x.h\"\r");
+      ("trigraph #", "??=include \"x.h\"");
+      ("trigraph splice", "#??/\ninclude \"x.h\"");
+      ("split __has_include", "#if __has_\\\ninclude(\"x.h\")\n#endif");
+      ("system include behind a comment", "#  /* c */ include <hip/hip_fp16.h>");
+      ("word in a comment", "// #include \"x.h\" mentioned in a comment");
     ] ;
   List.iter
     (fun (label, env) ->
@@ -368,10 +376,28 @@ let test_bypass () =
     [
       "#include <hip/hip_fp16.h>";
       "#  include <hip/hip_fp16.h>";
-      "// #include \"x.h\" mentioned in a comment, not at line start: kept";
       "#define INCLUDED 1";
-      "#  /* c */ include <hip/hip_fp16.h>";
       "#include <hip/hip_fp16.h>\r";
+      "  #  include   <hip/hip_runtime.h>  ";
+      "__global__ void embed_tokens(float *x) {}";
+      "int included = 0; int imports_n = 0; int has_embedding = 1;";
+    ]
+
+(* The preambles Sarek itself emits (f16 include guard, cooperative-matrix
+   text with both its HIP and CUDA arms) must stay cacheable. *)
+let test_generated_preambles_cache () =
+  List.iter
+    (fun (label, text) ->
+      Alcotest.(check (option string))
+        (label ^ " is cacheable")
+        None
+        (D.bypass_reason ~options:[] ~source:(text ^ source) ()))
+    [
+      ("f16 include guard", Sarek_codegen.Sarek_ir_cuda.cuda_fp16_include);
+      ( "coopmat preamble",
+        Sarek_codegen.Sarek_ir_cuda_coopmat_preamble.text ~scale_add:true );
+      ( "coopmat preamble, no scale_add",
+        Sarek_codegen.Sarek_ir_cuda_coopmat_preamble.text ~scale_add:false );
     ]
 
 (* Every keyed variable changes the key when set. *)
@@ -514,6 +540,10 @@ let () =
       ( "bypass",
         [
           Alcotest.test_case "include rule" `Quick test_bypass;
+          Alcotest.test_case
+            "generated preambles cache"
+            `Quick
+            test_generated_preambles_cache;
           Alcotest.test_case "keyed environment" `Quick test_keyed_env;
           Alcotest.test_case "keyed_env_of" `Quick test_keyed_env_of;
         ] );
