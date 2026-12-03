@@ -508,3 +508,16 @@ let compile_to_code_object ?(name = "kernel") ?arch ?(options = [])
   let code = string_from_ptr code_buf ~length:size in
   let _ = hiprtcDestroyProgram prog in
   code
+
+(** {1 Version} *)
+
+let hiprtcVersion_lazy =
+  foreign_hiprtc_lazy
+    "hiprtcVersion"
+    (ptr int @-> ptr int @-> returning hiprtc_result)
+
+(** hiprtc's [(major, minor)]. *)
+let version () =
+  let major = allocate int 0 and minor = allocate int 0 in
+  check "hiprtcVersion" (Lazy.force hiprtcVersion_lazy major minor) ;
+  (!@major, !@minor)

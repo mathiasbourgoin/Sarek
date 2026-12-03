@@ -23,6 +23,7 @@
   Hip_bindings
   Hip_rtc
   Hip_disk_cache
+  Hip_code_cache
   Hip_api
   Hip_coopmat
   Hip_plugin_base

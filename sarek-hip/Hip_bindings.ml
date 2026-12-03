@@ -382,3 +382,23 @@ let hipRuntimeGetVersion_lazy =
   foreign_hip_lazy "hipRuntimeGetVersion" (ptr int @-> returning hip_result)
 
 let hipRuntimeGetVersion p = Lazy.force hipRuntimeGetVersion_lazy p
+
+let hipDriverGetVersion_lazy =
+  foreign_hip_lazy "hipDriverGetVersion" (ptr int @-> returning hip_result)
+
+let hipDriverGetVersion p = Lazy.force hipDriverGetVersion_lazy p
+
+(** {1 Device properties}
+
+    [hipGetDevicePropertiesR0600] fills a [hipDeviceProp_tR0600], whose layout
+    the header defines and which is not bound field by field here: the caller
+    passes a buffer larger than the struct and reads the fields it needs at
+    measured offsets (see [Hip_code_cache]). *)
+
+let hipGetDevicePropertiesR0600_lazy =
+  foreign_hip_lazy
+    "hipGetDevicePropertiesR0600"
+    (ptr char @-> int @-> returning hip_result)
+
+let hipGetDevicePropertiesR0600 p d =
+  Lazy.force hipGetDevicePropertiesR0600_lazy p d
