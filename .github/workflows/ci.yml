@@ -494,7 +494,7 @@ jobs:
               opam pin add -y dune ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-configurator ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-build-info ${{ env.DUNE_VERSION }} && \
-              opam install -y ctypes ctypes-foreign ppxlib alcotest qcheck-core js_of_ocaml js_of_ocaml-ppx js_of_ocaml-compiler ocamlformat.0.28.1 && \
+              opam install -y ctypes ctypes-foreign ppxlib alcotest qcheck-core js_of_ocaml js_of_ocaml-ppx js_of_ocaml-compiler ocamlformat.0.28.1 bisect_ppx && \
               dune build @install && \
               git diff --exit-code -- ":(top,glob)*.opam" && \
               { untracked=$(git ls-files --others --exclude-standard -- ":(top,glob)*.opam"); \
@@ -702,8 +702,11 @@ jobs:
       - name: Check PPX messages name constructs that exist (backlog-193)
         run: ./scripts/check-ppx-construct-names.sh
 
+      # Blocking: the step used to be continue-on-error and failed on every
+      # run ("bisect_ppx is not available") without anyone seeing it. bisect_ppx
+      # comes from the alpha repository added above (the opam-repository
+      # release does not support OCaml 5.4).
       - name: Run coverage
-        continue-on-error: true
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
