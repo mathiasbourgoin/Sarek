@@ -11,8 +11,13 @@
   and the source. A stored object that fails to load or has no such kernel costs one compilation
   and is overwritten. A compilation that may read a file the key cannot see bypasses the cache:
   an option outside an allowlist of shapes (`-D`, `-U`, `-O<level>`, `-std=`, `-W<name>`,
-  `-w`, `-g<kind>`, `-f`/`-m` flags that do not name a file), an include-path or toolchain
-  environment variable, or a file directive whose operand is not a `<...>` header. An identity that cannot be read turns it off. `SAREK_DISK_CACHE=0` turns it off.
+  `-w`, `-g<kind>`, `-f`/`-m` flags that do not name a file or turn on MS extensions; the words
+  of `HIPRTC_COMPILE_OPTIONS_APPEND`, `HIPRTC_LINK_OPTIONS_APPEND` and `RC_DEBUG_OPTIONS` too), an
+  include-path or toolchain environment variable, or a source that may include or embed a
+  file: the whole word `include`, `import` or `embed` outside a plain `#include <header>`,
+  `include_next`, `include_alias`, `__has_include`, `__has_embed`, `incbin`, a trigraph, or
+  inline assembly with a non-empty template. An identity that cannot be read turns it off.
+  `SAREK_DISK_CACHE=0` turns it off.
   With comgr's own cache warm (the ROCm default) the gain is about 10 ms per kernel on an
   RX 7900 XTX (provisional). `Hip_rtc.hiprtc_options` is now pure; its fast-math warning is
   `warn_fp_relaxing_options`, issued once per compilation (it was issued twice on an
