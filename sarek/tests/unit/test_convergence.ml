@@ -652,10 +652,9 @@ let test_same_defs_nested_helpers_linear () =
   (* Comparing two helper scopes also compares each helper's definition scope.
      Compare the pair of lists and then their tails, and the same nested helper
      is reached twice per level, so comparing freshly registered chains used to
-     double per nesting level (this depth took ~7.5 s before the memo; depth 30
-     took over a minute). The memo on physical helper-def pairs keeps it
-     linear. *)
-  let depth = 28 in
+     double per nesting level: at this depth the pre-memo comparison takes
+     about two minutes, while the memo keeps it far under a second. *)
+  let depth = 32 in
   let last = "h" ^ string_of_int (depth - 1) in
   let assign v = mk_texpr (TEAssign ("m", 5, v)) typ_unit in
   let base =
@@ -682,7 +681,7 @@ let test_same_defs_nested_helpers_linear () =
   let errors = check_all e in
   let elapsed = Sys.time () -. start in
   Alcotest.(check int) "uniform helper chain is accepted" 0 (List.length errors) ;
-  if elapsed >= 5.0 then
+  if elapsed >= 1.0 then
     Alcotest.failf
       "same_defs should not be exponential in helper nesting; depth %d took \
        %.1fs"
@@ -1424,10 +1423,6 @@ let () =
             `Quick
             test_strict_barrier_helper_in_mut;
           test_case
-            "same_defs: nested helper chain is linear"
-            `Quick
-            test_same_defs_nested_helpers_linear;
-          test_case
             "strict barrier: superstep"
             `Quick
             test_strict_superstep_helper_param;
@@ -1443,6 +1438,13 @@ let () =
             "a shuffle kernel is a barrier kernel"
             `Quick
             test_shuffle_makes_barrier_kernel;
+        ] );
+      ( "same_defs",
+        [
+          test_case
+            "nested helper chain compares in polynomial time"
+            `Quick
+            test_same_defs_nested_helpers_linear;
         ] );
       ( "barrier_detection",
         [
