@@ -43,4 +43,4 @@ The device ordinal is not keyed (enumeration order is not stable). There is no `
 
 ## Follow-ups
 
-Opened with the PR: a CUDA/NVRTC equivalent; bounding the cache size and removing orphaned temporary files (all backends); hardening the cache directory (parent directory, symlinks, check-then-use races, `Unix_error` escaping).
+A CUDA/NVRTC equivalent (#585); bounding the cache size and removing orphaned temporary files, all backends (#586); hardening the cache directory: parent directory, symlinks, check-then-use races, `Unix_error` escaping (#587).
