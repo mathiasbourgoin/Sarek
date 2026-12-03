@@ -303,15 +303,6 @@ let fields line =
       ( String.sub line 0 i,
         split_args (String.sub line (i + 1) (String.length line - i - 1)) )
 
-let count_movs_to ptx dst =
-  List.fold_left
-    (fun n l ->
-      match fields (strip_semi l) with
-      | "mov.u32", [d; _] when String.equal d dst -> n + 1
-      | _ -> n)
-    0
-    (String.split_on_char '\n' ptx)
-
 let mov_dst_of ptx src =
   let rec go = function
     | [] -> None
@@ -359,10 +350,6 @@ let test_assigned_alias_copy () =
     | Some r -> r
     | None -> Alcotest.fail "the [v + 8] update does not write a register"
   in
-  Alcotest.(check bool)
-    "the assigned alias is copied before its own update"
-    true
-    (count_movs_to ptx v_reg > 1) ;
   (* The property the copy protects: [n]'s own register (its ld.param
      destination) is never written, so the folded store address keeps its
      value across the assignment. *)
@@ -376,6 +363,10 @@ let test_assigned_alias_copy () =
     in
     go (String.split_on_char '\n' ptx)
   in
+  Alcotest.(check bool)
+    "v's own register is written by a mov from n's register (the copy)"
+    true
+    (has_mov ptx v_reg n_reg) ;
   let writes_reg reg =
     List.exists
       (fun l ->
