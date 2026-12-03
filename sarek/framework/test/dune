@@ -22,6 +22,13 @@
   (backend bisect_ppx)))
 
 (test
+ (name test_framework_cache_dir)
+ (modules test_framework_cache_dir)
+ (libraries spoc_framework_registry alcotest unix)
+ (instrumentation
+  (backend bisect_ppx)))
+
+(test
  (name test_framework_integration)
  (modules test_framework_integration dummy_backend)
  (libraries spoc_framework_registry spoc_framework alcotest)

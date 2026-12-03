@@ -295,35 +295,6 @@ let test_concurrent_writers_never_torn () =
   Alcotest.(check int) "no torn read" 0 torn ;
   Alcotest.(check bool) "the reader did read entries" true (reads > 0)
 
-(* Cached OpenCL entries are native binaries a driver loads: a directory that
-   other users can write to must not be read or written. *)
-let test_untrusted_dir_refused () =
-  let root = fresh_root () in
-  let dir = Framework_cache.get_cache_dir () in
-  Alcotest.(check string)
-    "dir under the private root"
-    root
-    (Filename.dirname dir) ;
-  let key = "untrusted_dir_key" in
-  Framework_cache.put ~key ~data:"trusted" ;
-  Unix.chmod dir 0o777 ;
-  Fun.protect
-    ~finally:(fun () -> Unix.chmod dir 0o700)
-    (fun () ->
-      Alcotest.(check (option string))
-        "get refuses an existing entry in a world-writable dir"
-        None
-        (Framework_cache.get ~key) ;
-      Framework_cache.put ~key:"second_key" ~data:"x" ;
-      Alcotest.(check bool)
-        "put writes nothing there"
-        false
-        (Sys.file_exists (Filename.concat dir "second_key"))) ;
-  Alcotest.(check (option string))
-    "closed again: entry readable"
-    (Some "trusted")
-    (Framework_cache.get ~key)
-
 let is_cache_error f =
   match f () with
   | _ -> false
@@ -442,10 +413,6 @@ let () =
             "Concurrent writers never tear a read"
             `Quick
             test_concurrent_writers_never_torn;
-          test_case
-            "World-writable cache dir is refused"
-            `Quick
-            test_untrusted_dir_refused;
           test_case
             "Keys that escape the cache dir are refused"
             `Quick

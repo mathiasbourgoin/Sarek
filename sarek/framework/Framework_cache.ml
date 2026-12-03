@@ -73,21 +73,43 @@ let cache_dir_name = "spoc"
     can flip it per process. *)
 let enabled () = Sys.getenv_opt "SAREK_DISK_CACHE" <> Some "0"
 
-(** Get cache directory, creating it if needed *)
+(** The cache directory: [spoc] under [$XDG_CACHE_HOME], else under
+    [$HOME/.cache], else under the temporary directory. *)
+let cache_dir_path () =
+  let base_dir =
+    match Sys.getenv_opt "XDG_CACHE_HOME" with
+    | Some dir -> dir
+    | None -> (
+        match Sys.getenv_opt "HOME" with
+        | Some home -> Filename.concat home ".cache"
+        | None -> Filename.get_temp_dir_name ())
+  in
+  Filename.concat base_dir cache_dir_name
+
+(** Create [dir] and every missing parent, mode 0o700 (the mode the XDG base
+    directory specification gives a directory it has to create). A directory
+    that exists, or that another process creates meanwhile, is left as it is.
+    Raises [Unix.Unix_error] when one cannot be created. *)
+let rec mkdir_p dir =
+  if not (Sys.file_exists dir) then begin
+    let parent = Filename.dirname dir in
+    if parent <> dir then mkdir_p parent ;
+    try Unix.mkdir dir 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  end
+
+let create_cache_dir () =
+  let dir = cache_dir_path () in
+  if not (Sys.file_exists dir) then begin
+    debugf "Creating cache directory: %s" dir ;
+    mkdir_p dir
+  end ;
+  dir
+
+(** Get the cache directory, creating it and any missing parent (a fresh account
+    or container may have no [~/.cache] yet). Raises
+    [Framework_error (Cache_error _)] when it cannot be created. *)
 let get_cache_dir () =
-  try
-    let base_dir =
-      try Sys.getenv "XDG_CACHE_HOME"
-      with Not_found -> (
-        try Filename.concat (Sys.getenv "HOME") ".cache"
-        with Not_found -> Filename.get_temp_dir_name ())
-    in
-    let dir = Filename.concat base_dir cache_dir_name in
-    if not (Sys.file_exists dir) then begin
-      debugf "Creating cache directory: %s" dir ;
-      Unix.mkdir dir 0o700
-    end ;
-    dir
+  try create_cache_dir ()
   with e ->
     warnf "Failed to create cache directory: %s" (Printexc.to_string e) ;
     Framework_error.raise_error
@@ -102,30 +124,44 @@ let warn_untrusted fmt =
 (** The directory entries may be read from and written to, or [None] when it
     cannot be trusted. Cached OpenCL entries are native device binaries that a
     driver loads, so a directory another user can write to would let them
-    substitute code. Refused (one warning per process): no [XDG_CACHE_HOME] and
-    no [HOME] (the only fallback is the shared temporary directory), a directory
-    not owned by the current user, and a directory writable by group or others.
-    A directory this module creates is mode 0o700. *)
+    substitute code. Refused (at most one warning per process, whatever the
+    cause): no [XDG_CACHE_HOME] and no [HOME] (the only fallback is the shared
+    temporary directory), a directory not owned by the current user, a directory
+    writable by group or others, and a directory that cannot be created or
+    stat'ed. Never raises: an unusable directory turns the cache off, it never
+    fails the compilation that asked. A directory this module creates is mode
+    0o700, and so are the parents it creates. *)
 let trusted_dir () =
   if Sys.getenv_opt "XDG_CACHE_HOME" = None && Sys.getenv_opt "HOME" = None then begin
     warn_untrusted "no XDG_CACHE_HOME or HOME: disk cache disabled" ;
     None
   end
   else
-    let dir = get_cache_dir () in
-    let st = Unix.stat dir in
-    if
-      st.Unix.st_kind = Unix.S_DIR
-      && st.Unix.st_uid = Unix.getuid ()
-      && st.Unix.st_perm land 0o022 = 0
-    then Some dir
-    else begin
-      warn_untrusted
-        "cache directory %s is not owned by this user or is writable by \
-         others: disk cache disabled"
-        dir ;
-      None
-    end
+    match
+      let dir = create_cache_dir () in
+      (dir, Unix.stat dir)
+    with
+    | exception ((Unix.Unix_error _ | Sys_error _) as e) ->
+        stats.errors <- stats.errors + 1 ;
+        warn_untrusted
+          "cache directory %s cannot be created or stat'ed (%s): disk cache \
+           disabled"
+          (cache_dir_path ())
+          (Printexc.to_string e) ;
+        None
+    | dir, st ->
+        if
+          st.Unix.st_kind = Unix.S_DIR
+          && st.Unix.st_uid = Unix.getuid ()
+          && st.Unix.st_perm land 0o022 = 0
+        then Some dir
+        else begin
+          warn_untrusted
+            "cache directory %s is not owned by this user or is writable by \
+             others: disk cache disabled"
+            dir ;
+          None
+        end
 
 (** On-disk key schema version. Bump this whenever the key inputs change so
     stale entries written under an older schema can never mis-hit - they simply
@@ -228,32 +264,26 @@ let get ~key =
   check_key ~operation:"get" key ;
   if not (enabled ()) then None
   else
-    try
-      match trusted_dir () with
-      | None -> None
-      | Some dir ->
-          let filename = Filename.concat dir key in
-          if Sys.file_exists filename then begin
-            try
-              let data =
-                In_channel.with_open_bin filename In_channel.input_all
-              in
-              stats.hits <- stats.hits + 1 ;
-              debugf "Cache hit: %s (%d bytes)" key (String.length data) ;
-              Some data
-            with e ->
-              stats.errors <- stats.errors + 1 ;
-              warnf "Cache read error for key %s: %s" key (Printexc.to_string e) ;
-              None
-          end
-          else begin
-            stats.misses <- stats.misses + 1 ;
-            debugf "Cache miss: %s" key ;
+    match trusted_dir () with
+    | None -> None
+    | Some dir ->
+        let filename = Filename.concat dir key in
+        if Sys.file_exists filename then begin
+          try
+            let data = In_channel.with_open_bin filename In_channel.input_all in
+            stats.hits <- stats.hits + 1 ;
+            debugf "Cache hit: %s (%d bytes)" key (String.length data) ;
+            Some data
+          with e ->
+            stats.errors <- stats.errors + 1 ;
+            warnf "Cache read error for key %s: %s" key (Printexc.to_string e) ;
             None
-          end
-    with Framework_error.Framework_error _ as e ->
-      stats.errors <- stats.errors + 1 ;
-      raise e
+        end
+        else begin
+          stats.misses <- stats.misses + 1 ;
+          debugf "Cache miss: %s" key ;
+          None
+        end
 
 (** Write [data] to a fresh temporary file in [dir] and rename it onto
     [filename]. The temporary name is unique per call ([Filename.temp_file]:
@@ -279,18 +309,13 @@ let put ~key ~data =
   check_key ~operation:"put" key ;
   if not (enabled ()) then ()
   else
-    try
-      match trusted_dir () with
-      | None -> ()
-      | Some dir -> (
-          try
-            write_atomically ~dir ~filename:(Filename.concat dir key) data ;
-            stats.puts <- stats.puts + 1 ;
-            debugf "Cache put: %s (%d bytes)" key (String.length data)
-          with e ->
-            stats.errors <- stats.errors + 1 ;
-            warnf "Cache write error for key %s: %s" key (Printexc.to_string e))
-    with Framework_error.Framework_error _ ->
-      stats.errors <- stats.errors + 1 ;
-      (* Don't propagate cache errors, just log them *)
-      ()
+    match trusted_dir () with
+    | None -> ()
+    | Some dir -> (
+        try
+          write_atomically ~dir ~filename:(Filename.concat dir key) data ;
+          stats.puts <- stats.puts + 1 ;
+          debugf "Cache put: %s (%d bytes)" key (String.length data)
+        with e ->
+          stats.errors <- stats.errors + 1 ;
+          warnf "Cache write error for key %s: %s" key (Printexc.to_string e))
