@@ -465,3 +465,18 @@
  (alias e2e-hip)
  (action
   (run %{dep:test_hip_cfamily_semantics.exe})))
+
+; #481: the persistent code-object cache across processes (hit, miss,
+; SAREK_DISK_CACHE=0, corrupt / wrong-ISA / wrong-kernel entries, include
+; bypass, untrusted directory, compile errors). First HIP device only, and only
+; if it is discrete; self-skips otherwise.
+
+(executable
+ (name test_hip_disk_cache)
+ (modules test_hip_disk_cache)
+ (libraries sarek_hip spoc_core spoc_framework_registry unix))
+
+(rule
+ (alias e2e-hip)
+ (action
+  (run %{dep:test_hip_disk_cache.exe})))

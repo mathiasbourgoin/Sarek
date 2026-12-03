@@ -640,8 +640,42 @@ module Kernel = struct
              len
              (Printf.sprintf "hipModuleLoadData: %s" (string_of_hip_result err)))) ;
     let func = allocate hip_function_ptr (from_voidp hip_function null) in
-    check "hipModuleGetFunction" (hipModuleGetFunction func !@module_ name) ;
+    (* A module whose kernel cannot be resolved is unloaded before raising: it
+       would otherwise leak, and a disk-cache retry loads a second one. *)
+    (match hipModuleGetFunction func !@module_ name with
+    | HIP_SUCCESS -> ()
+    | err ->
+        ignore (hipModuleUnload !@module_) ;
+        check "hipModuleGetFunction" err) ;
     {module_ = !@module_; function_ = !@func; name}
+
+  let cache_device (device : Device.t) : Hip_code_cache.device =
+    {
+      ordinal = device.Device.id;
+      name = device.Device.name;
+      major = fst device.Device.compute_capability;
+      minor = snd device.Device.compute_capability;
+      integrated = device.Device.integrated;
+    }
+
+  (* hiprtc through the persistent code-object cache ([Hip_code_cache]): a
+     kernel compiled by an earlier process for the same device and toolchain
+     is loaded from disk without running hiprtc. *)
+  let compile_and_load device ~name ~source ~options =
+    Hip_code_cache.code_object
+      (cache_device device)
+      ~name
+      ~source
+      ~options
+      ~compile:(fun () ->
+        let code = Hip_rtc.compile_to_code_object ~name ~options source in
+        Spoc_core.Log.debugf
+          Spoc_core.Log.Kernel
+          "HIP code object generated (%d bytes, %d extra opts)"
+          (String.length code)
+          (List.length options) ;
+        code)
+      ~load:(load_module_from_code_object ~name)
 
   let compile device ~name ~source =
     Device.set_current device ;
@@ -652,25 +686,15 @@ module Kernel = struct
       device.Device.id ;
     (* No explicit --offload-arch: hiprtc targets the just-selected device,
        which is correct for every gfx target incl. the integrated gfx1036. *)
-    let code = Hip_rtc.compile_to_code_object ~name source in
-    Spoc_core.Log.debugf
-      Spoc_core.Log.Kernel
-      "HIP code object generated (%d bytes)"
-      (String.length code) ;
-    load_module_from_code_object ~name code
+    compile_and_load device ~name ~source ~options:[]
 
   (* Like [compile] but threads extra hiprtc options (e.g. include dirs such as
      "-I/opt/rocm/include" for rocWMMA headers, or preprocessor defines).
-     Targets the current device (no explicit --offload-arch). *)
+     Targets the current device (no explicit --offload-arch). Include options
+     bypass the disk cache: the key cannot see the headers. *)
   let compile_with_options device ~name ~source ~options =
     Device.set_current device ;
-    let code = Hip_rtc.compile_to_code_object ~name ~options source in
-    Spoc_core.Log.debugf
-      Spoc_core.Log.Kernel
-      "HIP code object generated (%d bytes, %d extra opts)"
-      (String.length code)
-      (List.length options) ;
-    load_module_from_code_object ~name code
+    compile_and_load device ~name ~source ~options
 
   let with_cache device ~name ~source build =
     let key =
