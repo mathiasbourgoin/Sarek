@@ -158,9 +158,9 @@
 #   apply: python3 - <<'PYEOF'
 #   apply: p = "dune-project"
 #   apply: s = open(p, encoding="utf-8").read()
-#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))"
+#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))"
 #   apply: assert s.count(old) == 1, ("spoc depends anchor not unique: %d" % s.count(old))
-#   apply: s = s.replace(old, "  (ocaml (>= 5.4.0))\n  (dune (>= 3.15))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))")
+#   apply: s = s.replace(old, "  (ocaml (>= 5.4.0))\n  (dune (>= 3.15))\n  (ctypes (>= 0.24.0))")
 #   apply: open(p, "w", encoding="utf-8").write(s)
 #   apply: PYEOF
 #   expect-exit: 1
@@ -171,9 +171,9 @@
 #   apply: python3 - <<'PYEOF'
 #   apply: p = "dune-project"
 #   apply: s = open(p, encoding="utf-8").read()
-#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))"
+#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))"
 #   apply: assert s.count(old) == 1, ("spoc depends anchor not unique: %d" % s.count(old))
-#   apply: s = s.replace(old, "  (ocaml (>= 5.4.0))\n  (dune\n   (>= 3.15))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))")
+#   apply: s = s.replace(old, "  (ocaml (>= 5.4.0))\n  (dune\n   (>= 3.15))\n  (ctypes (>= 0.24.0))")
 #   apply: open(p, "w", encoding="utf-8").write(s)
 #   apply: PYEOF
 #   expect-exit: 1
@@ -184,9 +184,9 @@
 #   apply: python3 - <<'PYEOF'
 #   apply: p = "dune-project"
 #   apply: s = open(p, encoding="utf-8").read()
-#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))"
+#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))"
 #   apply: assert s.count(old) == 1, ("spoc depends anchor not unique: %d" % s.count(old))
-#   apply: s = s.replace(old, "  (ocaml (>= 5.4.0))\n  dune\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))")
+#   apply: s = s.replace(old, "  (ocaml (>= 5.4.0))\n  dune\n  (ctypes (>= 0.24.0))")
 #   apply: open(p, "w", encoding="utf-8").write(s)
 #   apply: PYEOF
 #   expect-exit: 1
@@ -262,9 +262,9 @@
 #   apply: python3 - <<'PYEOF'
 #   apply: p = "dune-project"
 #   apply: s = open(p, encoding="utf-8").read()
-#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))"
+#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))"
 #   apply: assert s.count(old) == 1, ("spoc depends anchor not unique: %d" % s.count(old))
-#   apply: s = s.replace(old, '  (ocaml (>= 5.4.0))\n  ("\\x64une" (>= 3.15))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))')
+#   apply: s = s.replace(old, '  (ocaml (>= 5.4.0))\n  ("\\x64une" (>= 3.15))\n  (ctypes (>= 0.24.0))')
 #   apply: open(p, "w", encoding="utf-8").write(s)
 #   apply: PYEOF
 #   expect-exit: 1
@@ -296,9 +296,9 @@
 #   apply: python3 - <<'PYEOF'
 #   apply: p = "dune-project"
 #   apply: s = open(p, encoding="utf-8").read()
-#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))"
+#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))"
 #   apply: assert s.count(old) == 1, ("spoc depends anchor not unique: %d" % s.count(old))
-#   apply: s = s.replace(old, '  (ocaml (>= 5.4.0))\n  ("\\xZZ" (>= 3.15))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))')
+#   apply: s = s.replace(old, '  (ocaml (>= 5.4.0))\n  ("\\xZZ" (>= 3.15))\n  (ctypes (>= 0.24.0))')
 #   apply: open(p, "w", encoding="utf-8").write(s)
 #   apply: PYEOF
 #   expect-exit: 2
@@ -324,9 +324,9 @@
 #   apply: import os
 #   apply: p = "dune-project"
 #   apply: s = open(p, encoding="utf-8").read()
-#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))"
+#   apply: old = "  (ocaml (>= 5.4.0))\n  (ctypes (>= 0.24.0))"
 #   apply: assert s.count(old) == 1, ("spoc depends anchor not unique: %d" % s.count(old))
-#   apply: s = s.replace(old, "  (ocaml (>= 5.4.0))\n  (dune (>= 3.15))\n  (ctypes (>= 0.24.0))\n  (bisect_ppx :with-test)))")
+#   apply: s = s.replace(old, "  (ocaml (>= 5.4.0))\n  (dune (>= 3.15))\n  (ctypes (>= 0.24.0))")
 #   apply: open(p, "w", encoding="utf-8").write(s)
 #   apply: assert os.path.exists("sarek-metal.opam"), "fixture missing before mutation"
 #   apply: os.remove("sarek-metal.opam")
