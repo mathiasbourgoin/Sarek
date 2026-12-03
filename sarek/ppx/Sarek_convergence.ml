@@ -85,6 +85,26 @@ type assigned_entry = {
 
 let assigned_memo : (string, assigned_entry list) Hashtbl.t = Hashtbl.create 64
 
+(** Memo for [same_defs], keyed by the physical pair of [helper_def] records.
+    Comparing two scopes recursively also compares each helper's own definition
+    scope ([hd_defs]), so the same nested helper is reached both through the
+    head and through the tail of the enclosing list: without memoisation the
+    work doubles per nesting level (exponential in the depth of helper
+    definitions). Within one walk the records are the same pointers, so the
+    physical key collapses those repeats. Cleared at each kernel check together
+    with [assigned_memo]. *)
+module Def_pair = struct
+  type t = helper_def * helper_def
+
+  let equal (a1, b1) (a2, b2) = a1 == a2 && b1 == b2
+
+  let hash (a, b) = Hashtbl.hash (a.hd_self, b.hd_self)
+end
+
+module Def_pair_tbl = Hashtbl.Make (Def_pair)
+
+let same_defs_memo : bool Def_pair_tbl.t = Def_pair_tbl.create 64
+
 (** Equivalence of two helper scopes. A fresh re-registration of the SAME
     [TELetRec] nodes (the mutable scan re-walks the same body for every
     enclosing [let mut]) rebuilds [defs] as a physically new list, so the memo
@@ -92,19 +112,31 @@ let assigned_memo : (string, assigned_entry list) Hashtbl.t = Hashtbl.create 64
     are the same pointers, so helper BODIES are compared physically; names,
     parameters and captured environments decide the rest. [hd_defs] is compared
     recursively — it is itself rebuilt fresh on every registration. *)
-let rec same_defs a b =
-  a == b
-  ||
-  match (a, b) with
-  | [], [] -> true
-  | (n1, d1) :: t1, (n2, d2) :: t2 ->
-      n1 = n2 && d1.hd_self = d2.hd_self
-      && d1.hd_params = d2.hd_params
-      && d1.hd_body == d2.hd_body
-      && StringSet.equal d1.hd_captured d2.hd_captured
-      && same_defs d1.hd_defs d2.hd_defs
-      && same_defs t1 t2
-  | _ -> false
+let same_defs a b =
+  let rec list_eq a b =
+    a == b
+    ||
+    match (a, b) with
+    | [], [] -> true
+    | (n1, d1) :: t1, (n2, d2) :: t2 -> n1 = n2 && def_eq d1 d2 && list_eq t1 t2
+    | _ -> false
+  and def_eq d1 d2 =
+    d1 == d2
+    ||
+    match Def_pair_tbl.find_opt same_defs_memo (d1, d2) with
+    | Some result -> result
+    | None ->
+        let result =
+          d1.hd_self = d2.hd_self
+          && d1.hd_params = d2.hd_params
+          && d1.hd_body == d2.hd_body
+          && StringSet.equal d1.hd_captured d2.hd_captured
+          && list_eq d1.hd_defs d2.hd_defs
+        in
+        Def_pair_tbl.replace same_defs_memo (d1, d2) result ;
+        result
+  in
+  list_eq a b
 
 let find_assigned vi env name body =
   List.find_opt
@@ -431,6 +463,11 @@ and call_defs (vi : variance) (def : helper_def) (args : texpr list) :
     base_defs
     (zip def.hd_params args)
 
+(* Known pre-existing gap (#582): [name] is resolved against [vi.defs] without
+   checking whether it is a parameter of the helper being unfolded, so a
+   parameter shadowing the helper's own name is treated as uniform instead of
+   following the argument helper ([let f f = m := f 0 in f h]). The [TEApp] arm
+   of [assigned_varying_scan] has the same flaw. *)
 and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
   match helper_name f with
   | Some name when not (List.mem name vi.visiting) -> (
@@ -873,6 +910,9 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
       | None -> []
       | Some def ->
           let flags = List.map (varying ctx.variance ctx.varying_vars) args in
+          (* Known pre-existing gap (#582): a helper-reference argument is not
+             "varying" as a scalar, so this also skips re-checking the body with
+             the parameter bound to that helper. *)
           if not (List.mem true flags) then []
           else
             let ctx_body =
@@ -935,6 +975,7 @@ let rec has_sync_point (te : texpr) : bool =
     strict analysis for synchronisation points. *)
 let check_toplevel_expr (te : texpr) : Sarek_error.error list =
   Hashtbl.reset assigned_memo ;
+  Def_pair_tbl.reset same_defs_memo ;
   add_strict_sync_errors
     ~legacy:(check_expr init_ctx te)
     ~strict:
@@ -945,6 +986,7 @@ let check_toplevel_expr (te : texpr) : Sarek_error.error list =
 (** Check a kernel for convergence safety *)
 let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
   Hashtbl.reset assigned_memo ;
+  Def_pair_tbl.reset same_defs_memo ;
   (* Module functions that contain a synchronisation point, in definition order
      so a later one sees an earlier one. *)
   let sync_helpers =

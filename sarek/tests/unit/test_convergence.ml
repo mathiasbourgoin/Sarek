@@ -799,6 +799,47 @@ let test_strict_barrier_helper_in_mut () =
              (seq [assign (call "g" [int 0])])
              (seq [call "k" [helper_ref "uniform"]; guarded_barrier]))))
 
+let test_same_defs_nested_helpers_linear () =
+  (* Comparing two helper scopes also compares each helper's definition scope.
+     Compare the pair of lists and then their tails, and the same nested helper
+     is reached twice per level, so comparing freshly registered chains used to
+     double per nesting level (this depth took ~7.5 s before the memo; depth 30
+     took over a minute). The memo on physical helper-def pairs keeps it
+     linear. *)
+  let depth = 28 in
+  let last = "h" ^ string_of_int (depth - 1) in
+  let assign v = mk_texpr (TEAssign ("m", 5, v)) typ_unit in
+  let base =
+    seq [assign (call last [int 0]); if_ (gt (var "m") (int 0)) barrier_call]
+  in
+  let rec build i cont =
+    if i = depth then cont
+    else
+      let name = "h" ^ string_of_int i in
+      let helper_body =
+        if i = 0 then call "u" [int 0]
+        else call ("h" ^ string_of_int (i - 1)) [int 0]
+      in
+      mk_texpr
+        (TELetMut
+           ( "v" ^ string_of_int i,
+             5,
+             int 0,
+             let_rec name [tparam "x" 4] helper_body (build (i + 1) cont) ))
+        typ_unit
+  in
+  let e = let_rec "u" [tparam "x" 4] (int 0) (build 0 base) in
+  let start = Sys.time () in
+  let errors = check_all e in
+  let elapsed = Sys.time () -. start in
+  Alcotest.(check int) "uniform helper chain is accepted" 0 (List.length errors) ;
+  if elapsed >= 5.0 then
+    Alcotest.failf
+      "same_defs should not be exponential in helper nesting; depth %d took \
+       %.1fs"
+      depth
+      elapsed
+
 let test_strict_barrier_while_condition () =
   (* while (barrier; thread_idx_x > 0) do () : the condition is re-evaluated by
      the threads still looping only. *)
@@ -1545,6 +1586,10 @@ let () =
             "strict barrier: helper in mutable"
             `Quick
             test_strict_barrier_helper_in_mut;
+          test_case
+            "same_defs: nested helper chain is linear"
+            `Quick
+            test_same_defs_nested_helpers_linear;
           test_case
             "strict barrier: superstep"
             `Quick
