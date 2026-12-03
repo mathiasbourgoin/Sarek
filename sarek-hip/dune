@@ -22,6 +22,7 @@
   Hip_types
   Hip_bindings
   Hip_rtc
+  Hip_cache_bypass
   Hip_disk_cache
   Hip_code_cache
   Hip_api
