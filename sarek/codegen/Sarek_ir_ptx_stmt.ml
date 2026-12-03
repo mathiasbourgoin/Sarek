@@ -117,6 +117,25 @@ let with_binding alloc env name b f =
       restore alloc.arr_memspaces prev_space ;
       forget_name alloc name)
 
+(** [stop_e] is an [EVar] whose binding is the same register as one of the
+    [assigned] names. [Sarek_ir_for_bound.stable] only sees the name, so an
+    alias like [let hi = n] looks stable when the body assigns [n]; the bound
+    must still be copied out of that live register. (Aggregate bounds are not
+    loop counters; only the scalar case can alias a register here.) *)
+let stop_aliases_assigned (env : env) (assigned : string list) (stop_e : expr) =
+  match stop_e with
+  | EVar s -> (
+      match Hashtbl.find_opt env s.var_name with
+      | Some (Scalar r) ->
+          List.exists
+            (fun name ->
+              match Hashtbl.find_opt env name with
+              | Some (Scalar r') -> String.equal r r'
+              | Some (Agg _) | None -> false)
+            assigned
+      | Some (Agg _) | None -> false)
+  | _ -> false
+
 (** {1 Statement emitter} *)
 
 let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
@@ -293,14 +312,15 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
         emit_operand buf alloc env "for-loop upper bound" stop_e
       in
       (* The bound is evaluated once, like OCaml's [for]. A [let] of a bare
-         variable aliases it, so if [stop_e] reads a name the body assigns,
-         [r_stop_raw] is that live register and the body would move it under
-         the equality exit; copy it into a register of its own. *)
+         variable aliases it, so if [stop_e] reads a name the body assigns —
+         directly or through an alias — [r_stop_raw] is that live register and
+         the body would move it under the equality exit; copy it into a
+         register of its own. *)
+      let assigned = Sarek_ir_for_bound.assigned_names body in
       let r_stop =
         if
-          Sarek_ir_for_bound.stable
-            ~assigned:(Sarek_ir_for_bound.assigned_names body)
-            stop_e
+          Sarek_ir_for_bound.stable ~assigned stop_e
+          && not (stop_aliases_assigned env assigned stop_e)
         then r_stop_raw
         else begin
           let r = new_u32 alloc in
