@@ -41,17 +41,52 @@ let count_down =
       done ;
       o.(0l) <- acc]
 
+(* The bound is a mutable variable the body writes; PTX must evaluate it once,
+   into a temp the body cannot move, or the equality exit can be skipped.  *)
+let count_mutable_stop =
+  [%kernel
+    fun (o : int32 vector) (n0 : int32) ->
+      let n = mut n0 in
+      let acc = mut 0l in
+      for _i = 0l to n do
+        n := n - 1l ;
+        acc := acc + 1l
+      done ;
+      o.(0l) <- acc]
+
 (* The arguments follow the kernel's parameter order (after [o]). *)
+(* A regression makes the Interpreter wrap instead of exiting, i.e. hang until
+   a 32-bit wrap. Fail the test with a message instead of stalling CI. *)
+exception Loop_timeout
+
+let with_timeout seconds f =
+  let old =
+    Sys.signal Sys.sigalrm (Sys.Signal_handle (fun _ -> raise Loop_timeout))
+  in
+  ignore (Unix.alarm seconds) ;
+  Fun.protect
+    ~finally:(fun () ->
+      ignore (Unix.alarm 0) ;
+      Sys.set_signal Sys.sigalrm old)
+    f
+
 let run_count ir params =
   let out = Array.make 1 (Interp.VInt32 0l) in
-  Interp.run_kernel
-    ir
-    ~block:(1, 1, 1)
-    ~grid:(1, 1, 1)
-    (("o", Interp.ArgArray out)
-    :: List.map
-         (fun (n, v) -> (n, Interp.ArgScalar (Interp.VInt32 (Int32.of_int v))))
-         params) ;
+  (try
+     with_timeout 5 (fun () ->
+         Interp.run_kernel
+           ir
+           ~block:(1, 1, 1)
+           ~grid:(1, 1, 1)
+           (("o", Interp.ArgArray out)
+           :: List.map
+                (fun (n, v) ->
+                  (n, Interp.ArgScalar (Interp.VInt32 (Int32.of_int v))))
+                params))
+   with Loop_timeout ->
+     Alcotest.fail
+       "the Interpreter did not terminate in 5 s (the loop counter wrapped \
+        instead of stopping at the bound)") ;
   match out.(0) with
   | Interp.VInt32 n -> Int32.to_int n
   | _ -> Alcotest.fail "o[0] is not an int32"
@@ -164,6 +199,82 @@ let test_ptx_up () = check_equality_guard "upto" (ptx_of (ir_of count_up))
 
 let test_ptx_down () = check_equality_guard "downto" (ptx_of (ir_of count_down))
 
+let test_interp_mutable_stop () =
+  Alcotest.(check int)
+    "a mutable bound is evaluated once: 6 iterations for n0 = 5"
+    6
+    (run_count (ir_of count_mutable_stop) [("n0", 5)])
+
+(* Pre-hoist the equality guard compares the counter with [n]'s live register,
+   which the body decrements; the loop can then skip equality. *)
+let find_self_op op ptx =
+  let rec go = function
+    | [] -> None
+    | l :: rest -> (
+        match fields (strip_semi l) with
+        | o, [dst; src; "1"] when o = op && String.equal dst src -> Some dst
+        | _ -> go rest)
+  in
+  go (String.split_on_char '\n' ptx)
+
+(* [n := n - 1] computes into a fresh register then moves it back into [n]'s
+   binding, so the decrement's source is [n]'s live register. This kernel has
+   one [sub.u32] (the body update). *)
+let sub_source ptx =
+  let rec go = function
+    | [] -> None
+    | l :: rest -> (
+        match fields (strip_semi l) with
+        | "sub.u32", [_dst; src; _] -> Some src
+        | _ -> go rest)
+  in
+  go (String.split_on_char '\n' ptx)
+
+let eq_other ptx counter =
+  let rec go = function
+    | [] -> None
+    | l :: rest -> (
+        match fields (strip_semi l) with
+        | "setp.eq.s32", _p :: a :: b :: _ when String.equal a counter -> Some b
+        | "setp.eq.s32", _p :: a :: b :: _ when String.equal b counter -> Some a
+        | _ -> go rest)
+  in
+  go (String.split_on_char '\n' ptx)
+
+let has_mov ptx dst src =
+  List.exists
+    (fun l ->
+      match fields (strip_semi l) with
+      | "mov.u32", [d; s] -> String.equal d dst && String.equal s src
+      | _ -> false)
+    (String.split_on_char '\n' ptx)
+
+let test_ptx_mutable_stop () =
+  let ptx = ptx_of (ir_of count_mutable_stop) in
+  let counter =
+    match find_self_op "add.u32" ptx with
+    | Some r -> r
+    | None -> Alcotest.fail "no loop counter increment"
+  in
+  let mutable_reg =
+    match sub_source ptx with
+    | Some r -> r
+    | None -> Alcotest.fail "no body mutation of the mutable bound"
+  in
+  let stop =
+    match eq_other ptx counter with
+    | Some r -> r
+    | None -> Alcotest.fail "no equality guard on the loop counter"
+  in
+  Alcotest.(check bool)
+    "the equality bound is a copy, not the mutable variable's register"
+    false
+    (String.equal stop mutable_reg) ;
+  Alcotest.(check bool)
+    "the bound is copied into the temp before the loop"
+    true
+    (has_mov ptx stop mutable_reg)
+
 let () =
   Alcotest.run
     "ptx_for_max"
@@ -183,5 +294,13 @@ let () =
             "PTX: downto exits before decrementing past min_int"
             `Quick
             test_ptx_down;
+          Alcotest.test_case
+            "Interpreter: a mutable bound is evaluated once"
+            `Quick
+            test_interp_mutable_stop;
+          Alcotest.test_case
+            "PTX: a mutable bound is hoisted out of the loop"
+            `Quick
+            test_ptx_mutable_stop;
         ] );
     ]

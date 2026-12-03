@@ -289,7 +289,25 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
          zero-trip check once, then run the body and exit as soon as the
          counter equals the bound, so it never steps past it. *)
       let r_start = emit_operand buf alloc env "for-loop lower bound" start_e in
-      let r_stop = emit_operand buf alloc env "for-loop upper bound" stop_e in
+      let r_stop_raw =
+        emit_operand buf alloc env "for-loop upper bound" stop_e
+      in
+      (* The bound is evaluated once, like OCaml's [for]. A [let] of a bare
+         variable aliases it, so if [stop_e] reads a name the body assigns,
+         [r_stop_raw] is that live register and the body would move it under
+         the equality exit; copy it into a register of its own. *)
+      let r_stop =
+        if
+          Sarek_ir_for_bound.stable
+            ~assigned:(Sarek_ir_for_bound.assigned_names body)
+            stop_e
+        then r_stop_raw
+        else begin
+          let r = new_u32 alloc in
+          emit buf "mov.u32 %s, %s;" r r_stop_raw ;
+          r
+        end
+      in
       let r_loop = new_u32 alloc in
       emit buf "mov.u32 %s, %s;" r_loop r_start ;
       with_binding alloc env v.var_name (Scalar r_loop) (fun () ->

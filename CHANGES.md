@@ -195,9 +195,12 @@ The sections below list the changes month by month.
 - A runtime `for` bound of `Int32.max_int` (`min_int` for `downto`) made the loop spin forever: the
   counter was incremented unconditionally, wrapped, and the signed bound test then never fired. The
   PTX emitter now checks the zero-trip case once and exits as soon as the counter equals the bound,
-  so it never steps past it; the Interpreter had the same wrap and is fixed the same way. Tests:
-  `sarek/tests/unit/test_ptx_for_max.ml` (Interpreter oracle at both bounds, and a PTX check that
-  the equality guard branches out before the increment).
+  so it never steps past it, and hoists a non-stable bound into a temp so a body write cannot move
+  it; the Interpreter had the same wrap and is fixed the same way. Tests:
+  `sarek/tests/unit/test_ptx_for_max.ml` (Interpreter oracle at both bounds and for a mutable bound,
+  and PTX checks for the equality guard and the hoisted bound). Issue #573 is fixed on PTX and the
+  Interpreter only: the CUDA C, OpenCL C, Metal, GLSL and WGSL generators still emit `i <= max` with
+  `++`, so their runtime `max_int` bound remains out of contract.
 
 - Signed integer `+`, `-`, `*`, unary `-` and `lsl` on `int32`/`int64` were printed as the plain C
   operators by the CUDA C (also HIP), OpenCL C and Metal generators, where overflow on a signed type
