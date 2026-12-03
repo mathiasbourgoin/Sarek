@@ -68,7 +68,7 @@
 (executable
  (name test_hip_rtc_options)
  (modules test_hip_rtc_options)
- (libraries sarek_hip spoc_core)
+ (libraries sarek_hip spoc_core unix)
  (flags
   (:standard -w -32-33-34-69)))
 

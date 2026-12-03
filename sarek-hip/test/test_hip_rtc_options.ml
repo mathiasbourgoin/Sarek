@@ -217,6 +217,58 @@ let () =
            " — a benign option is being reported as fp-relaxing, so section 4 \
             proves nothing"))
     ["-O3"; "-O2"; "-I/opt/rocm/include"; "-DSAREK=1"; "--offload-arch=gfx1100"] ;
+  (* ---------------------------------------------------------------- *)
+  (* 5. #481: [hiprtc_options] is pure (the disk-cache key is computed  *)
+  (*    from it), and the warning is a separate call that names each   *)
+  (*    relaxing option once. Log output goes to stdout; capture it.   *)
+  (* ---------------------------------------------------------------- *)
+  let capture f =
+    let file = Filename.temp_file "hiprtc_warn" ".log" in
+    flush stdout ;
+    let saved = Unix.dup Unix.stdout in
+    let fd = Unix.openfile file [Unix.O_WRONLY; Unix.O_TRUNC] 0o600 in
+    Unix.dup2 fd Unix.stdout ;
+    Unix.close fd ;
+    Fun.protect
+      ~finally:(fun () ->
+        flush stdout ;
+        Unix.dup2 saved Unix.stdout ;
+        Unix.close saved)
+      f ;
+    let text = In_channel.with_open_bin file In_channel.input_all in
+    Sys.remove file ;
+    text
+  in
+  let count_lines text =
+    List.length
+      (List.filter (fun l -> l <> "") (String.split_on_char '\n' text))
+  in
+  Spoc_core.Log.enable Spoc_core.Log.Kernel ;
+  let relaxed = ["-I/opt/rocm/include"; "-ffast-math"; "-O3"] in
+  let pure_out =
+    capture (fun () -> ignore (Sarek_hip.Hip_rtc.hiprtc_options relaxed))
+  in
+  report
+    "hiprtc_options logs nothing (pure)"
+    (pure_out = "")
+    (if pure_out = "" then "" else Printf.sprintf " — logged %S" pure_out) ;
+  let warn_out =
+    capture (fun () -> Sarek_hip.Hip_rtc.warn_fp_relaxing_options relaxed)
+  in
+  let lines = count_lines warn_out in
+  let names_option =
+    let needle = "\"-ffast-math\"" in
+    let n = String.length needle in
+    let rec scan i =
+      i + n <= String.length warn_out
+      && (String.sub warn_out i n = needle || scan (i + 1))
+    in
+    scan 0
+  in
+  report
+    "warn_fp_relaxing_options warns once, for -ffast-math only"
+    (lines = 1 && names_option)
+    (Printf.sprintf " — %d line(s): %S" lines warn_out) ;
   if !failures = 0 then (
     print_endline "  hiprtc option assembly: PASS" ;
     exit 0)

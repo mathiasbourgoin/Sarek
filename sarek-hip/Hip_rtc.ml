@@ -353,15 +353,24 @@ let has_prefix ~prefix s =
     neutralised by [-ffp-contract=off], so those are warned about rather than
     silently accepted; they are not rejected because [compile_with_options]
     exists for legitimate rocWMMA include/define threading and we do not want to
-    break that path. *)
+    break that path.
+
+    Pure: it touches no HIP entry point and logs nothing, so the on-disk cache
+    key can be computed from its result. The warning is
+    {!warn_fp_relaxing_options}, issued once per compilation. *)
 let hiprtc_options (caller_options : string list) : string list =
+  caller_options @ base_options
+
+let is_fp_relaxing opt =
+  List.exists (fun prefix -> has_prefix ~prefix opt) fp_relaxing_option_prefixes
+
+(** Warn about each caller option in {!fp_relaxing_option_prefixes}. Called once
+    per {!compile_to_code_object}, before any [--offload-arch] retry, so a
+    retried compilation does not warn twice. *)
+let warn_fp_relaxing_options (caller_options : string list) =
   List.iter
     (fun opt ->
-      if
-        List.exists
-          (fun prefix -> has_prefix ~prefix opt)
-          fp_relaxing_option_prefixes
-      then
+      if is_fp_relaxing opt then
         Spoc_core.Log.warnf
           Spoc_core.Log.Kernel
           "hiprtc: caller option %S relaxes floating-point evaluation; \
@@ -369,8 +378,15 @@ let hiprtc_options (caller_options : string list) : string list =
            fast-math effects are not, and f16 device/interpreter bit-agreement \
            is only guaranteed without them"
           opt)
-    caller_options ;
-  caller_options @ base_options
+    caller_options
+
+(** Number of logical hiprtc compilations ({!compile_to_code_object} calls that
+    reached [hiprtcCompileProgram]) in this process, a retry for the current
+    device included in the same one. Tests read it to prove that a disk-cache
+    hit did not compile. *)
+let compilations = Atomic.make 0
+
+let compilation_count () = Atomic.get compilations
 
 (** Compile HIP C++ source to a finalized code object, ready to feed to
     hipModuleLoadData. Returns the code-object bytes as an OCaml string.
@@ -424,6 +440,8 @@ let compile_to_code_object ?(name = "kernel") ?arch ?(options = [])
     | [] -> hiprtcCompileProgram prog_handle 0 (from_voidp string null)
     | _ -> with_c_strings lst (hiprtcCompileProgram prog_handle)
   in
+  warn_fp_relaxing_options options ;
+  Atomic.incr compilations ;
   let compile_result =
     match arch with
     | None -> compile_with options
