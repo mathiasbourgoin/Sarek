@@ -463,11 +463,11 @@ and call_defs (vi : variance) (def : helper_def) (args : texpr list) :
     base_defs
     (zip def.hd_params args)
 
-(* Known pre-existing gap (#582): [name] is resolved against [vi.defs] without
-   checking whether it is a parameter of the helper being unfolded, so a
-   parameter shadowing the helper's own name is treated as uniform instead of
-   following the argument helper ([let f f = m := f 0 in f h]). The [TEApp] arm
-   of [assigned_varying_scan] has the same flaw. *)
+(* Known pre-existing gap (#582): the recursion guard is keyed on the callee's
+   name, so a parameter that shadows the helper being unfolded drops the call:
+   in [let f f = m := f 0 in f h], the inner [f 0] sees "f" in [visiting] and is
+   left uniform, although [call_defs] did bind the parameter to the argument
+   helper. The [TEApp] arm of [assigned_varying_scan] has the same flaw. *)
 and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
   match helper_name f with
   | Some name when not (List.mem name vi.visiting) -> (
