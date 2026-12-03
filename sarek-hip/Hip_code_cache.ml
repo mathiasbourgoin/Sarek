@@ -237,7 +237,7 @@ let log_bypass reason =
 
 (** The disk-cache key of this compilation, or [None] when the disk cache is not
     used for it: [SAREK_DISK_CACHE=0] (checked before any identity work), the
-    bypass rule ({!Hip_disk_cache.bypasses}), or an identity that cannot be
+    bypass rule ({!Hip_cache_bypass.bypasses}), or an identity that cannot be
     read. [options] are the caller's; the key is computed on the effective list.
     Never raises. *)
 let key (device : device) ~name ~source ~options =
@@ -245,9 +245,11 @@ let key (device : device) ~name ~source ~options =
   else
     let env = D.keyed_env () in
     let bypass_env =
-      List.map (fun v -> (v, Sys.getenv_opt v)) D.bypass_env_vars
+      List.map (fun v -> (v, Sys.getenv_opt v)) Hip_cache_bypass.bypass_env_vars
     in
-    match D.bypass_reason ~env:(env @ bypass_env) ~options ~source () with
+    match
+      Hip_cache_bypass.bypass_reason ~env:(env @ bypass_env) ~options ~source ()
+    with
     | Some reason ->
         log_bypass reason ;
         None

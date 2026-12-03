@@ -136,7 +136,13 @@ A HIP entry is keyed by the device name, its `gcnArchName`, compute capability a
 
 - an option outside a short allowlist: `-D`, `-U`, `-O<level>`, `-std=<standard>`, `-W<warning>` (not `-Wp,` or `-Wa,`), `-w`, `-g<kind>`, and `-f`/`-m` flags whose name does not suggest a file (`profile`, `bitcode`, `list`, `module`, `include`...) and whose value has no `/` or `.` (flags holding `ms-`, such as `-fms-extensions`, are refused). The words of `HIPRTC_COMPILE_OPTIONS_APPEND`, `HIPRTC_LINK_OPTIONS_APPEND` and `RC_DEBUG_OPTIONS` are checked the same way;
 - a non-empty `CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`, `OBJCPLUS_INCLUDE_PATH`, `COMPILER_PATH` or `CLANG_CONFIG_PATH`;
-- a source that may include or embed a file: after line splices are joined, the whole word `include`, `import` or `embed` anywhere (a comment counts; `embed_tokens` does not), except on a plain `#include <header>` line (blanks allowed around `#`, a header name not starting with `/` and free of `..`); or `include_next`, `include_alias`, `__has_include`, `__has_embed`, `incbin`, or a trigraph (`??=`, `??/`) anywhere; or inline assembly (`asm`, `__asm`, `__asm__`) whose template is not the empty string `""`; or token pasting (`##`, `%:%:`), which could build any of these words. The `-D` values are checked as if they were part of the source, since they are expanded into it. The includes Sarek generates (`<cuda_fp16.h>`, `<mma.h>`) keep the cache.
+- a source that may read a file, or whose result depends on the clock. After line splices are joined:
+  - the whole word `include`, `import`, `embed` or `dependency` anywhere (a comment counts; `embed_tokens` does not), except on a plain `#include <cuda_fp16.h>` or `#include <mma.h>` line, the two headers Sarek generates. Any other header bypasses, since a header can define macros the rule does not see;
+  - `include_next`, `include_alias`, `__has_include`, `__has_embed`, `incbin`, `__DATE__`, `__TIME__`, `__TIMESTAMP__` or a trigraph (`??=`, `??/`) anywhere;
+  - inline assembly (`asm`, `__asm`, `__asm__`) whose template is not the empty string `""`;
+  - token pasting (`##`, `%:%:`) anywhere, even in a comment or a string, since it could build any of these words.
+
+  Each `-D` value is checked on its own the same way, since it is expanded into the source, and an option holding a line break bypasses.
 
 `SAREK_DEBUG=device` prints the first reason in a process.
 

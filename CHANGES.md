@@ -14,10 +14,11 @@
   `-w`, `-g<kind>`, `-f`/`-m` flags that do not name a file or turn on MS extensions; the words
   of `HIPRTC_COMPILE_OPTIONS_APPEND`, `HIPRTC_LINK_OPTIONS_APPEND` and `RC_DEBUG_OPTIONS` too), an
   include-path or toolchain environment variable, or a source that may include or embed a
-  file: the whole word `include`, `import` or `embed` outside a plain `#include <header>`,
-  `include_next`, `include_alias`, `__has_include`, `__has_embed`, `incbin`, a trigraph, or
-  inline assembly with a non-empty template, or token pasting; `-D` values are checked with
-  the source. An identity that cannot be read turns it off.
+  file: the whole word `include`, `import`, `embed` or `dependency` outside a plain include of
+  one of the two headers Sarek generates, `include_next`, `include_alias`, `__has_include`,
+  `__has_embed`, `incbin`, `__DATE__`/`__TIME__`/`__TIMESTAMP__`, a trigraph, inline assembly
+  with a non-empty template, or token pasting; each `-D` value is checked like the source, and
+  an option holding a line break bypasses. An identity that cannot be read turns it off.
   `SAREK_DISK_CACHE=0` turns it off.
   With comgr's own cache warm (the ROCm default) the gain is about 10 ms per kernel on an
   RX 7900 XTX (provisional). `Hip_rtc.hiprtc_options` is now pure; its fast-math warning is
