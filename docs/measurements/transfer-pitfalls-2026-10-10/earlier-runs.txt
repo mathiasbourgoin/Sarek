@@ -1,5 +1,5 @@
 Earlier runs cited by specs/transfer-pitfalls.md, transcribed from the session
-(tartarus, 2026-10-10, 19:13-19:50 CEST). Probe = first version of
+(the RX 7900 XTX workstation, 2026-10-10, 19:13-19:50 CEST). Probe = first version of
 bench_hip_register_host (20 warm-up copies, a first and a repeat pass).
 
 == probe, 8 GiB (19:15)

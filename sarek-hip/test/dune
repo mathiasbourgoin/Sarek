@@ -324,7 +324,7 @@
 ; Staged writes interleaved with launches (specs/transfer-pitfalls.md C-9,
 ; issue #427). Exits 1 on any lost write, on every HIP device. Hand-run only:
 ; `make stress-427` (one run of 300 launches per HIP device with 20 ms host
-; pauses, launch window off). Not in runtest or CI: heavy iGPU load hard-reset tartarus on
+; pauses, launch window off). Not in runtest or CI: heavy iGPU load hard-reset the RX 7900 XTX workstation on
 ; 2026-10-11, so it is never looped, scaled up or run concurrently there.
 ; On the 7950X iGPU it fails with SAREK_HIP_IGPU_UNCACHED=0.
 

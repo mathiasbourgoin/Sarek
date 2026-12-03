@@ -4,7 +4,7 @@
 summary of this brief and the decisions D1-D7 recorded in section 13 (the validation targets this brief
 with these decisions).
 
-Branch `feat/warp-shuffle` (worktree `/mnt/ssd-external-2to/wt-warp-shuffle`, rebased on
+Branch `feat/warp-shuffle` (rebased on
 `origin/main` 82fdd6b8, which includes the launch bounds PR 520). Validated 2026-10-17;
 decisions in section 13. Task type: **api-change**.
 
@@ -198,10 +198,9 @@ production and extracted model stays green).
   OpenCL capability; parity test parameterised on `W`.
 - **R5 Native perf and memory.** 2 barriers per call and an `n`-slot array per block.
   Accepted (oracle only); a test with a block of 1024 threads must finish in bounded time.
-- **R6 Hardware coverage.** Available: tartarus (HIP gfx1100, W=32; Vulkan RADV; CUDA
-  only through ZLUDA; OpenCL through whatever platforms exist). Metal: **ladon only in
-  an owner-announced window** (project rule: no use of ladon otherwise; agent prompts
-  must forbid it). Until then Metal and WGSL are golden-text only and marked
+- **R6 Hardware coverage.** Available: the RX 7900 XTX workstation (HIP gfx1100, W=32; Vulkan RADV; CUDA
+  only through ZLUDA; OpenCL through whatever platforms exist). Metal: **only when
+  the Mac mini M4 is available**. Until then Metal and WGSL are golden-text only and marked
   *unverified*. No stress of the iGPU (`hip:1`). Vulkan runs: scan the kernel log
   (`dmesg`) before and after, as required by the 2026-10-12 Vulkan incident.
 - **R7 PTX emitter is owned by another task** (`Sarek_ir_intrinsic_dispatch.ml` header):
@@ -225,7 +224,7 @@ production and extracted model stays green).
 
 - **AC-1** Coverage table (section 11) filled; every row is *tested* (command and
   result), *golden only* with the reason, or *refused* with the exact error text.
-  PTX/CUDA C/HIP/Vulkan/Native/Interpreter are *tested* on tartarus (CUDA via ZLUDA if
+  PTX/CUDA C/HIP/Vulkan/Native/Interpreter are *tested* on the RX 7900 XTX workstation (CUDA via ZLUDA if
   it runs, else golden + reason); Metal/WGSL may be golden-only (R6).
 - **AC-2** Parity: for each of the four primitives, a kernel on `int32` and on
   `float32` over every boundary value of 4.3, `W` in `{32}` on all devices and
@@ -261,11 +260,11 @@ production and extracted model stays green).
 
 ## 11. Coverage table (filled at implementation, 2026-10-17)
 
-Machine for the device runs: tartarus (Ryzen 9 7950X, RX 7900 XTX gfx1100 only,
+Machine for the device runs: an RX 7900 XTX workstation (Ryzen 9 7950X, RX 7900 XTX gfx1100 only,
 `HIP_VISIBLE_DEVICES=0`, `ROCR_VISIBLE_DEVICES=0`, `RUSTICL_ENABLE=radeonsi:0`,
 `SPOC_DISABLE_VULKAN=1`, under a GPU lock file (`flock`) and
 `scripts/gpu-kernel-log-gate.sh`; the kernel log stayed clean). Raw outputs are
-kept outside the repository, in `/tmp/ws-evidence/` on tartarus. The load
+kept outside the repository, in `/tmp/ws-evidence/` on the RX 7900 XTX workstation. The load
 average read 2 to 4 during the runs (other sessions), which does not matter for
 the pass/fail parity runs and is why the timing is marked provisional.
 
@@ -275,7 +274,7 @@ the pass/fail parity runs and is why the timing is marked provisional.
 | PTX | `shfl.sync.{idx,down,up,bfly}.b32`, `laneid`, `WARP_SZ`, f64 as two halves, idx masked and relative modes clamped | listed | `warp_shuffle_ptx.expected` | ZLUDA on gfx1100: 24/24 shapes and types (`test_warp_shuffle_parity`), reduce (`test_warp_shuffle_reduce`) | bit for bit | tested through ZLUDA; found and fixed: ZLUDA returns the own value for `idx` operands >= 32, hence the explicit `and 31` |
 | HIP | `__shfl*` with `width = warpSize`, clamped | listed | same source as CUDA C | gfx1100 (W = 32): 24/24, reduce | bit for bit | tested; W = 64 not run (no device) |
 | OpenCL | `sub_group_shuffle` with a computed source lane, `-cl-std=CL3.0` | `cl_khr_subgroup_shuffle` and the measured lane mapping (`Opencl_warp_probe`), `warp_size` measured | `warp_shuffle_opencl.expected` (also syntax-checked by clang `-cl-std=CL3.0`) | RX 7900 XTX under rusticl, W = 64: 16/16 (no fp64 on that device), reduce | bit for bit | tested at W = 64; pocl and llvmpipe CPU refuse (8x8 lane mapping fails) |
-| Vulkan | `subgroupShuffle` with a computed source lane, f64 as two halves, Vulkan 1.1 environment | `BASIC` and `SHUFFLE` for compute (`subgroup_shuffle_supported`) | `warp_shuffle_glsl.expected`, `glslangValidator --target-env vulkan1.1`, `spirv-val` | none: Vulkan is not run on tartarus (owner rule) | by text | golden and offline validation only; lane mapping not probed |
+| Vulkan | `subgroupShuffle` with a computed source lane, f64 as two halves, Vulkan 1.1 environment | `BASIC` and `SHUFFLE` for compute (`subgroup_shuffle_supported`) | `warp_shuffle_glsl.expected`, `glslangValidator --target-env vulkan1.1`, `spirv-val` | none: Vulkan is not run on the RX 7900 XTX workstation (owner rule) | by text | golden and offline validation only; lane mapping not probed |
 | Metal | `simd_shuffle` with a computed source lane; attributes passed to helpers | listed | `warp_shuffle_metal.expected` | none (decision D7) | by text | golden only; a warp operation in a user helper is refused |
 | WGSL | `subgroupShuffle`, `enable subgroups;`, `var<private>` lane and width | no WebGPU runtime device in the tree | `warp_shuffle_wgsl.expected` | none | by text | golden only, unverified (naga 30 does not implement `subgroups` yet); no f64 |
 | Native | `Sarek_cpu_runtime.Warp` (exchange array, two barriers), width 32 by default | `Warp_shuffle` listed | n/a | `test_warp_shuffle_parity` W in {8, 16, 32, 64}, `test_warp_shuffle_reduce` | oracle | tested |
@@ -327,7 +326,7 @@ Options considered are in the earlier versions of this file (Git history). Bindi
   handle shuffle everywhere, Native included, if necessary through a slow sequential version.
 - **D6 PTX.** Same PR, unless another task touching the PTX emitter conflicts (then a
   follow-up, with the PTX row explicit in the coverage table).
-- **D7 Metal.** Golden tests only. No execution on ladon except in a window announced by the owner.
+- **D7 Metal.** Golden tests only. No execution on the Mac mini M4 until it is available.
 
 ## 14. Out of scope
 
@@ -342,6 +341,6 @@ report), CI workflow changes.
 SPOC work only in this worktree; never build or run gates in `~/dev/SPOC`. Roster
 pipeline in the worktree after validation; merge to SPOC `main` when the full pipeline
 passes and CI is green. Shared GPU: record load, alternate A/B pairs, no conclusive
-perf numbers outside an owner-announced quiet window. Every new `let%sarek_intrinsic`
+perf numbers unless the machine is quiet. Every new `let%sarek_intrinsic`
 or capability field gets a test; no `Obj`; typed modules/functors for the per-type
 exchange buffers.

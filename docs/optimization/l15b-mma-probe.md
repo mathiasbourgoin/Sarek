@@ -68,7 +68,7 @@ translation) were correct, and this run confirms both.
 | Driver | ZLUDA v7-preview.3, `~/opt/zluda/libnvcuda.so` built from zluda-src `af8a3b1`, dlopen'd as `libcuda.so.1` |
 | Compute capability reported by ZLUDA | **8.8** (`mma` needs sm_80+) |
 | Probe | `sarek-cuda/test/test_ptx_mma_probe.ml` with `ptx_mma_forms.ml`: hand-written PTX loaded with `Cuda_api.Kernel.load_from_ptx`, one warp, no DSL or codegen involved |
-| Raw output | `docs/measurements/zluda-mma-probe-2026-10-11/` (`probe-output.txt`, `zluda-compiler-logs.txt`), tartarus, 2026-10-10 22:05 UTC |
+| Raw output | `docs/measurements/zluda-mma-probe-2026-10-11/` (`probe-output.txt`, `zluda-compiler-logs.txt`), the RX 7900 XTX workstation, 2026-10-10 22:05 UTC |
 
 These statuses were first measured on 2026-10-10 with a stand-alone C
 driver-API probe: same statuses for the six `mma` forms (61/128 elements of the

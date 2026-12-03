@@ -3,7 +3,7 @@ name: roster-spec
 type: spec
 status: live
 feature: Ranged copies, device-only vectors, pinned and registered host memory, events and stream launches on Vulkan
-brief: /mnt/ssd-external-2to/spoc-pipeline-logs/pkgH/H7-vulkan-async-api.md
+brief: internal design note (not published)
 date: 2026-10-12
 version: 1.0.0
 ---
@@ -94,7 +94,7 @@ are marked *(agent decision)*.
 
 ## Evidence
 
-Logs under `/mnt/ssd-external-2to/spoc-pipeline-logs/pkgH/`:
+Run labels (the raw logs are not published):
 
 - `H7-before-device-buffers.txt`: `test_device_buffers` with Vulkan switched
   from the refusal check to the full suite, on the unchanged backend. Fails on

@@ -257,7 +257,7 @@ backend: call the shuffle from the kernel body and pass the result.
 
 The source is generated and checked as text (`warp_shuffle_metal.expected`); it
 has not been compiled or run on a Mac (decision D7 of the shuffle plan: no run on
-`ladon` outside a window announced by the owner).
+Metal hardware until the machine is available).
 
 ## Installation
 

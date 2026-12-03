@@ -163,9 +163,9 @@ FR-001 `Matrix_specialise` (mode, choose, report, cache); FR-002
 `Sarek_matrix_direct`; FR-004 advice text; FR-005 tests; FR-006 host
 overhead and speed measured.
 
-## Results (tartarus, 2026-10-11)
+## Results (the RX 7900 XTX workstation, 2026-10-11)
 
-RX 7900 XTX, ROCm 7.2.4, GPU shared. Logs: `spoc-pipeline-logs/matrix-pattern/pr3-*`.
+RX 7900 XTX, ROCm 7.2.4, GPU shared. Logs: not published.
 
 **Correctness.** `test_matrix_dynamic.exe` (98 checks on 9 devices): the
 default `run_vectors` rewrites int32 on gfx1100 only, bit-identical to

@@ -1,4 +1,4 @@
-# mutation: "libnvrtc.so.13" removed from Cuda_nvrtc.nvrtc_candidates; dune exec sarek-cuda/test/test_cuda_nvrtc_candidates.exe, tartarus, 2026-10-10T22:14Z
+# mutation: "libnvrtc.so.13" removed from Cuda_nvrtc.nvrtc_candidates; dune exec sarek-cuda/test/test_cuda_nvrtc_candidates.exe, the RX 7900 XTX workstation, 2026-10-10T22:14Z
 > [FAIL]        candidates          0   CUDA 13 soname listed.
   [FAIL]        candidates          1   newest first.
   [FAIL]        candidates          2   exact list.

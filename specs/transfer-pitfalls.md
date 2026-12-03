@@ -3,7 +3,7 @@ name: roster-spec
 type: spec
 status: live
 feature: Cheap small host->device writes (staged), documented transfer pitfalls
-brief: downstream user findings of 2026-10-10 (tartarus, HIP API log, a register benchmark)
+brief: downstream user findings of 2026-10-10 (the RX 7900 XTX workstation, HIP API log, a register benchmark)
 date: 2026-10-10
 version: 1.0.0
 ---
@@ -16,7 +16,7 @@ owner's delegation of 2026-10-10 and are marked *(agent decision)*. Owner
 rule applied throughout: semantics-preserving optimisations may be default;
 anything with risk or a behaviour change is an explicit, opt-in API.
 
-## Findings this spec answers (measured, tartarus, 2026-10-10)
+## Findings this spec answers (measured, the RX 7900 XTX workstation, 2026-10-10)
 
 | ID | Finding | Status here |
 |---|---|---|
@@ -26,7 +26,7 @@ anything with risk or a behaviour change is an explicit, opt-in API.
 | F-2b | After CPU writes into one 8 GiB registration copies fell to 2.3 GB/s; 64 MiB registrations kept ~26.3. A copy may not span two registrations. | Spanning: reproduced (`hipErrorInvalidValue`, synchronous and stream copies). Slow-after-write: **not reproduced** today: `regbench 8 5.6 400` with an O_DIRECT fill of the registered range 26.30 GB/s (one region) and 25.94 (64 MiB regions); interleaved CPU writes 24.9 GB/s. |
 | F-2c | `hipHostRegister`ed pages are not counted as pinned (`VmPin: 0 kB`). | Reproduced: `VmPin: 0 kB` with 8 GiB registered. Also measured: `hipHostRegister` itself faults in every page (VmRSS 0.19 → 8.58 GB for 8 GiB untouched). |
 
-Conditions for all rows: tartarus (Ryzen 9 7950X, 125 GB RAM, RX 7900 XTX,
+Conditions for all rows: an RX 7900 XTX workstation (Ryzen 9 7950X, 125 GB RAM, RX 7900 XTX,
 ROCm 7.2, Linux 7.1.2), 2026-10-10 evening, ~64 GB free RAM, 59 GB in zram
 swap, 17 GB tmpfs, other workloads running. Raw output: `docs/measurements/transfer-pitfalls-2026-10-10/`.
 

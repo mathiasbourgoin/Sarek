@@ -648,8 +648,8 @@ for f in md_sources:
         span = m.group(1)
         for cm in CITATION.finditer(span):
             # An ABSOLUTE or HOME-relative path is not a repo-relative citation.
-            # The regex cannot start a match at "/", so `/home/mathias/dev/SPOC/
-            # sarek/...` pasted from a transcript arrives here as `home/mathias/
+            # The regex cannot start a match at "/", so `/home/alice/dev/SPOC/
+            # sarek/...` pasted from a transcript arrives here as `home/alice/
             # ...` and reads as a dangling citation of a directory named "home",
             # and `~/.claude/skills/formal-apparatus/SKILL.md` as one of a
             # directory named ".claude". Machine-local absolute paths are

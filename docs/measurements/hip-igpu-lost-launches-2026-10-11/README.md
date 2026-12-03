@@ -1,6 +1,6 @@
 # Kernel results lost across host idle gaps on the Ryzen 9 7950X iGPU (gfx1036), issue #427
 
-Machine: tartarus (7950X iGPU = hip:1, RX 7900 XTX = hip:0), ROCm 7.2.4, Linux 7.1.2-3-cachyos,
+Machine: an RX 7900 XTX workstation (7950X iGPU = hip:1, RX 7900 XTX = hip:0), ROCm 7.2.4, Linux 7.1.2-3-cachyos,
 2026-10-11. The host was loaded by other agents (load average 50-170), so rates move; compare
 only rows taken together. Every number below has a raw log in this directory, except the `lost3` counts marked as reported.
 
@@ -41,7 +41,7 @@ plain `hipMalloc`. Allocate it through SPOC (as the fix does) or uncached.
 (300 launches, 20 ms host pauses, `SPOC_STRESS_GC_PRESSURE=sleep`) and fails on any bad
 slice. It is hand-run only and not part of `dune runtest` or CI. Do not loop it, raise the run
 count or run it alongside other GPU work on the iGPU: heavy iGPU queue load hard-reset
-tartarus on 2026-10-11 ("data fabric sync flood").
+the RX 7900 XTX workstation on 2026-10-11 ("data fabric sync flood").
 
 ## Evidence
 

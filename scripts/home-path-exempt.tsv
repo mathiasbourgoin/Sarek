@@ -23,7 +23,7 @@
 
 Dockerfile::/home/opam/	the opam base image's own account; the path is fixed by the IMAGE, not by whoever runs the build, and OPAMROOT/WORKDIR must name it absolutely
 .github/workflows/ci.yml::/home/rocq/	prose in a comment explaining why a `container:` job fails: the rocq image's switch belongs to its own `rocq` user, which is the fact being recorded
-scripts/check-cited-paths-exist.sh::/home/mathias/	the worked example in the comment documenting what that gate's regex deliberately does NOT match; the path is the comment's subject, and a shell-pasted absolute path is what a reader needs to see
+scripts/check-cited-paths-exist.sh::/home/alice/	the worked example in the comment documenting what that gate's regex deliberately does NOT match; the path is the comment's subject, and a shell-pasted absolute path is what a reader needs to see
 scripts/check-cited-paths-exist.test.sh::/home/u/	fixture text for the case above, pinning that the citation gate ignores a shell-pasted absolute path
 scripts/prove-red-fixtures/dune-verbose-command-exit-log.txt::/home/user/	captured dune --verbose output kept byte-for-byte as a parser fixture; already anonymised at capture, and editing it would stop it being a capture
 scripts/prove-red-fixtures/dune-verbose-signal-log.txt::/home/user/	captured dune --verbose output kept byte-for-byte as a parser fixture; already anonymised at capture, and editing it would stop it being a capture

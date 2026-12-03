@@ -81,7 +81,7 @@ test_e2e_gpu:
 # evidence (50 of 50 runs bad before the fix, 0 of 50 after). Any bad
 # slice fails. Hand-run only, not in runtest or CI. Do not loop it, raise the run
 # count or run it alongside other GPU work on the iGPU: heavy iGPU load
-# hard-reset tartarus on 2026-10-11. SAREK_HIP_IGPU_UNCACHED=0 switches the fix
+# hard-reset the RX 7900 XTX workstation on 2026-10-11. SAREK_HIP_IGPU_UNCACHED=0 switches the fix
 # off to see the bug; one run at most, never in a loop.
 stress-427:
 	dune build sarek-hip/test/stress_hip_staged_launches.exe

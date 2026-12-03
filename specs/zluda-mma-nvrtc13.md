@@ -3,7 +3,7 @@ name: roster-spec
 type: spec
 status: live
 feature: Per-form ZLUDA mma probe; CUDA 13 libnvrtc soname
-brief: ZLUDA cooperative-matrix investigation, 2026-10-10 (tartarus, /mnt/ssd-external-2to/zluda-coopmat-probe-2026-10-10)
+brief: ZLUDA cooperative-matrix investigation, 2026-10-10 (the RX 7900 XTX workstation)
 date: 2026-10-11
 version: 1.0.0
 ---
@@ -70,7 +70,7 @@ agent under the owner's delegation and are marked *(agent decision)*.
 - `ci/assert-toolchain.sh` mirrors the candidate list in C. CI installs CUDA 12.6,
   where `.so.12` resolves, so the mirror still passes. Changing CI scripts needs
   owner approval (escalation rule); left as a follow-up.
-- Validating the generated PTX with NVIDIA `ptxas` (no toolkit on tartarus).
+- Validating the generated PTX with NVIDIA `ptxas` (no toolkit on the RX 7900 XTX workstation).
 - The bf16 m16n8k16 form ZLUDA also defines.
 - Freeing the probe's device buffers, and the pre-existing module leak in
   `Cuda_api.load_module_from_ptx` when `cuModuleGetFunction` fails (review L1).

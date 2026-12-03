@@ -78,7 +78,7 @@ fragments column-major, each 16 contiguous elements per lane (`ds_load_b128`
 on gfx1100). Each thread stages 8 consecutive k of one row of A (column of
 B): eight guarded reads (a select, not a branch), their conversions, then
 eight contiguous shared stores, which merge into one `ds_store_b128` for
-f16 (`spoc-pipeline-logs/pkgF/F2-isa-after-c42.txt`). Consecutive threads
+f16 (raw output not published). Consecutive threads
 take consecutive groups when k is the operand's contiguous dimension (A
 row-major, B column-major), consecutive rows (columns) otherwise, so global
 reads stay coalesced. Fragments are loaded from
@@ -130,7 +130,7 @@ never executed on NVIDIA hardware.
 | Vulkan | none | int32 byte planes, on by default (exact) | executed on RX 7900 XTX (RADV, Mesa 26.1.4), bit-identical to the original and the host; float: not offered (GLSL has no float fragment) |
 | CUDA/C | none (`coopmat = None`) | int32 byte planes (sm_72+, warp 32) via `Cuda_coopmat`, **explicit request only** (`Sarek_matrix.run`; the automatic path declines: owner rule, untested = opt-in) | compiler-output: NVRTC sm_80 PTX has the u8 `wmma`; not executed: ZLUDA rejects `wmma.*` and unsigned 8-bit `mma` (`specs/zluda-mma-nvrtc13.md` F-1), so ZLUDA devices are declined; no NVIDIA hardware |
 | CUDA/PTX | none | none (no coopmat lowering) | by construction |
-| Metal | none | f16 operands (f16×f16+f32→f32) on 8×8×8 fragments, float opt-ins only; **integer declined: no integer `simdgroup_matrix`** | codegen: compiler-output (golden on tartarus); interpreter: executed (`test_matrix_fragment`); Apple M4 (macOS 15, 2026-10-12): executed, `test_matrix_rewrite_metal` passes, bit-identical to the original, the interpreter and the host chain; bench 9 pairs, f16 GEMM, rewrite off vs on: n=512 910 vs 189 us (4.81x), n=1024 6802 vs 966 us (7.04x), n=2048 53785 vs 7294 us (7.37x), load 2.6 with a co-running download |
+| Metal | none | f16 operands (f16×f16+f32→f32) on 8×8×8 fragments, float opt-ins only; **integer declined: no integer `simdgroup_matrix`** | codegen: compiler-output (golden on the RX 7900 XTX workstation); interpreter: executed (`test_matrix_fragment`); Apple M4 (macOS 15, 2026-10-12): executed, `test_matrix_rewrite_metal` passes, bit-identical to the original, the interpreter and the host chain; bench 9 pairs, f16 GEMM, rewrite off vs on: n=512 910 vs 189 us (4.81x), n=1024 6802 vs 966 us (7.04x), n=2048 53785 vs 7294 us (7.37x), load 2.6 with a co-running download |
 | OpenCL, Native | none | none | unchanged |
 | Interpreter | all | unchanged (+ 64-lane layouts checkable) | executed |
 
@@ -252,10 +252,9 @@ the rewritten IR is physically stable and hits `Execute`'s launch memo (#424).
   `Sarek_matrix_rewrite` (plan: preconditions, region, rewritten IR);
   FR-005 `Sarek_matrix.run`; FR-006 tests above; FR-007 bench + results here.
 
-## Results (tartarus, 2026-10-11)
+## Results (the RX 7900 XTX workstation, 2026-10-11)
 
-RX 7900 XTX (gfx1100), ROCm 7.2.4, GPU shared with other agents. Logs:
-`spoc-pipeline-logs/matrix-pattern/pr2-*`.
+RX 7900 XTX (gfx1100), ROCm 7.2.4, GPU shared with other agents. Logs: not published.
 
 **Correctness.** `sarek/tests/e2e/test_matrix_rewrite.exe`: int32, six kernels
 (2-D, 1-D quotient, 1-D and 2-D short launches, transposed A and B, batched
@@ -313,6 +312,6 @@ Measured and kept: padding shared rows by 16 bytes (no change within noise);
 measured and reverted: steps of 32/64 per barrier pair (slower: fewer resident
 blocks). Measured and kept (2026-10-11, C-42): B staged transposed and loaded
 column-major, 8-element staging groups; outputs bit-identical
-(`spoc-pipeline-logs/pkgF/F2-bits-c41-vs-c42.txt`), staged kernels 1.3–3.5×
+(raw output not published), staged kernels 1.3–3.5×
 faster (f32/f16 256×3072×3072 659 → 269 µs, int32 2664 → 766 µs;
-`spoc-pipeline-logs/pkgF/F2-bench-matrix-rewrite-c42-summary.txt`).
+raw output not published).

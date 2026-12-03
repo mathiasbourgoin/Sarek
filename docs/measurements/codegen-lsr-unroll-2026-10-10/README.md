@@ -4,14 +4,14 @@ Spec: `specs/codegen-lsr-unroll.md`.
 
 ## Conditions
 
-- tartarus: Ryzen 9 7950X, RX 7900 XTX (gfx1100), ROCm 7.2 (HIP 7.2.53211,
+- RX 7900 XTX workstation: Ryzen 9 7950X, RX 7900 XTX (gfx1100), ROCm 7.2 (HIP 7.2.53211,
   AMD clang 22.0.0git), Linux 7.1.2-3-cachyos, 2026-10-10 21:50–21:53 CEST.
 - The machine was shared: load average 12–17 from other jobs during the runs.
   Repeated runs of one configuration differ by up to 30 % (see the raw
   summaries). A difference is claimed only when the ranges of the per-run
   medians of the two configurations do not overlap (e.g. lsr q5_K hot: main
   30.1–38.9, branch 23.4–24.3 µs).
-- ladon (Apple M4, macOS) for the Metal and Apple OpenCL e2e only.
+- a Mac mini M4 (Apple M4, macOS) for the Metal and Apple OpenCL e2e only.
 
 ## Benchmark: a downstream engine's `bench/kbench.exe`
 
@@ -88,9 +88,9 @@ runtime code object):
 
 ## Correctness
 
-- `e2e-tartarus.txt`, `e2e-ladon.txt`: `test_lsr_unroll.exe` on every device
+- `e2e-rx7900xtx.txt`, `e2e-mac-mini-m4.txt`: `test_lsr_unroll.exe` on every device
   (HIP ×2, CUDA/PTX through ZLUDA ×2, OpenCL ×2, Vulkan ×2, Native,
-  Interpreter ×2; Metal, Apple OpenCL, Native, Interpreter on ladon). All
+  Interpreter ×2; Metal, Apple OpenCL, Native, Interpreter on the Mac mini M4). All
   pass.
 - A mutation (CUDA spelling with a signed cast) makes `lsr32`/`expr` fail on
   both HIP devices (427/768 and 396/768 rows), so the e2e is not vacuous.

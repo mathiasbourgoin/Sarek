@@ -3,7 +3,7 @@ name: roster-spec
 type: spec
 status: live
 feature: Epilogue fusion of element-wise consumers in the launch window
-brief: /mnt/ssd-external-2to/spoc-pipeline-logs/dynamic-fusion/intake.md
+brief: internal design note (not published)
 date: 2026-10-11
 version: 1.0.0
 ---

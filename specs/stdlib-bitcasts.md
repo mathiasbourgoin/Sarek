@@ -109,7 +109,7 @@ As a maintainer, I want the per-backend spellings pinned and compiled by the gat
 
 ## Acceptance Criteria
 
-- AC-1 [US-1]: decode + record kernels on Native, Interpreter, HIP, OpenCL, Vulkan, PTX (ZLUDA, if it enumerates), Metal (ladon) → all rows PASS.
+- AC-1 [US-1]: decode + record kernels on Native, Interpreter, HIP, OpenCL, Vulkan, PTX (ZLUDA, if it enumerates), Metal (the Mac mini M4) → all rows PASS.
 - AC-2 [US-2, US-3]: encode + roundtrip on the same devices → all rows PASS with the expectations in US-2.
 - AC-3 [US-5, C-1]: unit test: templates for both registrations and the five source backends' spellings → pass; Metal never `as_float`.
 - AC-4 [US-4, C-9, C-12]: unit test: off-path call refused on GLSL/WGSL/PTX; arity 2 refused on all six codegens → pass.
@@ -125,7 +125,7 @@ As a maintainer, I want the per-backend spellings pinned and compiled by the gat
 
 ## Runnable Checks
 
-- CHECK-1 [AC-1, AC-2]: `dune exec sarek/tests/e2e/test_int32_bitcasts.exe` (tartarus; with `LD_LIBRARY_PATH=$HOME/opt/zluda` for PTX; on ladon for Metal) → exit 0, every device PASS.
+- CHECK-1 [AC-1, AC-2]: `dune exec sarek/tests/e2e/test_int32_bitcasts.exe` (the RX 7900 XTX workstation; with `LD_LIBRARY_PATH=$HOME/opt/zluda` for PTX; on the Mac mini M4 for Metal) → exit 0, every device PASS.
 - CHECK-2 [AC-3, AC-4]: `dune exec sarek/tests/unit/test_int32_bitcasts_codegen.exe` → exit 0.
 - CHECK-3 [AC-5]: `dune build @sarek/tests/unit/runtest @sarek/tests/codegen_golden/runtest @sarek/tests/downstream/runtest` → exit 0.
 

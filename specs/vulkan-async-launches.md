@@ -3,7 +3,7 @@ name: roster-spec
 type: spec
 status: live
 feature: Asynchronous, batched kernel launches on Vulkan
-brief: /mnt/ssd-external-2to/spoc-pipeline-logs/pkgH/H5a-vulkan-async-launches.md
+brief: internal design note (not published)
 date: 2026-10-12
 version: 1.0.0
 ---
@@ -98,7 +98,7 @@ established), the issue stays open, and
 
 ## Evidence
 
-Logs under `/mnt/ssd-external-2to/spoc-pipeline-logs/pkgH/`:
+Run labels (the raw logs are not published):
 
 - `H5a-before-async-launches.txt`: the new tests on the unchanged code; the
   batching test and the deferred-failure test fail, the ordering tests pass.
