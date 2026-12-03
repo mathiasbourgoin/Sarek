@@ -417,7 +417,17 @@ let test_define_supplies_keyword () =
         (opt ^ " bypasses")
         true
         (D.bypasses ~options:[opt] ~source:src ()))
-    ["-DX=__asm__"; "-DX=asm"; "-DHI=__has_include"; "-DP=a##b"] ;
+    [
+      "-DX=__asm__";
+      "-DX=asm";
+      "-DHI=__has_include";
+      "-DP=a##b";
+      "-DX=1\n#include \"f\"";
+    ] ;
+  Alcotest.(check bool)
+    "-D as a separate word bypasses"
+    true
+    (D.bypasses ~options:["-D"; "X=__asm__"] ~source:src ()) ;
   Alcotest.(check bool)
     "keyword through HIPRTC_COMPILE_OPTIONS_APPEND bypasses"
     true
