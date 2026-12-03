@@ -25,7 +25,6 @@ depends: [
   "yojson" {with-test}
   "alcotest" {with-test}
   "qcheck-core" {with-test}
-  "bisect_ppx" {with-test}
   "odoc" {with-doc}
 ]
 build: [

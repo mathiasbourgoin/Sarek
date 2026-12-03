@@ -35,8 +35,7 @@ IR types, and plugin registration interface.
 Install sarek for the full runtime and DSL.")
  (depends
   (ocaml (>= 5.4.0))
-  (ctypes (>= 0.24.0))
-  (bisect_ppx :with-test)))
+  (ctypes (>= 0.24.0))))
 
 ; Sarek: full runtime, DSL, PPX, stdlib, and CPU backends
 (package
@@ -60,8 +59,7 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (js_of_ocaml-ppx (>= 6.0.0))
   (yojson :with-test)
   (alcotest :with-test)
-  (qcheck-core :with-test)
-  (bisect_ppx :with-test)))
+  (qcheck-core :with-test)))
 
 ; CUDA backend plugin
 (package

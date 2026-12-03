@@ -1,0 +1,23 @@
+# `git archive` (and so the GitHub release tarball opam builds from) leaves out
+# what no package needs to build, install or run `@runtest`. Everything not
+# listed here ships: the package sources, `dune-project`, the `.opam` files, the
+# root `dune`, `tools/` (package sarek-tools) and `gh-pages/` (read by
+# sarek/tests/doc_snippets). Check with:
+#   git archive --format=tar HEAD | tar -t
+.gitattributes export-ignore
+.gitignore export-ignore
+.dockerignore export-ignore
+.github export-ignore
+ci export-ignore
+Dockerfile export-ignore
+Makefile export-ignore
+CONTRIBUTING.md export-ignore
+COVERAGE.md export-ignore
+benchmarks export-ignore
+docs export-ignore
+formal export-ignore
+kb export-ignore
+notebooks export-ignore
+schema export-ignore
+scripts export-ignore
+specs export-ignore

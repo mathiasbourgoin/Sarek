@@ -4,8 +4,20 @@ This project uses [bisect_ppx](https://github.com/aantron/bisect_ppx) for code c
 
 ## Requirements
 
+bisect_ppx is not a dependency of the opam packages: the newest release on
+opam-repository does not solve on OCaml 5.4, and it only matters when building
+with `--instrument-with bisect_ppx`. Install it yourself before measuring:
+
 - bisect_ppx 2.8.3.1~alpha-repo (for OCaml 5.4 compatibility)
 - Installed from the opam alpha repository: https://github.com/kit-ty-kate/opam-alpha-repository
+
+```bash
+opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git
+opam install bisect_ppx
+```
+
+The coverage scripts stop with an error if `bisect_ppx` or `bisect-ppx-report`
+is missing from the environment.
 
 ## Setup
 

@@ -16,7 +16,6 @@ depends: [
   "dune" {>= "3.15"}
   "ocaml" {>= "5.4.0"}
   "ctypes" {>= "0.24.0"}
-  "bisect_ppx" {with-test}
   "odoc" {with-doc}
 ]
 build: [
