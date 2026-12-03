@@ -32,6 +32,22 @@ The bracketed index is the device id used by `-d <id>` below. Note that the *sam
 physical GPU usually appears more than once — once per framework that can drive it (e.g.
 OpenCL and Vulkan).
 
+## Which device is the default?
+
+`Device.init ()` enumerates the devices of every default backend, in this order: CUDA, HIP,
+OpenCL, Vulkan, Metal, Native, Interpreter (`Device.default_frameworks`). Pass
+`~frameworks:["OpenCL"; "Native"]` to the first call to choose another set.
+`Runtime.init_device ()` and `Runtime.all_devices ()` use the same default; without a
+`?framework` argument they find HIP, Vulkan and Metal devices too, and a machine with no GPU gets
+a Native CPU device instead of the failure "No GPU device available".
+
+`Device.best ()`, and so `Runtime.init_device ()`, returns the first CUDA device; if there is
+none, the first OpenCL device (a CPU runtime counts); if there is none, the first device
+enumerated. It does not look at whether a device is a GPU, so on a machine with a HIP or Vulkan
+GPU and a CPU-only OpenCL runtime it returns the OpenCL CPU device
+([#600](https://github.com/mathiasbourgoin/Sarek/issues/600)). To get a particular backend,
+pick it yourself, for example `Device.by_framework "HIP"`.
+
 ## Disable backends with environment variables
 
 Set any of these to `1` to keep that backend from registering at all. This is the
@@ -94,9 +110,9 @@ dune exec sarek/tests/e2e/test_vector_add.exe -- --vulkan
 dune exec sarek/tests/e2e/test_vector_add.exe -- -d 2
 ```
 
-> Tip: when several frameworks expose the same GPU, the *default* device is usually the
-> first GPU found (often the OpenCL view). Use `--vulkan` or `-d <id>` to target a
-> different framework for the same hardware.
+> Tip: when several frameworks expose the same GPU, the default device (see
+> [above](#which-device-is-the-default)) is the OpenCL view if there is no CUDA device. Use
+> `--vulkan` or `-d <id>` to target a different framework for the same hardware.
 
 ## See also
 

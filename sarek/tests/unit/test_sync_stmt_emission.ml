@@ -163,7 +163,7 @@ let check_warp_barrier_not_callable () =
     true
     (Sarek_core_primitives.is_core_primitive "block_barrier")
 
-(** The COUNT, not just the one absent name. README.md's "Warp primitives are
+(** The COUNT, not just the one absent name. docs/ptx-emitter.md's "Warp primitives are
     emitted but not reachable from kernel source" bullet states that the front
     end declares three synchronising intrinsic names, and it previously said
     four -- it had copied the four-element refusal-guard list in
@@ -172,7 +172,7 @@ let check_warp_barrier_not_callable () =
     above would not have caught it: absence of one name says nothing about the
     size of the set. So enumerate the table and pin the set exactly. Adding or
     removing a sync/fence primitive fails here and names the diff, which is the
-    prompt to update that README bullet in the same commit.
+    prompt to update that bullet in the same commit.
 
     Categories rather than a name whitelist, so that a newly added fence is
     caught by this guard instead of quietly satisfying it. *)

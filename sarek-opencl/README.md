@@ -771,10 +771,15 @@ sudo apt-get install intel-opencl-icd
 # Install ROCm or Adrenalin drivers from AMD website
 ```
 
-### Install from source
+### Install
 
 ```bash
-# Sarek is not yet published to opam: build from source
+opam install sarek sarek-opencl
+```
+
+To build from a clone of the repository instead:
+
+```bash
 git clone https://github.com/mathiasbourgoin/Sarek.git
 cd Sarek
 opam install . --deps-only

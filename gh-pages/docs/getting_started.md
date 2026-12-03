@@ -5,23 +5,30 @@ title: Getting Started with Sarek
 
 # Getting Started with Sarek
 
-Sarek is a high-performance framework for GPGPU programming in OCaml. It allows you to write kernels directly in OCaml syntax and execute them on various backends including CUDA, OpenCL, Vulkan, and Metal.
+Sarek is a high-performance framework for GPGPU programming in OCaml. It allows you to write kernels directly in OCaml syntax and execute them on various backends including CUDA, HIP, OpenCL, Vulkan, and Metal.
 
 ## Installation
 
-### Prerequisites
+### With opam
 
-- **OCaml**: 5.4.0+ (required for effects and domains support)
-- **Dune**: 3.15+
-- **GPU Drivers** (optional):
-  - **CUDA**: NVIDIA drivers + CUDA Toolkit
-  - **OpenCL**: OpenCL runtime (Intel NEO, ROCm, etc.)
-  - **Vulkan**: Vulkan SDK + glslangValidator
-  - **Metal**: macOS 10.13+ (included with Xcode)
+```bash
+opam install sarek                 # the DSL, the runtime and the CPU backends
+opam install sarek-opencl          # add the backends you need
+opam install sarek-tools           # sarek-device-info
+```
 
-### Installing from Source
+The GPU backends are separate packages: `sarek-cuda` (CUDA/PTX and CUDA/C), `sarek-hip` (AMD,
+ROCm), `sarek-opencl`, `sarek-vulkan` and `sarek-metal`. `sarek-web`, optional, holds the
+WebGPU/JS backend and the transpiler. The Native (parallel CPU) and Interpreter backends are in
+`sarek` and need nothing else. See [Supported API and stability](supported_api.html) for how
+the packages relate and how versions are numbered.
 
-Sarek is not yet in the official opam repository. Install from source:
+You need OCaml 5.4.0 or later and Dune 3.15 or later. A GPU SDK is not needed to build:
+the backends open their driver libraries when the program runs, and a backend whose driver is
+missing does not register. What each backend needs on the machine that runs the program is
+listed in [GPU Driver Setup](gpu_setup.html).
+
+### From source
 
 ```bash
 # Clone the repository
@@ -29,16 +36,17 @@ git clone https://github.com/mathiasbourgoin/Sarek.git
 cd Sarek
 
 # Install dependencies
-opam install . --deps-only -y
+opam install . --deps-only --working-dir -y
 
 # Build
 dune build
 
 # Optional: install locally in your opam switch
-opam install .
+opam install . --working-dir
 ```
 
-GPU backends (CUDA, OpenCL, Vulkan, Metal) are automatically detected and enabled based on available drivers and SDKs on your system.
+The GPU backends (CUDA, HIP, OpenCL, Vulkan, Metal) are detected when the program runs, from the
+drivers on the machine.
 
 ## Your First Kernel: Vector Addition
 
@@ -196,7 +204,9 @@ SPOC_DISABLE_GPU=1 dune exec ./my_program.exe
 - **[Examples](../examples/)** - Learn through practical examples (vector add, matrix multiply, reduction, transpose, mandelbrot)
 - **[Concepts](concepts.html)** - Understand Sarek's design and programming model
 - **[Benchmarks](../benchmarks/)** - See performance data across different GPUs and backends
-- **[Backends](backends.html)** - Learn about CUDA, OpenCL, Vulkan, Metal, and WebGPU/WGSL support
+- **[Backends](backends.html)** - Learn about CUDA, HIP, OpenCL, Vulkan, Metal, and WebGPU/WGSL support, and how each is tested
+- **[Supported API and stability](supported_api.html)** - Which modules you can rely on in this preview release
+- **[Known limitations](known_limitations.html)** - Open issues that can affect results
 - **[API Documentation](../spoc_docs/index.html)** - Complete API reference
 - **[Try it in the browser](../playground.html)** - Live kernel transpiler (no install needed)
 - **[Interactive Learn course](../learn/)** - Run kernels on your GPU straight from the page

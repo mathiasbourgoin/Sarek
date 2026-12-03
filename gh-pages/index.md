@@ -13,7 +13,7 @@ layout: index
   </div>
   <div class="feature-item">
     <h3>Modern Architecture</h3>
-    <p>Optimized for OCaml 5 with support for <strong>CUDA</strong>, <strong>OpenCL</strong>, <strong>Vulkan</strong>, <strong>Metal</strong>, and parallel CPU execution via Domains.</p>
+    <p>Optimized for OCaml 5 with support for <strong>CUDA</strong>, <strong>HIP</strong>, <strong>OpenCL</strong>, <strong>Vulkan</strong>, <strong>Metal</strong>, and parallel CPU execution via Domains.</p>
   </div>
 </div>
 
@@ -30,14 +30,13 @@ Sarek has been recently modernized to leverage the latest OCaml features and mod
 
 ## Quick Start
 
-Sarek is not yet in the official opam repository. Install from source:
+Sarek is a preview release of an API that is still moving: see [Supported API and stability](docs/supported_api.html). Install it with opam, plus the backend packages you need:
 
 ```bash
-git clone https://github.com/mathiasbourgoin/Sarek.git
-cd Sarek
-opam install . --deps-only -y
-dune build
+opam install sarek sarek-opencl sarek-tools   # DSL and CPU backends, OpenCL, sarek-device-info
 ```
+
+No GPU SDK is needed to build: backends open their drivers when the program runs. To build from a clone instead, see [Getting Started](docs/getting_started.html#from-source).
 
 Check out the [Getting Started](docs/getting_started.html) guide to write your first GPU kernel in minutes, browse the [Examples](examples/) to see common patterns, or try the [Playground](playground.html) to transpile kernels live in your browser.
 

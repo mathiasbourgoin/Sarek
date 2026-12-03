@@ -135,6 +135,19 @@
   `e2e-mac-mini-m4.txt` and
   `docs/measurements/metal-runtime-lock-2026-10-12/r24-mac-mini-m4.txt`).
   `dune-project` and `.gitignore` comments were shortened; no functional line changed.
+- Documentation for the first opam release (#595, #597). The README now starts with an opam
+  installation section, a quick start (the program is compiled by `doc_snippets`), a table of what
+  CI runs per backend and on which hardware backends were run by hand, the supported API with the
+  versioning policy (release dates `YYYYMMDD`, no compatibility promise, breaking changes of the
+  supported modules listed here), and the known limitations. New site pages: Supported API and
+  stability, Known limitations, GPU Driver Setup. The backends page now includes HIP and the
+  CUDA/PTX and CUDA/C split, and says how each backend is tested; the device selection page
+  explains `Device.best` and that `Runtime.init_device ()` discovers every default backend
+  (#518, #600). Every "not yet on opam" statement is replaced by opam instructions. The
+  implementation notes and the PTX emitter notes moved from the README to
+  `docs/implementation-notes.md` and `docs/ptx-emitter.md`; the CUDA and AMD setup text moved to
+  GPU Driver Setup. The FAQ no longer says Windows should work or that kernels match hand-written
+  CUDA performance. The dead opengpu.net link is removed.
 
 ## 2026-11
 
