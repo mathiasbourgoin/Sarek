@@ -16,7 +16,8 @@
   include-path or toolchain environment variable, or a source that may include or embed a
   file: the whole word `include`, `import` or `embed` outside a plain `#include <header>`,
   `include_next`, `include_alias`, `__has_include`, `__has_embed`, `incbin`, a trigraph, or
-  inline assembly with a non-empty template. An identity that cannot be read turns it off.
+  inline assembly with a non-empty template, or token pasting; `-D` values are checked with
+  the source. An identity that cannot be read turns it off.
   `SAREK_DISK_CACHE=0` turns it off.
   With comgr's own cache warm (the ROCm default) the gain is about 10 ms per kernel on an
   RX 7900 XTX (provisional). `Hip_rtc.hiprtc_options` is now pure; its fast-math warning is
