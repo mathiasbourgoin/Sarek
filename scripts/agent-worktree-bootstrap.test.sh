@@ -301,7 +301,7 @@ expect "rejects an empty --root" 2 "--root must not be empty" -- \
   bash "$SCRIPT" --agent tester --project "$SOLO" --root ''
 
 echo "== 15. no machine-specific default root (F11)"
-if grep -q '/mnt/ssd-external-2to' "$SCRIPT"; then
+if grep -q '/mnt/s[s]d-external-2to' "$SCRIPT"; then
   bad "script still hardcodes a single workstation's mount as a default"
 else
   ok "no hardcoded machine-specific path in the script"

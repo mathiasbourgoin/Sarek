@@ -36,10 +36,10 @@ Evidence tiers: *executed* (on a named device and toolchain), *compiler-output*,
 
 | backend | SCoopmat before | after | evidence tier |
 |---|---|---|---|
-| HIP | WMMA (gfx11) | unchanged | executed on RX 7900 XTX gfx1100, hipcc/hiprtc ROCm 7.2.4 (`test_coopmat_hip_e2e` re-run after the `Sarek_gemm.Coopmat` refactor, `/mnt/ssd-external-2to/spoc-pipeline-logs/pkgH/H3-tlreview-test_coopmat_hip_e2e.txt`, PASS on the reviewed branch head) |
+| HIP | WMMA (gfx11) | unchanged | executed on RX 7900 XTX gfx1100, hipcc/hiprtc ROCm 7.2.4 (`test_coopmat_hip_e2e` re-run after the `Sarek_gemm.Coopmat` refactor, PASS on the reviewed branch head; raw output not published) |
 | CUDA | lowered (`nvcuda::wmma`), compile-only | unchanged | unchanged |
 | Vulkan | GLSL coopmat (integer) | unchanged | unchanged |
-| Metal | refused; scalar f16 refused | scalar f16 lowered; `simdgroup_matrix` 8x8x8 `f16*f16+f32->f32` lowered; every other configuration refused with a reason | codegen: compiler-output (goldens on tartarus); numerics: executed on Apple M4, macOS 15 (see Status; executed on Apple M4, macOS 15) |
+| Metal | refused; scalar f16 refused | scalar f16 lowered; `simdgroup_matrix` 8x8x8 `f16*f16+f32->f32` lowered; every other configuration refused with a reason | codegen: compiler-output (goldens on the RX 7900 XTX workstation); numerics: executed on Apple M4, macOS 15 (see Status; executed on Apple M4, macOS 15) |
 | OpenCL | absent | absent, refusal names the reason (below) | by-construction (clinfo, 2026-10-12) |
 | Native | not a coopmat backend | unchanged | unchanged |
 | Interpreter | executes (`f16*f16+f32->f32` after the opt-in) | unchanged: it is the oracle | executed |
@@ -152,7 +152,7 @@ hardware from the source this generator emits. Neither needs an opt-in to genera
 `Sarek_coopmat.accept_relaxed_accumulation` for the float configuration stays
 (see above).
 
-Evidence (Apple M4, macOS 15, ladon, 2026-10-12T05:58Z, load 3.6): run on the branch head after the opt-in removal, raw output `/mnt/ssd-external-2to/spoc-pipeline-logs/pkgH/H3-ladon-after.txt`; the `e2e-metal` alias passed (exit 0).
+Evidence (Apple M4, macOS 15, the Mac mini M4, 2026-10-12T05:58Z, load 3.6): run on the branch head after the opt-in removal (raw output not published); the `e2e-metal` alias passed (exit 0).
 
 | check | result |
 |---|---|
@@ -161,10 +161,9 @@ Evidence (Apple M4, macOS 15, ladon, 2026-10-12T05:58Z, load 3.6): run on the br
 | `test_metal_f16_narrowing_e2e`: Sarek-generated f16, 63488 finite values, `f16(x*1.1)` and `f16(f16(x*1.1)+1000)` bit-equal to the interpreter and the model; `const` control differs on 2912 and 620 inputs (host-computed), `demoted` control red | PASS. Metal = model and Metal = interpreter 0/63488 on both shapes; `demoted` control 33088 / 7181 and `const` 2912 / 620 differ |
 | `bench_metal_coopmat_gemm 7 5` (load 2.8; scalar baseline is f32 operands) | median us (GFLOP/s) [min-max], n=512: coopmat 4x4/w1 194.6 (1379) [169.0-273.2], 2x2/w2 214.0 (1254), 1x1/w4 391.8 (685), scalar 731.0 (367); n=1024: 704.0 (3050) [699.2-725.8], 891.4 (2409), 1847.4 (1162), scalar 3551.2 (605); n=2048: 5107.4 (3364) [5088.4-5205.2], 7121.2 (2413), 14532.2 (1182), scalar 27986.6 (614) |
 
-What was verified on tartarus: the generated MSL (goldens), the capability rule
+What was verified on the RX 7900 XTX workstation: the generated MSL (goldens), the capability rule
 (pure test), the Interpreter, the host half of the f16 test (interpreter = model,
-controls red), and HIP/CUDA unchanged (logs `H3-*`, `H3f-*` under
-`spoc-pipeline-logs/pkgH/`). Hardware behaviour of the configuration also has
+controls red), and HIP/CUDA unchanged (raw logs not published). Hardware behaviour of the configuration also has
 the Apple M4 probes of 2026-07-27 (design document §2).
 
 ### How to re-run on a Mac

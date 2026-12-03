@@ -1,5 +1,5 @@
 dim. 11 oct. 2026 16:27:00 CEST
-tartarus 7950X iGPU, ROCm 7.2, load avg: 81.67 81.16 80.85
+RX 7900 XTX workstation, Ryzen 9 7950X iGPU, ROCm 7.2, load avg: 81.67 81.16 80.85
 AMD Ryzen 9 7950X 16-Core Processor hipMalloc copy(r+w) 512 MiB: 41.021 ms, 26.2 GB/s
 AMD Ryzen 9 7950X 16-Core Processor hipMalloc copy(r+w) 512 MiB: 48.431 ms, 22.2 GB/s
 AMD Ryzen 9 7950X 16-Core Processor hipMalloc copy(r+w) 512 MiB: 42.214 ms, 25.4 GB/s

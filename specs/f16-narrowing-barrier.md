@@ -188,13 +188,13 @@ this bound (`test_hip_f16_single_rounding`).
 
 ## 5. Evidence
 
-Machine: tartarus, RX 7900 XTX (gfx1100, hip:0), ROCm 7.2.4, 2026-10-11. Logs
-in `/mnt/ssd-external-2to/spoc-pipeline-logs/pkgF/` (`F3-*`).
+Machine: an RX 7900 XTX workstation, RX 7900 XTX (gfx1100, hip:0), ROCm 7.2.4, 2026-10-11. Logs
+not published.
 
 | What | Where | Result |
 |---|---|---|
 | Host proof of T1 (every binary16 × every int8/uint8, with the sign restoration; Q6_K triple products) and T2 (every binary16 against 128 others, ±), with a control | `sarek/tests/codegen_golden/test_f16_narrowing_theorem.ml` | all agree; control f16(x·1.1f) 2912/63488 differ |
-| T2 exhaustively: all 63488² = 4 030 726 144 pairs of finite binary16 values, `+` and `−` (independent review; C with `_Float16`: `spoc-pipeline-logs/pkgF/scratch-F3-review/t2.c`, `t2-out.txt`) | outside the repository | 0 and 0 disagree; control x·1.1 1794 |
+| T2 exhaustively: all 63488² = 4 030 726 144 pairs of finite binary16 values, `+` and `−` (independent review; C with `_Float16`; program and output not published) | outside the repository | 0 and 0 disagree; control x·1.1 1794 |
 | Analysis vs reference evaluation, 4000 random expressions × 200 inputs, int leaves from three independent inputs | `test_f16_narrowing_property.ml` | 0 failures; 470 before the review fixes; with the sign rule removed, 2628 |
 | Which narrowings keep the barrier | `test_f16_narrowing_golden.ml` | 26 cases |
 | hip:0 vs f32-then-f16 model, bit for bit, ~16M values each: binary16 sums, byte products/sums, differences of bytes times a byte, Q8_0 and Q6_K signed products; Q4_K and a bitcast round trip keep 4 barriers | `sarek-hip/test/test_hip_f16_narrowing_exact.ml` | 0 differ each; Q8_0 without the sign restoration: 31999 differ, all ±0; before the review fixes: differences 4194240 (±0), bitcast 132 |

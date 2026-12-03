@@ -75,6 +75,18 @@
   channel closing on exceptions were already done. Test:
   `sarek/framework/test/test_framework_cache.ml`.
 
+### Changed
+
+- Documentation and tracked comments no longer carry personal machine names,
+  home-directory or scratch paths, or references to unpublished raw logs (#598).
+  Machines are described by hardware (an RX 7900 XTX workstation, a Mac mini M4);
+  claims whose evidence is an unpublished log now say the raw output is not
+  published. Three measurement files were renamed by hardware
+  (`docs/measurements/codegen-lsr-unroll-2026-10-10/e2e-rx7900xtx.txt`,
+  `e2e-mac-mini-m4.txt` and
+  `docs/measurements/metal-runtime-lock-2026-10-12/r24-mac-mini-m4.txt`).
+  `dune-project` and `.gitignore` comments were shortened; no functional line changed.
+
 ## 2026-11
 
 ### Fixed
@@ -499,7 +511,7 @@
   (an out-of-range index still reaches `Vector.get`/`Vector.set` and raises their `Invalid_argument`);
   a store still marks the device copy stale as `Vector.set` does. Other element types and
   non-Bigarray storage keep the accessor path. Not changed: superstep handling, arithmetic.
-  `bench_native_matvec` native, median of 15, alternating, tartarus load about 1: row 55.5 ms to
+  `bench_native_matvec` native, median of 15, alternating, RX 7900 XTX workstation load about 1: row 55.5 ms to
   29.5 ms, wave 189 ms to 140 ms, copy 4.0 ms to 2.9 ms; checksums identical.
   One observable difference: a float32/int32 vector argument with Bigarray host storage in `Stale_CPU` is now
   downloaded when the launch arguments are built, even if the kernel never reads it (it becomes
@@ -593,9 +605,7 @@
   `reason="..."` holds only the program's reasons. Revoking `accumulation-order` (the closest
   to the old `SAREK_MATRIX_REWRITE=exact` for float paths) makes an explicit cooperative-matrix
   kernel fail at launch, with a refusal that says it is revoked by `SAREK_OPT_DISABLE`.
-  Real lines from a run on an AMD RX 7900 XTX (HIP, `SAREK_EXPLAIN=1`; raw capture:
-  `spoc-pipeline-logs/policy-impl/m3-r2-explain-sample-hip.txt` on the owner machine; the
-  CUDA/PTX line is from ZLUDA on the same card, `m3-r2-e2e-zluda.txt`):
+  Real lines from a run on an AMD RX 7900 XTX (HIP, `SAREK_EXPLAIN=1`; raw capture not published; the CUDA/PTX line is from ZLUDA on the same card):
 
   ```text
   sarek-explain sarek_kern HIP:0 window applied exact
@@ -628,21 +638,20 @@
   ..., staged, 8x8x8 ..."`, the integer refusal ("Metal has no integer simdgroup_matrix"),
   `coopmat-gate` and `gen:metal unroll` lines; with `SAREK_OPT_DISABLE=window,matrix` the
   rewrite assertions of `test_metal_matrix_rewrite` fail with "disabled (SAREK_OPT_DISABLE)",
-  as expected (raw: `spoc-pipeline-logs/policy-impl/ladon/sarek-policy-m3-*.txt`, owner
-  machine).
+  as expected (raw output not published).
 
 - Vulkan host-memory import (`alloc_pinned`, `register_host`, from #493) is now an explicit opt-in
   (`SPOC_VULKAN_HOST_IMPORT=1`) and is refused on AMD drivers even then
   (`Vulkan_host_import_policy`). On a refused device `VK_EXT_external_memory_host` is not
   enabled and both entry points raise `Feature_not_supported` with the reason. Reason (#503):
-  on tartarus (RX 7900 XTX, RADV, Linux 7.1.2-3-cachyos, amdgpu 3.64.0) imports were followed
+  on an RX 7900 XTX workstation (RX 7900 XTX, RADV, Linux 7.1.2-3-cachyos, amdgpu 3.64.0) imports were followed
   by a kernel NULL dereference in `amdgpu_hmm_invalidate_gfx`, hit by `kcompactd` migrating
   the imported anonymous pages, after which processes stayed in uninterruptible sleep until
   reboot. Not reproduced here, on purpose; the cause is in the driver, SPOC's import was the trigger.
   Test: `test_vulkan_host_import_policy` (pure decision table, and on a device the default refusal).
 - Vulkan launch batching (#491) is the default again, on every driver including AMD:
   `SPOC_VULKAN_BATCH` defaults to 32; `SPOC_VULKAN_BATCH=1` (submit and wait at every launch) is
-  the fallback switch. It had been made opt-in because of #504: on tartarus (RX 7900 XTX, RADV,
+  the fallback switch. It had been made opt-in because of #504: on an RX 7900 XTX workstation (RX 7900 XTX, RADV,
   Linux 7.1.2-3-cachyos) `test_vulkan_async` produced GPU write page faults (`gfxhub`,
   0x8001000c0000-0x8001000c3000) and two gfx ring timeouts and resets while reporting success.
   **The cause of #504 is unconfirmed and the issue stays open.** Evidence for restoring: the
@@ -725,8 +734,7 @@
   bit-identical to the original kernel, the interpreter and the host chain, with
   controls rejected; `bench_metal_matrix_rewrite` (9 interleaved pairs, batch 5,
   load 2.6): off 910 / 6802 / 53785 us against on 189 / 966 / 7294 us at
-  n = 512 / 1024 / 2048, 4.81x / 7.04x / 7.37x (raw:
-  `spoc-pipeline-logs/pkgH/H4b-ladon-bench.txt`).
+  n = 512 / 1024 / 2048, 4.81x / 7.04x / 7.37x (raw output not published).
 
 - Vulkan supports the memory API that HIP, CUDA and Metal had
   (H7 slice 1, `specs/vulkan-async-api.md`): device-only vectors, ranged
@@ -824,9 +832,7 @@
   | Metal | on, exact, while `Fp_exactness.is_exact "Metal"` | unchanged; refused if marked inexact even with the grant | executed on an Apple M4 (2026-10-12): `test_epilogue_exact` fused == unfused == Interpreter, 0 of 4099 differ in forwarding, shared and chain; `test_epilogue_metal_pragma` and `test_launch_window` pass |
   | Native, Interpreter, WebGPU | never fuse | never fuse | decision table, exhaustive (`test_sarek_policy_effective`) |
 
-  Raw logs: `spoc-pipeline-logs/policy-impl/m2-*.txt` and, for Metal,
-  `spoc-pipeline-logs/policy-impl/ladon/sarek-policy-m2r2-*.txt` (owner machine,
-  outside the repository). The bound on a contracting backend is
+  The raw logs are not published. The bound on a contracting backend is
   `|f - u| <= ulp(a*b)/2 + ulp(r)` (`specs/epilogue-fusion.md` FR-107), not "1
   ulp of the result": under cancellation of `a*b` and `c` it is many ulps of a
   small result. Also: (4) `Execute.Window.epilogue_on backend` now answers "can
@@ -912,7 +918,7 @@
   | Backend | Before | After | Evidence |
   |---|---|---|---|
   | HIP, CUDA, OpenCL, Vulkan | lock released (R-24) | unchanged | executed (RX 7900 XTX; CUDA via ZLUDA) |
-  | Metal | lock held during `waitUntilCompleted` | released | structural test on tartarus; behaviour executed on Apple M4, macOS 15 (ladon, 2026-10-12): the other domain completed 1000 minor GCs during a 199 ms wait, against 1 on origin/main 1808a9a5 (raw: `docs/measurements/metal-runtime-lock-2026-10-12/r24-ladon.txt`) |
+  | Metal | lock held during `waitUntilCompleted` | released | structural test on the RX 7900 XTX workstation; behaviour executed on Apple M4, macOS 15 (Mac mini M4, 2026-10-12): the other domain completed 1000 minor GCs during a 199 ms wait, against 1 on origin/main 1808a9a5 (raw: `docs/measurements/metal-runtime-lock-2026-10-12/r24-mac-mini-m4.txt`) |
   | Native, Interpreter | no blocking driver call | unchanged | by-construction |
 
 - CUDA kernel launches marshal all arguments into one 8-byte-slot block plus one
@@ -1098,7 +1104,7 @@
   build-option string and the source. A binary that is damaged, refused by the
   driver or fails to build is replaced by a source build and the entry is
   rewritten; a driver that returns no binary is not cached. Measured on
-  tartarus (provisional, load > 4): build of three decode-shaped kernels in a
+  the RX 7900 XTX workstation (provisional, load > 4): build of three decode-shaped kernels in a
   new process, Intel OpenCL CPU 91 / 33 / 42 ms -> 1.6 / 1.1 / 1.2 ms; rusticl
   (RX 7900 XTX) 7.7 / 3.8 / 5.3 ms -> 2.2 / 1.9 / 4.2 ms with Mesa's shader
   cache off, 1.8 / 0.8 / 0.9 -> 0.7 / 0.5 / 0.6 ms with it on. Output bits are
@@ -1127,7 +1133,7 @@
   matrix extension. Spec `specs/coopmat-metal-simdgroup.md`; tests
   `test_metal_coopmat_golden`, `test_metal_coopmat_probe`,
   `test_coopmat_metal_e2e` (Apple GPU), bench `bench_metal_coopmat_gemm`.
-  Executed on Apple M4 (ladon, macOS 15, 2026-10-12): `test_coopmat_metal_e2e`
+  Executed on Apple M4 (Mac mini M4, macOS 15, 2026-10-12): `test_coopmat_metal_e2e`
   PASS (all controls rejected) and `test_metal_f16_narrowing_e2e` PASS (0/63488
   against the interpreter and the model on both shapes); `test_metal_f16_narrowing_e2e` runs the Sarek-generated
   scalar f16 kernel over all 63488 finite binary16 values (both swept shapes,
@@ -1461,15 +1467,13 @@
   a staged group one `ds_store_b128`. Results are bit-identical; on an
   RX 7900 XTX the staged kernels are 1.3–3.5× faster (f32 as f16
   256×3072×3072: 659 → 269 µs; int32: 2664 → 766 µs; bf16: 1016 → 598 µs;
-  median of 5 interleaved runs,
-  `spoc-pipeline-logs/pkgF/F2-bench-matrix-rewrite-c42-summary.txt`) (C-42).
+  median of 5 interleaved runs; raw output not published) (C-42).
 
 - The direct size class of the launch-time matrix rewrite
   (`Sarek_matrix_direct`) accepts column-major A, B and C: each fragment is
   loaded or stored in its operand's own layout. A float16 GEMM with B stored
   transposed now takes it when aligned: 256×1024×3072 from 401 to 71 µs,
-  256×3072×3072 from 658 to 242 µs (RX 7900 XTX, median of 5 interleaved runs,
-  `spoc-pipeline-logs/pkgF/F2-bench-matrix-rewrite-c41-summary.txt`). The
+  256×3072×3072 from 658 to 242 µs (RX 7900 XTX, median of 5 interleaved runs; raw output not published). The
   CUDA/HIP fragment helpers take a 64-bit stride, so offset products no
   longer overflow `int` for strides above 2^31/15 elements.
 
@@ -1792,7 +1796,7 @@
   per argument. New `Execute.clear_launch_cache` drops the memo; backend
   cache clears and device teardown call it. Host cost per `run_vectors`
   launch on an RX 7900 XTX (`sarek-hip/test/bench_launch_overhead.exe`,
-  10 000 launches, no sync, tartarus, 2026-10-10, base beb81321 vs this
+  10 000 launches, no sync, the RX 7900 XTX workstation, 2026-10-10, base beb81321 vs this
   change): 3 arguments 11.4 -> 4.4 us, 10 arguments 17.4 -> 6.5 us. Native
   is unchanged (its launch cost is execution).
 
@@ -1835,7 +1839,7 @@
   ppx expansion. The registry is typed (a GADT shape key per slot, no `Obj`)
   and its reads are lock-free. That per-element call costs 11 ns against
   32 ns for the old `descriptor_by_name` on one domain, and 14-19 ns against
-  934 ns per call per domain with 8 domains calling at once (tartarus,
+  934 ns per call per domain with 8 domains calling at once (the RX 7900 XTX workstation,
   `taskset -c 2-9`, best of 5 x 2 000 000 calls, 2026-10-11). Tests:
   `test_tuple_native_descriptor`, `test_tuple_vec_registry`.
 

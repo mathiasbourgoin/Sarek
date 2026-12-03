@@ -16,7 +16,7 @@
  * caused by registering and VmPin. Then what a copy spanning two
  * registrations does. INFORMATION ONLY (alias e2e-hip-bench).
  *
- * Slow passes were seen at 8 GiB on tartarus and not in a 4 GiB run, so 8 is
+ * Slow passes were seen at 8 GiB on the RX 7900 XTX workstation and not in a 4 GiB run, so 8 is
  * the default; it needs about 9 GB of free RAM.
  *
  *   SPOC_BENCH_GIB=4 dune exec .../bench_hip_register_host.exe

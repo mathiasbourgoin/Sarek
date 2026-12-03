@@ -49,7 +49,7 @@ Build: `dune build --root . benchmarks/`. Each benchmark does its own internal w
 (default 10) + timed iterations (default 20) and reports the **min** time (bandwidth) or
 **median/mean** (throughput); no external repeats were needed. Each row below is taken at
 the **largest size** the benchmark completed on the dGPU (steady state), which is a neutral
-choice — not tuned to favour any backend. Raw JSON/logs: `/mnt/ssd-external-2to/spoc-bench-scratch/{hip,opencl,vulkan,logs}`.
+choice — not tuned to favour any backend. The raw JSON and logs are not published.
 
 ## Results
 

@@ -1,6 +1,6 @@
 # transfer-pitfalls measurements, 2026-10-10
 
-Machine: tartarus (Ryzen 9 7950X, 125 GB RAM, RX 7900 XTX, ROCm 7.2, Linux
+Machine: an RX 7900 XTX workstation (Ryzen 9 7950X, 125 GB RAM, RX 7900 XTX, ROCm 7.2, Linux
 7.1.2-3-cachyos). The machine was shared with other workloads, with 59 GB in
 zram swap and a 17 GB tmpfs; free RAM is printed at the head of each file.
 Spec: `specs/transfer-pitfalls.md`.

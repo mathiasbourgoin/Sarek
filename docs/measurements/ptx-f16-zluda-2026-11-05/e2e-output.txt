@@ -1,5 +1,5 @@
 # command: HIP_VISIBLE_DEVICES=0 ROCR_VISIBLE_DEVICES=0 LD_LIBRARY_PATH=$HOME/opt/zluda flock <gpu-lock> ./_build/default/sarek/tests/e2e/test_ptx_f16_e2e.exe
-# machine: tartarus (Ryzen 9 7950X; RX 7900 XTX gfx1100 through ZLUDA, libcuda from $HOME/opt/zluda), 2026-11-05T22:05+01:00, branch fix/529-ptx-float16 at the commit that adds this file; NOT an NVIDIA run
+# machine: an RX 7900 XTX workstation (Ryzen 9 7950X; RX 7900 XTX gfx1100 through ZLUDA, libcuda from $HOME/opt/zluda), 2026-11-05T22:05+01:00, branch fix/529-ptx-float16 at the commit that adds this file; NOT an NVIDIA run
 # kernel log scan: journalctl -k --since "2026-11-05 21:46:30": only firewall (UFW) and overlayfs mount lines (other sessions), no amdgpu, page-fault, ring-timeout or oops line
 mul       f16(x*1.1)
   OK   interpreter = model                              0/63488 differ

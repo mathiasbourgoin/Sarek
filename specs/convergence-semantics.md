@@ -3,7 +3,7 @@ name: roster-spec
 type: spec
 status: live
 feature: Barrier convergence semantics (supersteps, variance dataflow, refusals) and its formal model
-brief: /mnt/ssd-external-2to/spoc-pipeline-logs/global-review/PRIORITIES.md (P1; compiler.md C-1..C-7, C-49; docs-tests-formal.md D-38, D-54..D-58)
+brief: internal design note (not published)
 date: 2026-10-11
 version: 1.0.0
 ---

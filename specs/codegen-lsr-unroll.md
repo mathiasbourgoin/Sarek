@@ -10,7 +10,7 @@ version: 1.0.0
 
 # Spec — codegen-lsr-unroll
 
-Driven by a downstream LLM inference engine's kernels-vs-ggml report (tartarus, RX 7900 XTX, 2026-10-10).
+Driven by a downstream LLM inference engine's kernels-vs-ggml report (the RX 7900 XTX workstation, RX 7900 XTX, 2026-10-10).
 Decisions not dictated by the brief were **made autonomously by the agent**
 under the owner's delegation and are marked *(agent decision)*. Owner rule:
 semantics-preserving optimisations may be default; anything that can change
@@ -74,7 +74,7 @@ As a kernel author, I want small constant-trip loops unrolled without writing a 
 
 ## Success criteria
 
-- SC-1: e2e results identical to OCaml on every available device (tartarus: Native, Interpreter, HIP ×2, CUDA via ZLUDA if present, OpenCL, Vulkan; ladon: Metal).
+- SC-1: e2e results identical to OCaml on every available device (the RX 7900 XTX workstation: Native, Interpreter, HIP ×2, CUDA via ZLUDA if present, OpenCL, Vulkan; the Mac mini M4: Metal).
 - SC-2: HIP q5_K-like kernel: fewer VALU instructions and lower time than on `main`, measured with conditions stated.
 - SC-3: full `dune runtest` passes.
 

@@ -70,7 +70,7 @@ small-integer inputs: equal for integer configurations, within 1e-4 relative
 for f16/bf16 (the gfx1100 matrix unit does not round those sums exactly; a
 misplaced element would be off by at least 1). On gfx1100 a column-major B fragment is two
 `global_load_b128` per lane where the row-major one is 16 `global_load_d16(_hi)`
-loads (`spoc-pipeline-logs/pkgF/F2-isa-*.txt`). The helpers take a
+loads (raw output not published). The helpers take a
 `long long` stride, so `l16·s`, `e·s` and `2j·s` do not overflow `int` past a
 stride of 2^31/15.
 
@@ -248,10 +248,10 @@ wave32) only, the one chip it was executed on.
 
 ## Results
 
-### Correctness (tartarus, 2026-10-10)
+### Correctness (the RX 7900 XTX workstation, 2026-10-10)
 
 `sarek/tests/e2e/test_coopmat_hip_e2e.exe` on the RX 7900 XTX (gfx1100), ROCm
-7.2.4, kernel 7.1.2-3-cachyos; log `spoc-pipeline-logs/coopmat-hip-wmma/`:
+7.2.4, kernel 7.1.2-3-cachyos; log not published:
 
 - Integer, all eight HIP configurations (u8/s8 × u8/s8, s32 and u32
   accumulators): 16 tiles each covering all 65536 8-bit operand pairs,
@@ -280,7 +280,7 @@ CUDA arm (no device): NVRTC 12.6 compiles the f16, u8, s8 and u8→u32 tiles
 `IMMA` for u8/s8 (`test_cuda_coopmat_sass`, local CUDA 12.6 NVRTC/ptxas and
 nvdisasm 12.8). **Not executed on NVIDIA hardware.**
 
-### Benchmark (tartarus, 2026-10-10, ~23:15 CEST)
+### Benchmark (the RX 7900 XTX workstation, 2026-10-10, ~23:15 CEST)
 
 RX 7900 XTX, ROCm 7.2.4, shared with other users (busy 0 % and 49 % before
 the two sessions). `sarek-hip/test/bench_hip_coopmat_gemm.exe 3 10 10` and
@@ -288,7 +288,7 @@ the two sessions). `sarek-hip/test/bench_hip_coopmat_gemm.exe 3 10 10` and
 back-to-back launches, 10 batches × 3 rounds per session, two sessions; the
 first round of each is slower (clock ramp) and is included. A, B f16, C/D f32,
 row-major, D = A·B + C. Median per launch, TFLOP/s = 2MNK/t, [min–max over
-both sessions' 60 samples]. Raw: `spoc-pipeline-logs/coopmat-hip-wmma/bench2.txt`.
+both sessions' 60 samples]. Raw output not published.
 
 | kernel | N = 1024 | N = 3072 | N = 12288 |
 |---|---|---|---|
@@ -324,7 +324,7 @@ which is the obvious next step and is not in this change.
   reads 32 bytes per k step from a different row: faster than row-major B while
   B stays in cache (M = 256, K = 3072, N = 1024: 1.3–1.4× for the 1×1, 2×2 and
   2×4 tilings), mixed at N = 3072, and 1.5–5× slower when it does not
-  (N = 12288; `spoc-pipeline-logs/pkgF/F2-bench-coopmat-gemm-c41-summary.txt`).
+  (N = 12288; raw output not published).
 - **f16 conversion:** activations f32 → f16 with a small Sarek kernel
   (`float16_of_float32`) per layer before the GEMM; weights converted (and
   dequantised, for quantised GGUF tensors) to f16 once at load. f16 range is
@@ -335,9 +335,9 @@ which is the obvious next step and is not in this change.
 
 ## Evidence
 
-- E-1 (tartarus, 2026-10-10, ROCm 7.2.4 hipcc, RX 7900 XTX gfx1100): a standalone
+- E-1 (the RX 7900 XTX workstation, 2026-10-10, ROCm 7.2.4 hipcc, RX 7900 XTX gfx1100): a standalone
   HIP program using both builtins with the layout above: f16 16×16×16 max |err|
   vs binary64 7.6e-06 on values of magnitude ~10–60; iu8 (u8 × s8) 0 mismatches of
-  256. Program: `spoc-pipeline-logs/coopmat-hip-wmma/wmma_layout.hip`.
+  256. The standalone program is not published.
 - E-2: `rocminfo` reports gfx1100 (wavefront 32) and gfx1036 (wavefront 32).
 - E-3: Results above (correctness, CUDA compile, benchmark).

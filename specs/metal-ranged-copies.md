@@ -24,7 +24,7 @@ by the agent** under the owner's delegation of 2026-10-10 and are marked
 |---|---|
 | Storage mode of a device-only vector? | `MTLResourceStorageModeShared`, like every other Metal buffer in SPOC *(agent decision)*. On Apple silicon CPU and GPU share one physical memory: a shared buffer's `contents` is GPU memory, so a ranged copy is one `memcpy` at full memory bandwidth. Private storage would need a shared staging buffer plus a blit encoder, i.e. the same bytes moved twice, with no bandwidth gain for GPU reads on unified memory. "Device-only" is a SPOC property (no host Bigarray mirror), not a Metal storage mode. |
 | Maximum buffer size? | The device's `maxBufferLength` (queried per device). An allocation above it is refused before `newBufferWithLength:` with a memory-allocation error naming the requested size and the limit, instead of the opaque "returned null". Callers split larger caches (the downstream engine does: ~48 buffers). |
-| Real async (command buffers that complete after the call returns)? | **Launches: yes** (scope addition requested by the lead on 2026-10-10, after measuring 240 us per launch and 8.6 tok/s for the downstream engine's 0.8B decode on ladon; first version of this spec said no). Dispatches are appended to one open command buffer per queue, committed when the queue's previous command buffer has completed or after `SPOC_METAL_BATCH` (default 32) dispatches *(agent decision: sweep 8–512 on the 0.8B decode, 32 within noise of the best)*. **Copies: no**: a copy is a CPU memcpy into shared storage and completes before returning (`async_copy = false`). |
+| Real async (command buffers that complete after the call returns)? | **Launches: yes** (scope addition requested by the lead on 2026-10-10, after measuring 240 us per launch and 8.6 tok/s for the downstream engine's 0.8B decode on the Mac mini M4; first version of this spec said no). Dispatches are appended to one open command buffer per queue, committed when the queue's previous command buffer has completed or after `SPOC_METAL_BATCH` (default 32) dispatches *(agent decision: sweep 8–512 on the 0.8B decode, 32 within noise of the best)*. **Copies: no**: a copy is a CPU memcpy into shared storage and completes before returning (`async_copy = false`). |
 | Stream launches? | Implemented: `run_source_on_stream` appends to the stream's own `MTLCommandQueue`; `support.stream_launch = true`. |
 | Ordering of a copy against a kernel? | A per-queue table of pending command buffers records the MTLBuffers each binds (`Metal_api.Pending`). Every host access to a buffer waits for the pending command buffers that bind it (committing an open one first); a launch waits for pending work on OTHER queues binding its buffers; within one queue Metal's default tracked-hazard mode orders command buffers and serial dispatches. A copy issued before a launch is visible to it (CPU writes to shared storage before `commit`). Freeing needs no wait: a command buffer retains the buffers it binds. |
 | Pinned host memory? | Page-aligned host memory from `posix_memalign` with the OS page size (16 KiB on Apple silicon) *(agent decision)*. Unified memory has no DMA engine to page-lock for: a copy from it is the same `memcpy` as from pageable memory. Page alignment keeps a future `newBufferWithBytesNoCopy:` wrap possible. Documented in the backend and README. |
@@ -36,7 +36,7 @@ by the agent** under the owner's delegation of 2026-10-10 and are marked
 
 ### US-1: Device-only vectors on Metal (Priority: P0)
 As the downstream engine's tier manager on an M4, I want `Transfer.create_device_only` to allocate an MTLBuffer with no host mirror so that a 14 GiB expert cache does not cost another 14 GiB of RAM.
-**Why this priority**: the downstream expert cache on ladon cannot start without it.
+**Why this priority**: the downstream expert cache on the Mac mini M4 cannot start without it.
 **Scope**: does NOT cover private storage or wrapping existing host memory.
 **Independent Test**: create a device-only int32 vector on Metal, fill it by ranged copy, use it as kernel input and output, read back.
 **Acceptance Scenarios**:
@@ -67,7 +67,7 @@ As the downstream engine's runtime, I want the HIP/CUDA stream code path (copy o
 3. **Given** a destroyed stream or event, **When** used, **Then** `Invalid_argument` (core check, unchanged).
 
 ### US-6: Asynchronous launches (Priority: P0, scope addition 2026-10-10)
-As the downstream engine's decoder (~495 launches per token), I want a Metal launch to cost microseconds of host time, not a GPU round trip, so that decode on ladon is not bound by launch latency.
+As the downstream engine's decoder (~495 launches per token), I want a Metal launch to cost microseconds of host time, not a GPU round trip, so that decode on the Mac mini M4 is not bound by launch latency.
 **Why this priority**: 240 us/launch capped Qwen3.5-0.8B decode at 8.6 tok/s.
 **Scope**: does NOT make copies asynchronous.
 **Independent Test**: many dependent launches with no synchronisation, then one host read; launch-overhead bench before/after.
@@ -91,10 +91,10 @@ As the I/O engine, I want `alloc_pinned`/`register_host` to work on Metal so tha
 As a SPOC user on OpenCL/Vulkan/WebGPU, I want the existing capability refusals to stay, so that nothing silently falls back.
 **Why this priority**: capability model.
 **Scope**: no behaviour change outside sarek-metal except refusal message text.
-**Independent Test**: `test_device_buffers.exe` and `dune runtest` on tartarus.
+**Independent Test**: `test_device_buffers.exe` and `dune runtest` on the RX 7900 XTX workstation.
 **Acceptance Scenarios**:
 1. **Given** an OpenCL device, **When** `create_device_only`, **Then** `Feature_not_supported`.
-2. **Given** tartarus, **When** `dune runtest`, **Then** exit 0.
+2. **Given** the RX 7900 XTX workstation, **When** `dune runtest`, **Then** exit 0.
 
 ## Challenges
 
@@ -121,7 +121,7 @@ As a SPOC user on OpenCL/Vulkan/WebGPU, I want the existing capability refusals 
 | A-9 | US-3 | Ledger keep-alives still hold vectors until sync. | Intended: core semantics are backend-independent; documented on the synchronous-stream entity. |
 | A-10 | US-4 | Pinned table must be global and locked; test address 4096n is unsound. | Global table keyed by address under a mutex; test frees the address of an ordinary Bigarray. |
 | A-11 | US-4 | `register_host` with `byte_size <= 0`. | Refused with `Invalid_argument`, as Native. |
-| A-12 | US-5 | `test_device_buffers.ml` routes Metal to `check_refused`. | Routed to `Suite.run_on`; run on ladon. |
+| A-12 | US-5 | `test_device_buffers.ml` routes Metal to `check_refused`. | Routed to `Suite.run_on`; run on the Mac mini M4. |
 | A-13 | US-1 | Over-release if `free` runs twice. | Pre-existing precondition: core removes the buffer from the vector before freeing, so the finaliser does not see it again. Unchanged. |
 
 ## Functional Requirements
@@ -166,10 +166,10 @@ As a SPOC user on OpenCL/Vulkan/WebGPU, I want the existing capability refusals 
 - AC-4 [US-3]: Metal suite `test_streams_pinned` and `test_destroyed` → all ok.
 - AC-5 [US-4]: pinned address page-aligned; unknown-address free refused.
 - AC-6 [US-2]: 256 MiB host→device and device→host bandwidth printed (information).
-- AC-8 [A-2]: `total_global_mem` printed on ladon equals `recommendedMaxWorkingSetSize` (> 4 GiB on a 32 GB M4).
+- AC-8 [A-2]: `total_global_mem` printed on the Mac mini M4 equals `recommendedMaxWorkingSetSize` (> 4 GiB on a 32 GB M4).
 - AC-9 [US-6]: `test_async_launches` → all ok; removing the buffer wait or the cross-queue wait makes it FAIL (prove-red).
-- AC-10 [US-6]: launch overhead and the downstream engine's 0.8B decode tok/s measured before/after on ladon, decode tokens identical.
-- AC-7 [US-5]: `dune runtest` on tartarus exit 0; `test_device_buffers.exe` OpenCL/Vulkan refusal checks pass.
+- AC-10 [US-6]: launch overhead and the downstream engine's 0.8B decode tok/s measured before/after on the Mac mini M4, decode tokens identical.
+- AC-7 [US-5]: `dune runtest` on the RX 7900 XTX workstation exit 0; `test_device_buffers.exe` OpenCL/Vulkan refusal checks pass.
 
 ## Edge Cases
 
@@ -179,12 +179,12 @@ As a SPOC user on OpenCL/Vulkan/WebGPU, I want the existing capability refusals 
 
 ## Runnable Checks
 
-- CHECK-1 [AC-1, AC-3, AC-4, AC-5]: on ladon, `dune build @sarek-metal/test/e2e-metal` → `test_metal_device_buffers.exe` exit 0, no FAIL lines.
-- CHECK-2 [AC-2]: on ladon, the same executable's oversize-allocation check → ok.
-- CHECK-3 [AC-6]: on ladon, `dune build @sarek-metal/test/e2e-metal-bench` → prints GB/s lines (information, not a gate).
-- CHECK-5 [AC-9]: on ladon, `test_metal_device_buffers.exe` async checks ok; mutation runs FAIL.
-- CHECK-6 [AC-10]: manual — `bench_metal_launch_overhead.exe` and the downstream engine's `decode --greedy 64` on ladon, numbers in the PR.
-- CHECK-4 [AC-7]: on tartarus, `dune runtest` exit 0 and `sarek/tests/e2e/test_device_buffers.exe` exit 0.
+- CHECK-1 [AC-1, AC-3, AC-4, AC-5]: on the Mac mini M4, `dune build @sarek-metal/test/e2e-metal` → `test_metal_device_buffers.exe` exit 0, no FAIL lines.
+- CHECK-2 [AC-2]: on the Mac mini M4, the same executable's oversize-allocation check → ok.
+- CHECK-3 [AC-6]: on the Mac mini M4, `dune build @sarek-metal/test/e2e-metal-bench` → prints GB/s lines (information, not a gate).
+- CHECK-5 [AC-9]: on the Mac mini M4, `test_metal_device_buffers.exe` async checks ok; mutation runs FAIL.
+- CHECK-6 [AC-10]: manual — `bench_metal_launch_overhead.exe` and the downstream engine's `decode --greedy 64` on the Mac mini M4, numbers in the PR.
+- CHECK-4 [AC-7]: on the RX 7900 XTX workstation, `dune runtest` exit 0 and `sarek/tests/e2e/test_device_buffers.exe` exit 0.
 
 ## Claims Metadata
 
@@ -249,4 +249,4 @@ Acceptance: `test_metal_wait_binding` (structural) and, on a Metal device,
 `test_blocking_ffi_releases_lock` on alias `e2e-metal` (at least 10 minor
 collections by an allocating domain during a ~200 ms `Device.synchronize`).
 
-Measured on Apple M4, macOS 15 (2026-10-12, load 2.7): 199 ms wait, 1000 minor GCs on the other domain with the change, 1 without (origin/main 1808a9a5). Raw: `docs/measurements/metal-runtime-lock-2026-10-12/r24-ladon.txt`.
+Measured on Apple M4, macOS 15 (2026-10-12, load 2.7): 199 ms wait, 1000 minor GCs on the other domain with the change, 1 without (origin/main 1808a9a5). Raw: `docs/measurements/metal-runtime-lock-2026-10-12/r24-mac-mini-m4.txt`.
