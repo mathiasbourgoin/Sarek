@@ -30,3 +30,5 @@ c8408a625a98a314a8748450	doc correction: kernel_language.md states that output n
 be4ae7afb894d16b9b8909d7	doc correction: design note now states a u32 source is refused; the operation is not implemented, no code path to test	Claude (coopmat scaled-accumulate design)
 d776ced806a757f74f3c8122	doc correction: design note marks the Vulkan route as not yet run; the operation is not implemented, no code path to test	Claude (coopmat scaled-accumulate design)
 9dc24b895f89454bb6c572ee	doc correction: design note now specifies that CM_scale_add is gated on its own fragments and a per-device lowering flag; the operation is not implemented, the gate test is listed in the note's resume plan	Claude (coopmat scaled-accumulate design)
+1f1458463afa2969e0f9f3cf	doc finding: README links into export-ignored docs/ become absolute GitHub URLs in the release docs PR (#595); no code path to test	Claude (release archive)
+f744f9188de37338f3860dc0	doc finding: README states that the formal-model count check needs a git checkout, in the release docs PR (#595); no code path to test	Claude (release archive)
