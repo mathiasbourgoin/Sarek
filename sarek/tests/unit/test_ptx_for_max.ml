@@ -21,8 +21,9 @@ let ir_of (_, kirc) =
 
 let ptx_of ir = Sarek_ir_ptx.generate ~sm_target:"sm_75" ~block:(1, 1, 1) ir
 
-(* Bodies are left empty on purpose: neither loop may be unrolled (the bounds
-   are runtime parameters and there is no global load). *)
+(* No body here reads global memory, so the runtime-trip unroller leaves every
+   loop alone and the PTX exercises the emitter's own loop shape (the bounds
+   are runtime parameters, so constant-trip unrolling does not apply either). *)
 let count_up =
   [%kernel
     fun (o : int32 vector) (lo : int32) (hi : int32) ->
@@ -68,6 +69,56 @@ let count_alias_stop =
         acc := acc + 1l
       done ;
       o.(0l) <- acc]
+
+(* Only the IR API can build this shape: the bound [(hi : int32)] is a no-op
+   cast that keeps [hi]'s register, and [hi] is an alias of the mutable [n] the
+   body decrements. The PPX never emits such a bound, but the emitter copies
+   every bound, so the loop-entry value is preserved whatever the bound
+   expression reads. *)
+let mk_var name id ty =
+  {var_name = name; var_id = id; var_type = ty; var_mutable = false}
+
+let cast_alias_kernel =
+  let o = mk_var "o" 0 (TVec TInt32) in
+  let n0 = mk_var "n0" 1 TInt32 in
+  let n = mk_var "n" 2 TInt32 in
+  let hi = mk_var "hi" 3 TInt32 in
+  let acc = mk_var "acc" 4 TInt32 in
+  let i = mk_var "i" 5 TInt32 in
+  let zero = EConst (CInt32 0l) and one = EConst (CInt32 1l) in
+  {
+    default_kernel with
+    kern_name = "cast_alias_bound";
+    kern_params =
+      [
+        DParam (o, Some {arr_elttype = TInt32; arr_memspace = Global});
+        DParam (n0, None);
+      ];
+    kern_body =
+      SLetMut
+        ( n,
+          EVar n0,
+          SLet
+            ( hi,
+              EVar n,
+              SLetMut
+                ( acc,
+                  zero,
+                  SSeq
+                    [
+                      SFor
+                        ( i,
+                          zero,
+                          ECast (TInt32, EVar hi),
+                          Upto,
+                          SSeq
+                            [
+                              SAssign (LVar n, EBinop (Sub, EVar i, one));
+                              SAssign (LVar acc, EBinop (Add, EVar acc, one));
+                            ] );
+                      SAssign (LArrayElem ("o", zero), EVar acc);
+                    ] ) ) );
+  }
 
 (* The arguments follow the kernel's parameter order (after [o]). *)
 (* A regression makes the Interpreter wrap instead of exiting, i.e. hang until
@@ -226,6 +277,12 @@ let test_interp_alias_stop () =
     6
     (run_count (ir_of count_alias_stop) [("n0", 5)])
 
+let test_interp_cast_alias () =
+  Alcotest.(check int)
+    "a cast alias bound is evaluated once: 6 iterations for n0 = 5"
+    6
+    (run_count cast_alias_kernel [("n0", 5)])
+
 (* Pre-hoist the equality guard compares the counter with [n]'s live register,
    which the body decrements; the loop can then skip equality. *)
 let find_self_op op ptx =
@@ -290,8 +347,11 @@ let mov_dst_of ptx src =
   in
   go (String.split_on_char '\n' ptx)
 
-let test_ptx_alias_stop () =
-  let ptx = ptx_of (ir_of count_alias_stop) in
+(* Shared by the alias and cast-alias witnesses: [n := _i - 1l] emits
+   [sub.u32 tmp, _i, 1; mov.u32 n_reg, tmp], and the equality guard must read a
+   bound register that [n_reg] feeds only through a copy emitted before the
+   loop. *)
+let check_bound_copy label ptx =
   let counter =
     match find_self_op "add.u32" ptx with
     | Some r -> r
@@ -302,7 +362,6 @@ let test_ptx_alias_stop () =
     | Some r -> r
     | None -> Alcotest.fail "no equality guard on the loop counter"
   in
-  (* [n := _i - 1l] emits [sub.u32 tmp, _i, 1; mov.u32 n_reg, tmp]. *)
   let n_reg =
     match sub_result ptx with
     | None -> Alcotest.fail "no body mutation of the mutable alias source"
@@ -312,13 +371,20 @@ let test_ptx_alias_stop () =
         | None -> Alcotest.fail "the body mutation does not write a register")
   in
   Alcotest.(check bool)
-    "the equality bound is the alias copy, not the mutable variable's register"
+    (label
+   ^ ": the equality bound is a copy, not the mutable variable's register")
     false
     (String.equal stop n_reg) ;
   Alcotest.(check bool)
-    "the alias is copied into its own register before the loop"
+    (label ^ ": the bound is copied out of the mutable register before the loop")
     true
     (has_mov ptx stop n_reg)
+
+let test_ptx_alias_stop () =
+  check_bound_copy "alias" (ptx_of (ir_of count_alias_stop))
+
+let test_ptx_cast_alias () =
+  check_bound_copy "cast alias" (ptx_of cast_alias_kernel)
 
 let test_ptx_mutable_stop () =
   let ptx = ptx_of (ir_of count_mutable_stop) in
@@ -374,6 +440,10 @@ let () =
             `Quick
             test_interp_alias_stop;
           Alcotest.test_case
+            "Interpreter: a cast alias bound is evaluated once"
+            `Quick
+            test_interp_cast_alias;
+          Alcotest.test_case
             "PTX: a mutable bound is hoisted out of the loop"
             `Quick
             test_ptx_mutable_stop;
@@ -381,5 +451,9 @@ let () =
             "PTX: an alias of a mutable bound is copied out of the loop"
             `Quick
             test_ptx_alias_stop;
+          Alcotest.test_case
+            "PTX: a cast alias bound is copied out of the loop"
+            `Quick
+            test_ptx_cast_alias;
         ] );
     ]
