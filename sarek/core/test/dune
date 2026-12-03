@@ -58,3 +58,10 @@
  (name test_mapped_registration)
  (modules test_mapped_registration)
  (libraries spoc_core ctypes unix sarek_native))
+
+; #518: Runtime.init_device / all_devices default discovery (Native only).
+
+(test
+ (name test_runtime_default_discovery)
+ (modules test_runtime_default_discovery)
+ (libraries spoc_core sarek_native))
