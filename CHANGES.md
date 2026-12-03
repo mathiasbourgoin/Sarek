@@ -19,6 +19,17 @@
   (bounds, sentinels, zero-byte copies, the stream and aliasing refusals) and the OpenCL arm of
   `sarek/tests/e2e/test_device_buffers.ml`.
 
+### Fixed
+
+- `Framework_cache.get` and `put` joined any key string onto the cache directory, so a key such as
+  `../outside` read or wrote outside it (#133). They now accept only a key of
+  1 to 200 bytes of `[A-Za-z0-9_.:-]` that does not start with `.` (new `valid_key`,
+  `max_key_length`), and raise `Framework_error (Cache_error _)` for any other key, also when the
+  cache is disabled, without touching the disk. Every key `compute_key` and
+  `compute_key_with_options` return is valid, so OpenCL and Vulkan are unchanged. Atomic writes and
+  channel closing on exceptions were already done. Test:
+  `sarek/framework/test/test_framework_cache.ml`.
+
 ## 2026-11
 
 ### Fixed

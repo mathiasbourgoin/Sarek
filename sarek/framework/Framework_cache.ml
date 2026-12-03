@@ -68,8 +68,9 @@ let cache_dir_name = "spoc"
 
 (** The on-disk cache is on unless [SAREK_DISK_CACHE=0] (exactly the string
     [0]). When off, {!get} reports a miss without touching the disk or the
-    statistics and {!put} writes nothing. Read on every call so a test or a
-    wrapper script can flip it per process. *)
+    statistics and {!put} writes nothing (an invalid key is still refused and
+    counted, see {!check_key}). Read on every call so a test or a wrapper script
+    can flip it per process. *)
 let enabled () = Sys.getenv_opt "SAREK_DISK_CACHE" <> Some "0"
 
 (** Get cache directory, creating it if needed *)
@@ -178,10 +179,53 @@ let compute_key_with_options ~options ~dev_name ~driver_version ~name ~source =
 (** {!compute_key_with_options} for a backend with no build options. *)
 let compute_key = compute_key_with_options ~options:[]
 
+(** Longest key {!get} and {!put} accept. A {!compute_key} key is 134 bytes; the
+    bound keeps every entry name well under the usual 255-byte limit of a file
+    name. *)
+let max_key_length = 200
+
+let key_char = function
+  | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' | '.' | ':' -> true
+  | _ -> false
+
+(** A key names a file directly inside the cache directory, so it must not be
+    able to name anything else. Accepted: 1 to {!max_key_length} bytes from
+    [A-Z a-z 0-9 _ - . :], not starting with ['.']. That excludes a separator
+    (['/'], ['\\']), NUL, [".."], ["."] and the hidden names of in-flight
+    temporary files (see {!write_atomically}). Every key {!compute_key} returns
+    is valid. *)
+let valid_key key =
+  let length = String.length key in
+  length > 0 && length <= max_key_length
+  && key.[0] <> '.'
+  && String.for_all key_char key
+
+(** Raise [Framework_error (Cache_error _)] for a key {!valid_key} refuses,
+    counting it in [errors]. Such a key is a caller error, never a cache miss:
+    reporting it as a miss would hide a key built from the wrong value. *)
+let check_key ~operation key =
+  if not (valid_key key) then begin
+    stats.errors <- stats.errors + 1 ;
+    Framework_error.raise_error
+      (Cache_error
+         {
+           operation;
+           reason =
+             Printf.sprintf
+               "invalid cache key %S%s (expected 1-%d bytes of \
+                [A-Za-z0-9_.:-], not starting with '.')"
+               (if String.length key > 64 then String.sub key 0 64 else key)
+               (if String.length key > 64 then "..." else "")
+               max_key_length;
+         })
+  end
+
 (** Retrieve cached data by key; [None] when absent, when the cache is disabled
     (see {!enabled}) or when its directory is not trusted (see {!trusted_dir}).
-*)
+    Raises [Framework_error (Cache_error _)] for a key {!valid_key} refuses,
+    whether or not the cache is enabled. *)
 let get ~key =
+  check_key ~operation:"get" key ;
   if not (enabled ()) then None
   else
     try
@@ -228,8 +272,11 @@ let write_atomically ~dir ~filename data =
 
 (** Store data in cache with given key; see {!write_atomically} for what a
     concurrent {!get} can observe. No-op when the cache is disabled (see
-    {!enabled}) or its directory is not trusted (see {!trusted_dir}). *)
+    {!enabled}) or its directory is not trusted (see {!trusted_dir}). Raises
+    [Framework_error (Cache_error _)] for a key {!valid_key} refuses, whether or
+    not the cache is enabled; I/O errors are still only logged. *)
 let put ~key ~data =
+  check_key ~operation:"put" key ;
   if not (enabled ()) then ()
   else
     try
