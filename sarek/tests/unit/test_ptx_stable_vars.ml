@@ -14,10 +14,12 @@
 
     Device-free: the fact is visible in the PTX as a folded store address
     ([st.global.f32 [%rd+4]]) instead of a store through [v]'s own register
-    ([st.global.f32 [%rd]]). The three witnesses are those of issue #574. *)
+    ([st.global.f32 [%rd]]). The witnesses are those of issue #574, plus the
+    alias directions the [SLet] emitter must copy (W7, W8). *)
 
 open Sarek_ir_types
 open Sarek_codegen
+module Interp = Sarek.Sarek_ir_interp
 
 let contains s sub =
   let n = String.length s and m = String.length sub in
@@ -320,6 +322,14 @@ let mov_dst_of ptx src =
   in
   go (String.split_on_char '\n' ptx)
 
+let has_mov ptx dst src =
+  List.exists
+    (fun l ->
+      match fields (strip_semi l) with
+      | "mov.u32", [d; s] -> String.equal d dst && String.equal s src
+      | _ -> false)
+    (String.split_on_char '\n' ptx)
+
 let test_assigned_alias_copy () =
   let ptx = ptx_of (witness_assigned_alias ()) in
   (* [v := v + 8] emits [mov.u32 t8, 8; add.u32 tmp, v_reg, t8;
@@ -352,7 +362,126 @@ let test_assigned_alias_copy () =
   Alcotest.(check bool)
     "the assigned alias is copied before its own update"
     true
-    (count_movs_to ptx v_reg > 1)
+    (count_movs_to ptx v_reg > 1) ;
+  (* The property the copy protects: [n]'s own register (its ld.param
+     destination) is never written, so the folded store address keeps its
+     value across the assignment. *)
+  let n_reg =
+    let rec go = function
+      | [] -> Alcotest.fail "no ld.param for n"
+      | l :: rest -> (
+          match fields (strip_semi l) with
+          | "ld.param.u32", [dst; "[param_n]"] -> dst
+          | _ -> go rest)
+    in
+    go (String.split_on_char '\n' ptx)
+  in
+  let writes_reg reg =
+    List.exists
+      (fun l ->
+        match fields (strip_semi l) with
+        | op, dst :: _ when String.equal dst reg ->
+            not (String.length op >= 8 && String.sub op 0 8 = "ld.param")
+        | _ -> false)
+      (String.split_on_char '\n' ptx)
+  in
+  Alcotest.(check bool)
+    "n's register is never written, only read"
+    false
+    (writes_reg n_reg) ;
+  Alcotest.(check bool)
+    "the store address stays folded on the stable register"
+    true
+    (match store_addresses ptx with
+    | [addr] -> String.contains addr '+'
+    | addrs ->
+        Alcotest.failf "expected one folded store, got %d" (List.length addrs))
+
+(** W8: [let n = mut p in let v = n in n := n + 8l; o.(v) <- 1.0]. [v] aliases
+    [n]'s register in the other direction: the write to [n] moves it, so the
+    store would land at [o[p + 8]] instead of [o[p]]. The Interpreter is the
+    value oracle; the PTX check pins the registers. *)
+let witness_assigned_source () =
+  let p = mk_var "p" 1 TInt32 in
+  let n = mk_var "n" 2 TInt32 in
+  let v = mk_var "v" 3 TInt32 in
+  {
+    default_kernel with
+    kern_name = "w8_assigned_source";
+    kern_params = [vec_param "o" 0; scalar_param "p" 1];
+    kern_body =
+      SLetMut
+        ( n,
+          EVar p,
+          SLet
+            ( v,
+              EVar n,
+              SSeq
+                [
+                  SAssign (LVar n, EBinop (Add, EVar n, EConst (CInt32 8l)));
+                  SAssign (store_v v, EConst (CFloat32 1.0));
+                ] ) );
+  }
+
+let test_assigned_source_interp () =
+  let out = Array.make 16 (Interp.VFloat32 0.0) in
+  Interp.run_kernel
+    (witness_assigned_source ())
+    ~block:(1, 1, 1)
+    ~grid:(1, 1, 1)
+    [("o", Interp.ArgArray out); ("p", Interp.ArgScalar (Interp.VInt32 2l))] ;
+  Alcotest.(check bool)
+    "the store lands at o[p] (2), not o[p + 8] (10)"
+    true
+    (match out.(2) with Interp.VFloat32 x -> Float.equal x 1.0 | _ -> false)
+
+let test_assigned_source_ptx () =
+  let ptx = ptx_of (witness_assigned_source ()) in
+  (* [n := n + 8l] emits [mov.u32 t8, 8; add.u32 tmp, n_reg, t8;
+     mov.u32 n_reg, tmp]; the store index is [mul.wide.s32 %rd, idx, 4]. *)
+  let t8 =
+    let rec go = function
+      | [] -> Alcotest.fail "no [8] constant in the PTX"
+      | l :: rest -> (
+          match fields (strip_semi l) with
+          | "mov.u32", [dst; "8"] -> dst
+          | _ -> go rest)
+    in
+    go (String.split_on_char '\n' ptx)
+  in
+  let tmp =
+    let rec go = function
+      | [] -> Alcotest.fail "no [n + 8] update in the PTX"
+      | l :: rest -> (
+          match fields (strip_semi l) with
+          | "add.u32", [dst; _; r] when String.equal r t8 -> dst
+          | _ -> go rest)
+    in
+    go (String.split_on_char '\n' ptx)
+  in
+  let n_reg =
+    match mov_dst_of ptx tmp with
+    | Some r -> r
+    | None -> Alcotest.fail "the [n + 8] update does not write a register"
+  in
+  let idx =
+    let rec go = function
+      | [] -> Alcotest.fail "no wide multiply for the store address"
+      | l :: rest -> (
+          match fields (strip_semi l) with
+          | "mul.wide.s32", [_dst; src; "4"] -> src
+          | _ -> go rest)
+    in
+    go (String.split_on_char '\n' ptx)
+  in
+  Alcotest.(check bool)
+    "the store index is v's copy, not n's register"
+    false
+    (String.equal idx n_reg) ;
+  Alcotest.(check bool)
+    "v is copied out of n's register before the update"
+    true
+    (has_mov ptx idx n_reg)
 
 let () =
   Alcotest.run
@@ -386,5 +515,16 @@ let () =
             "W7: an assigned alias is copied"
             `Quick
             test_assigned_alias_copy;
+          Alcotest.test_case
+            "W8: the store index is the alias copy"
+            `Quick
+            test_assigned_source_ptx;
+        ] );
+      ( "assigned alias source",
+        [
+          Alcotest.test_case
+            "W8: the store lands at o[p] (Interpreter)"
+            `Quick
+            test_assigned_source_interp;
         ] );
     ]

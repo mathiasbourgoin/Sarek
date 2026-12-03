@@ -101,10 +101,10 @@ type reg_alloc = {
           intrinsic or a load: never a bare variable, whose register a [let]
           shares). *)
   assigned_vars : (string, unit) Hashtbl.t;
-      (** Names assigned anywhere in the kernel body, or declared as a [DLocal]
-          or [DShared]. No address fact is recorded for them: a write after a
-          folded use reaches that use through the loop back-edge, where the
-          later [forget_name] cannot help. *)
+      (** Names assigned anywhere in the kernel body or in an inlined helper
+          body, or declared as a [DLocal] or [DShared]. No address fact is
+          recorded for them: a write after a folded use reaches that use through
+          the loop back-edge, where the later [forget_name] cannot help. *)
   affine_vars : (string, var * int) Hashtbl.t;
       (** [let v = a + c], [a] a stable variable and [c] a literal: [v] is [a]
           plus [c], so an index [v + e] is [a + e] plus the literal [c]. *)
