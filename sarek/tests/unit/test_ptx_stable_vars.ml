@@ -258,6 +258,102 @@ let witness_nested_loop () =
                 ] ) );
   }
 
+(** W7: an immutable [let v = n] is assigned. [v] aliases [n]'s register, so the
+    assignment to [v] writes [n]; a folded [let u = n + 1] then reads the
+    changed register. Copying [v]'s initializer keeps [n] stable. *)
+let witness_assigned_alias () =
+  let n = mk_var "n" 1 TInt32 in
+  let v = mk_var "v" 2 TInt32 in
+  let u = mk_var "u" 3 TInt32 in
+  let i = mk_var "i" 4 TInt32 in
+  {
+    default_kernel with
+    kern_name = "w7_assigned_alias";
+    kern_params = [vec_param "o" 0; scalar_param "n" 1; scalar_param "lim" 5];
+    kern_body =
+      SLet
+        ( v,
+          EVar n,
+          SLet
+            ( u,
+              add_int32 n 1l,
+              loop
+                ~idx:i
+                ~lim:(mk_var "lim" 5 TInt32)
+                ~store:(store_v u)
+                ~assign:(SAssign (LVar v, add_int32 v 8l)) ) );
+  }
+
+let strip_semi s =
+  let s = String.trim s in
+  if s <> "" && s.[String.length s - 1] = ';' then
+    String.sub s 0 (String.length s - 1)
+  else s
+
+let split_args s =
+  String.split_on_char ',' s |> List.map String.trim
+  |> List.filter (fun x -> x <> "")
+
+let fields line =
+  match String.index_opt line ' ' with
+  | None -> (line, [])
+  | Some i ->
+      ( String.sub line 0 i,
+        split_args (String.sub line (i + 1) (String.length line - i - 1)) )
+
+let count_movs_to ptx dst =
+  List.fold_left
+    (fun n l ->
+      match fields (strip_semi l) with
+      | "mov.u32", [d; _] when String.equal d dst -> n + 1
+      | _ -> n)
+    0
+    (String.split_on_char '\n' ptx)
+
+let mov_dst_of ptx src =
+  let rec go = function
+    | [] -> None
+    | l :: rest -> (
+        match fields (strip_semi l) with
+        | "mov.u32", [dst; s] when String.equal s src -> Some dst
+        | _ -> go rest)
+  in
+  go (String.split_on_char '\n' ptx)
+
+let test_assigned_alias_copy () =
+  let ptx = ptx_of (witness_assigned_alias ()) in
+  (* [v := v + 8] emits [mov.u32 t8, 8; add.u32 tmp, v_reg, t8;
+     mov.u32 v_reg, tmp]. *)
+  let t8 =
+    let rec go = function
+      | [] -> Alcotest.fail "no [8] constant in the PTX"
+      | l :: rest -> (
+          match fields (strip_semi l) with
+          | "mov.u32", [dst; "8"] -> dst
+          | _ -> go rest)
+    in
+    go (String.split_on_char '\n' ptx)
+  in
+  let tmp =
+    let rec go = function
+      | [] -> Alcotest.fail "no [v + 8] update in the PTX"
+      | l :: rest -> (
+          match fields (strip_semi l) with
+          | "add.u32", [dst; _; r] when String.equal r t8 -> dst
+          | _ -> go rest)
+    in
+    go (String.split_on_char '\n' ptx)
+  in
+  let v_reg =
+    match mov_dst_of ptx tmp with
+    | Some r -> r
+    | None -> Alcotest.fail "the [v + 8] update does not write a register"
+  in
+  Alcotest.(check bool)
+    "the assigned alias is copied before its own update"
+    true
+    (count_movs_to ptx v_reg > 1)
+
 let () =
   Alcotest.run
     "ptx_stable_vars"
@@ -286,5 +382,9 @@ let () =
             "W6: the write is in a nested loop"
             `Quick
             (fun () -> check_not_folded "W6" (witness_nested_loop ()));
+          Alcotest.test_case
+            "W7: an assigned alias is copied"
+            `Quick
+            test_assigned_alias_copy;
         ] );
     ]

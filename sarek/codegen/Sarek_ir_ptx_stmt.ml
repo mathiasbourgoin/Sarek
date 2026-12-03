@@ -216,6 +216,14 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
          emit_expr's register); record/variant initializers bind their SROA
          register set. *)
       let b = emit_value buf alloc env e in
+      (* A bare-variable initializer shares the source's register. If [v] is
+         assigned later, that write would also change the source, so give [v] a
+         copy of its own. Unassigned aliases keep sharing, as before. *)
+      let b =
+        if Hashtbl.mem alloc.assigned_vars v.var_name then
+          copy_binding buf alloc b
+        else b
+      in
       with_binding alloc env v.var_name b (fun () ->
           record_let_facts alloc ~mutable_:false v e ;
           emit_stmt buf alloc env body)
