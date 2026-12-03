@@ -26,6 +26,11 @@ module Vector = Spoc_core.Vector
 
 let () = Test_helpers.Benchmarks.init_backends ()
 
+(* Register OpenCL directly: in a package build the optional select in
+   test_helpers resolves to the no-op variant, and without this call
+   Opencl_plugin would not be linked, so the test would skip. *)
+let () = Sarek_opencl.Opencl_plugin.init ()
+
 let iota =
   [%kernel
     fun (y : float32 vector) (n : int32) ->
