@@ -301,7 +301,8 @@ let rest ~prefix s =
     - [-f]/[-m] flags accepted by {!safe_flag}. *)
 let safe_option opt =
   let starts prefix = has_prefix ~prefix opt in
-  if starts "-D" || starts "-U" then true
+  if String.exists (fun c -> c = '\n' || c = '\r') opt then false
+  else if starts "-D" || starts "-U" then true
   else if starts "-O" then all_chars is_lower_alnum (rest ~prefix:"-O" opt)
   else if starts "-std=" then
     all_chars (fun c -> is_lower_alnum c || c = '+') (rest ~prefix:"-std=" opt)
@@ -484,8 +485,8 @@ let only_empty_asm text =
     [-D] value, which is what makes the word rules below sound. *)
 let token_pastes = ["##"; "%:%:"]
 
-(** [source_reads_file source]: [source] is the kernel source followed by the
-    [-D] values, one per line (see {!bypass_reason}). *)
+(** [source_reads_file text]: applied to the kernel source and to each [-D]
+    value separately (see {!bypass_reason}). *)
 let source_reads_file source =
   let text = spliced source in
   List.exists (fun t -> contains ~sub:t text) token_pastes
@@ -549,8 +550,8 @@ let bypass_reason ?(env = []) ~options ~source () =
                 else None)
               (options @ env_words)
           in
-          if source_reads_file (String.concat "\n" (source :: macro_values))
-          then Some "the source may include or embed a file"
+          if List.exists source_reads_file (source :: macro_values) then
+            Some "the source may include or embed a file"
           else None)
 
 let bypasses ?env ~options ~source () =
