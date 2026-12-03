@@ -60,11 +60,12 @@
 
 - Release packaging: `spoc` and `sarek` no longer depend on `bisect_ppx` (`with-test`), whose newest
   opam release needs `ppxlib < 0.36` while Sarek needs `ppxlib >= 0.37` and `ocaml >= 5.4`, so
-  `opam install -t` could not solve (#592). Coverage still works: install `bisect_ppx` yourself
-  (see `COVERAGE.md`). The source archive no longer ships the NVIDIA headers and GPLv3 text of
+  `opam install -t` could not solve (#592). Measure coverage by installing `bisect_ppx` yourself
+  (see `COVERAGE.md`); CI does not currently measure it (its coverage step cannot find `bisect_ppx`). The source archive no longer ships the NVIDIA headers and GPLv3 text of
   `dependencies/`, nor the unused `.travis/` and `docker_scripts/`; a new `.gitattributes` leaves
   internal material (`scripts/`, `docs/`, `specs/`, `kb/`, `formal/`, `benchmarks/`, `ci/`,
-  `.github/`, `notebooks/`, `schema/`, the root `Dockerfile`) out of `git archive` (#594).
+  `.github/`, `notebooks/`, `schema/`, the root `Dockerfile`, and `gh-pages/` apart from the Markdown
+  pages the documentation snippet tests read) out of `git archive` (#594).
 - The disk cache failed when `~/.cache` (or the `XDG_CACHE_HOME` directory) did not exist, as on
   a fresh account or in a container: the `spoc` directory was created without its parents, and
   `Framework_cache.get` raised `Framework_error`, which the Vulkan backend does not catch, so a
