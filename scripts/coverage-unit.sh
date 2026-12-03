@@ -33,17 +33,30 @@ if ! command -v bisect-ppx-report >/dev/null 2>&1; then
 fi
 
 echo "Building and running the unit tests with coverage instrumentation..."
-export BISECT_FILE="$PROJECT_ROOT/_coverage/unit"
+aliases="@sarek/tests/unit/runtest @sarek/core/test/runtest"
+all_targets="@sarek/tests/unit/all @sarek/core/test/all"
+for dir in spoc/*/test; do
+  aliases="$aliases @$dir/runtest"
+  all_targets="$all_targets @$dir/all"
+done
+
+# Build first, with build-time coverage sent to a throwaway directory:
+# instrumented programs that run during the build (the PPX driver) would
+# otherwise write into _coverage/ and could satisfy the check below without
+# any test having run.
+build_coverage=$(mktemp -d)
+# shellcheck disable=SC2086 # the targets are separate words on purpose
+LIBRARY_PATH=/opt/cuda/targets/x86_64-linux/lib:$LIBRARY_PATH \
+  BISECT_FILE="$build_coverage/build" \
+  dune build --instrument-with bisect_ppx $all_targets
+rm -r "$build_coverage"
 
 # Run through dune's runtest aliases, not by executing test_*.exe directly:
 # a test's dune rule may set its environment or arguments (for example
 # SAREK_OPT_DISABLE for test_epilogue_env_off), and a direct run would test
 # something else. --force reruns tests dune considers up to date, so every
 # test writes its coverage data.
-aliases="@sarek/tests/unit/runtest @sarek/core/test/runtest"
-for dir in spoc/*/test; do
-  aliases="$aliases @$dir/runtest"
-done
+export BISECT_FILE="$PROJECT_ROOT/_coverage/unit"
 # shellcheck disable=SC2086 # the aliases are separate words on purpose
 LIBRARY_PATH=/opt/cuda/targets/x86_64-linux/lib:$LIBRARY_PATH \
   dune build --force --instrument-with bisect_ppx $aliases
