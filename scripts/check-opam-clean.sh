@@ -7,7 +7,7 @@
 # every run, and also tried to append to a non-existent sarek_ppx.opam). This
 # script asserts:
 #   - `make opam` can be run twice in a row without error
-#   - sarek.opam carries exactly the `available:` lines of sarek.opam.template
+#   - sarek.opam carries exactly the `available:` lines of sarek.opam.template (same text)
 #     (#596 declares availability there), and never the old appended
 #     `available: [ os = "linux" ]`
 #   - sarek.opam gains no duplicated trailing line
@@ -197,13 +197,13 @@ done
 # sarek.opam.template declares the package's availability (#596), so dune
 # copies its `available:` line into sarek.opam. Anything beyond the template's
 # lines, or the old appended form, is the regression this guards against.
-expected_available=0
+expected_available=""
 if [ -f sarek.opam.template ]; then
-    expected_available="$(grep -c '^available:' sarek.opam.template || true)"
+    expected_available="$(grep '^available:' sarek.opam.template || true)"
 fi
-actual_available="$(grep -c 'available:' sarek.opam || true)"
+actual_available="$(grep 'available:' sarek.opam || true)"
 if [ "$actual_available" != "$expected_available" ]; then
-    fail "sarek.opam has $actual_available 'available:' line(s) after 'make opam'; sarek.opam.template declares $expected_available"
+    fail "sarek.opam's 'available:' line(s) after 'make opam' differ from sarek.opam.template's: got [$actual_available], expected [$expected_available]"
 fi
 if grep -qF 'available: [ os = "linux" ]' sarek.opam; then
     fail "sarek.opam contains the old appended 'available: [ os = \"linux\" ]' line after 'make opam'"
