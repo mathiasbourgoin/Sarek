@@ -465,7 +465,8 @@ jobs:
             spoc-ci:latest \
             bash -lc './ci/assert-toolchain.sh'
 
-      # The key covers what this job installs (ci/opam-deps.env). Its prefix
+      # The key covers what this job installs (ci/opam-deps.env; how a change
+      # there is applied to a restored root is described in that file). Its prefix
       # differs from check-generated-code's: that job installs fewer packages
       # into the same path, and when it saved first under a shared key, this
       # job restored the smaller root on an exact hit, never saved its own and
