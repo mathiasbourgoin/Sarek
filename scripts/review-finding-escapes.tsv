@@ -34,3 +34,4 @@ d776ced806a757f74f3c8122	doc correction: design note marks the Vulkan route as n
 f744f9188de37338f3860dc0	doc finding: README states that the formal-model count check needs a git checkout, in the release docs PR (#595); no code path to test	Claude (release archive)
 381ec6209ae5f41ef3b597fd	CI workflow change: the trim step removes _build before dune cache trim; no unit test can run a workflow step, the job itself runs it on every push	Claude (CI dune cache)
 39c404d48c1498f8c5109d8c	doc correction: ci/opam-deps.env now describes how a list or pin change reaches a root restored by prefix; workflow behaviour unchanged, no code path to test	Claude (opam cache key)
+e1d7de06ddcb2b1547714b34	doc correction: kb/support/packaging.md now says manual workflow_dispatch runs of ghcr-image.yml publish from the selected branch; no code path to test	Claude (ghcr main-only)
