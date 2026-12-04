@@ -397,30 +397,40 @@ let mov_dst_of ptx src =
   in
   go (String.split_on_char '\n' ptx)
 
-let mov_sources ptx dst =
-  List.filter_map
-    (fun l ->
-      match fields (strip_semi l) with
-      | "mov.u32", [d; s] when String.equal d dst -> Some s
-      | _ -> None)
-    (String.split_on_char '\n' ptx)
+(* Lines numbered so instruction order is explicit. *)
+let numbered ptx =
+  String.split_on_char '\n' ptx |> List.mapi (fun i l -> (i, l))
 
-(* [stop] is derived from [src] if following [mov] sources from [stop] reaches
-   [src]. A direct copy is a one-edge chain; with #577, [let hi = n] already
-   copies, so the bound goes [n_reg -> hi_reg -> stop] and a single-edge check
-   would be too strict. *)
-let mov_chain_reaches ptx ~dst ~src =
-  let rec go seen d =
-    if String.equal d src then true
-    else if List.mem d seen then false
-    else List.exists (go (d :: seen)) (mov_sources ptx d)
+(* Every instruction that writes [reg], excluding [ld.param] operand loads. *)
+let reg_writes ptx reg =
+  List.filter
+    (fun (_, l) ->
+      match fields (strip_semi l) with
+      | op, dst :: _ when String.equal dst reg ->
+          not (String.length op >= 8 && String.sub op 0 8 = "ld.param")
+      | _ -> false)
+    (numbered ptx)
+
+(* The [mov.u32 counter, start] that initialises the loop, before its label. *)
+let loop_init_index ptx counter =
+  let rec go = function
+    | [] -> Alcotest.fail "no loop counter initialisation"
+    | (i, l) :: rest -> (
+        match fields (strip_semi l) with
+        | "mov.u32", [d; _] when String.equal d counter -> i
+        | _ -> go rest)
   in
-  go [] dst
+  go (numbered ptx)
 
 (* Shared by the alias and cast-alias witnesses: [n := _i - 1l] emits
-   [sub.u32 tmp, _i, 1; mov.u32 n_reg, tmp], and the bound guard must read a
-   bound register that [n_reg] feeds, directly or through the [SLet] copy of
-   #577, before the loop. *)
+   [sub.u32 tmp, _i, 1; mov.u32 n_reg, tmp]. The guard must read a bound
+   register that is independent of [n_reg] and fixed at loop entry. Rather
+   than follow [mov] chains (which would need reaching definitions and could be
+   fooled by a definition emitted after the copy), assert the bound register is
+   distinct from [n_reg], is written exactly once, and that write is a [mov]
+   before the loop starts. That accepts a direct copy or the multi-hop
+   [n_reg -> hi_reg -> stop] that #577 introduces, and rejects any later
+   definition. *)
 let check_bound_copy label ptx =
   let counter =
     match find_self_op "add.u32" ptx with
@@ -444,10 +454,23 @@ let check_bound_copy label ptx =
     (label ^ ": the bound is a copy, not the mutable variable's register")
     false
     (String.equal stop n_reg) ;
-  Alcotest.(check bool)
-    (label ^ ": the bound is copied out of the mutable register before the loop")
-    true
-    (mov_chain_reaches ptx ~dst:stop ~src:n_reg)
+  let writes = reg_writes ptx stop in
+  Alcotest.(check int)
+    (label ^ ": the bound register is defined exactly once")
+    1
+    (List.length writes) ;
+  match writes with
+  | [(def_i, l)] -> (
+      match fields (strip_semi l) with
+      | "mov.u32", [_; _] ->
+          let init_i = loop_init_index ptx counter in
+          Alcotest.(check bool)
+            (label ^ ": the bound is established before the loop starts")
+            true
+            (def_i < init_i)
+      | _ -> Alcotest.failf "%s: the bound's only definition is not a mov" label
+      )
+  | _ -> ()
 
 let test_ptx_alias_stop () =
   check_bound_copy "alias" (ptx_of (ir_of count_alias_stop))
