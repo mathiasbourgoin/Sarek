@@ -109,8 +109,10 @@
   The depopts `conf-cuda`, `conf-opencl` and `conf-vulkan` are removed: the
   backends load their libraries with `dlopen` at run time, nothing links
   against them at build time, and the last two are not in opam-repository.
-  `sarek` is not available on Windows (POSIX threads in
-  `sarek/core/link_keepalive_stubs.c`), `sarek-hip` only on Linux (it loads
+  `sarek` is not available on Windows: it is not built or tested there, the
+  C stubs in `sarek/core/link_keepalive_stubs.c` use POSIX calls
+  (`pthread_sigmask`, `clock_gettime`) and the disk cache calls `Unix.getuid`,
+  which raises on Windows. `sarek-hip` only on Linux (it loads
   `libamdhip64.so` and `libhiprtc.so`) and `sarek-metal` only on macOS, through
   `<package>.opam.template` files. The `sarek` description names every GPU
   backend package. The 7 packages other than `sarek-metal` build with OCaml
