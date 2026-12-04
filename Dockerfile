@@ -21,7 +21,8 @@ WORKDIR /home/opam/Sarek
 RUN opam update
 # Build deps come from the project's own opam metadata rather than a hand-kept
 # list. The hardcoded list silently drifted from reality — js_of_ocaml-ppx is
-# needed by the public sarek.webgpu_runtime library and was absent, so this
+# needed by the public WebGPU runtime library (sarek.webgpu_runtime then,
+# sarek-web.webgpu_runtime since #596) and was absent, so this
 # image build failed on `Library "js_of_ocaml-ppx" not found` while every local
 # build passed. Deriving them from dune-project makes the declaration
 # load-bearing instead of decorative.

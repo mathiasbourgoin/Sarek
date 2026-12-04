@@ -4,14 +4,16 @@
 ;
 ; NOTE: this library has a public_name, so it IS part of @install — an earlier
 ; version of this comment claimed otherwise, and the release Docker image build
-; broke on the undeclared js_of_ocaml-ppx dependency as a result. Only the
-; test/lessons/spike-worker targets below are build-on-demand.
+; broke on the undeclared js_of_ocaml-ppx dependency as a result. It belongs to
+; the sarek-web package (#596), which carries the js_of_ocaml dependencies, so
+; installing sarek does not pull them. Only the test/lessons/spike-worker
+; targets below are build-on-demand.
 ;   dune build sarek/core_js/webgpu/
 ;   dune build sarek/core_js/webgpu/test/runtime_driver.bc.js
 
 (library
  (name spoc_webgpu_runtime)
- (public_name sarek.webgpu_runtime)
+ (public_name sarek-web.webgpu_runtime)
  (libraries js_of_ocaml)
  (modules Webgpu_js Webgpu_runtime)
  (preprocess

@@ -15,6 +15,7 @@
 - `spoc.opam`: SDK/plugin-interface package metadata and deps.
 - `sarek.opam`: full DSL/runtime package metadata and deps; `available: os != "win32"` comes from `sarek.opam.template`.
 - `sarek-cuda.opam`, `sarek-hip.opam`, `sarek-opencl.opam`, `sarek-vulkan.opam`, `sarek-metal.opam`: optional backend package metadata and deps; `sarek-hip.opam` and `sarek-metal.opam` take an `available:` line from `sarek-hip.opam.template` (Linux) and `sarek-metal.opam.template` (macOS).
+- `sarek-web.opam`: the browser WebGPU runtime library `sarek-web.webgpu_runtime` (`sarek/core_js/webgpu/`); the only package that depends on `js_of_ocaml` and `js_of_ocaml-ppx` (#596).
 - `sarek-tools.opam`: the `sarek-device-info` tool; depends on `sarek` and lists the five backend packages as depopts, so it is built after (and rebuilt with) whichever backends are installed.
 - `Makefile`: wraps Dune builds, test tiers, coverage, release, benchmarks, preview, and generated-code commands.
 - `Dockerfile`: builds an OCaml 5.4 JupyterLab image, installs opam dependencies, installs Sarek, configures OCaml Jupyter kernel, and starts JupyterLab.
