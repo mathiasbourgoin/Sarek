@@ -7,10 +7,11 @@ Sarek is a DSL for writing GPU kernels in OCaml syntax.
 Includes the full runtime (Device, Vector, Memory management),
 PPX preprocessor, standard library (Float32, Int32, etc.),
 and CPU backends (native, interpreter) for development and testing.
-Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution."""
+Install sarek-cuda, sarek-hip, sarek-opencl, sarek-vulkan or sarek-metal
+for GPU execution."""
 maintainer: ["mathias.bourgoin@gmail.com"]
 authors: ["Mathias Bourgoin"]
-license: "Cecill-B"
+license: "CECILL-B"
 homepage: "https://github.com/mathiasbourgoin/Sarek"
 bug-reports: "https://github.com/mathiasbourgoin/Sarek/issues"
 depends: [
@@ -44,3 +45,4 @@ build: [
   ]
 ]
 dev-repo: "git+https://github.com/mathiasbourgoin/Sarek.git"
+available: os != "win32"

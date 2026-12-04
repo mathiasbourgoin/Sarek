@@ -6,7 +6,7 @@ description:
   "Enables execution of Sarek kernels on GPUs and CPUs via OpenCL."
 maintainer: ["mathias.bourgoin@gmail.com"]
 authors: ["Mathias Bourgoin"]
-license: "Cecill-B"
+license: "CECILL-B"
 homepage: "https://github.com/mathiasbourgoin/Sarek"
 bug-reports: "https://github.com/mathiasbourgoin/Sarek/issues"
 depends: [
@@ -18,7 +18,6 @@ depends: [
   "alcotest" {with-test}
   "odoc" {with-doc}
 ]
-depopts: ["conf-opencl"]
 build: [
   ["dune" "subst"] {dev}
   [

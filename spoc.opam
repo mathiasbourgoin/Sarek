@@ -9,7 +9,7 @@ IR types, and plugin registration interface.
 Install sarek for the full runtime and DSL."""
 maintainer: ["mathias.bourgoin@gmail.com"]
 authors: ["Mathias Bourgoin"]
-license: "Cecill-B"
+license: "CECILL-B"
 homepage: "https://github.com/mathiasbourgoin/Sarek"
 bug-reports: "https://github.com/mathiasbourgoin/Sarek/issues"
 depends: [
