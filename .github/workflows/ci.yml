@@ -1014,7 +1014,7 @@ jobs:
               opam pin add -y dune ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-configurator ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-build-info ${{ env.DUNE_VERSION }} && \
-              opam install -y ctypes ctypes-foreign ppxlib && \
+              opam install -y $GEN_OPAM_PACKAGES && \
               dune build benchmarks/generate_backend_code.exe && \
               dune exec benchmarks/generate_backend_code.exe'
 
