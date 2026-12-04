@@ -79,7 +79,9 @@ that runtime underneath. The package and module names kept both histories:
   backend and depend on `sarek` at the same version.
 - `sarek-tools` installs `sarek-device-info`, which lists the devices of whichever backend
   packages are installed next to it.
-- `sarek-web` is optional and holds the WebGPU/JS backend and the transpiler.
+- `sarek-web` is optional and holds the browser WebGPU runtime, `sarek-web.webgpu_runtime`;
+  it is the only package that depends on js_of_ocaml. The WGSL transpiler, `sarek.transpile`, is
+  in `sarek`.
 
 A program normally installs `sarek` plus the backend packages it wants; `spoc` comes with
 `sarek`.

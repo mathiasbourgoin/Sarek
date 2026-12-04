@@ -128,8 +128,9 @@ transformations; it is slow by design.
 Sarek can emit **WGSL** (WebGPU Shading Language) compute shaders (`@compute @workgroup_size(...)`
 entry points) to run in a browser through a JavaScript WebGPU host.
 
-- **Not a device**: WGSL never appears in device enumeration. The WebGPU/JS backend and the
-  transpiler are in the optional `sarek-web` package.
+- **Not a device**: WGSL never appears in device enumeration. The transpiler that emits WGSL is
+  `sarek.transpile`, in `sarek`; the browser runtime that dispatches it is
+  `sarek-web.webgpu_runtime`, in the optional `sarek-web` package (built with js_of_ocaml).
 - **Browser requirement**: a browser with WebGPU (Chrome/Chromium 113 or later).
 - **Try it**: the [Playground](../playground.html) transpiles a Sarek kernel to WGSL, and the
   [Learn course](../learn/) runs kernels on your GPU through WebGPU.
