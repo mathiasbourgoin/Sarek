@@ -3,6 +3,9 @@ name: Build and Push Interactive Image to GHCR
 on:
   workflow_dispatch: # Manual trigger
   push:
+    # Only main publishes :latest; a push to a feature branch must not replace
+    # the image other branches use. workflow_dispatch stays for manual rebuilds.
+    branches: [main]
     paths:
       - 'Dockerfile'
       # The Dockerfile installs the dependencies of every root *.opam file.
