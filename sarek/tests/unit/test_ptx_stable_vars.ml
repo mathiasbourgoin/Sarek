@@ -14,7 +14,8 @@
     assignable), but the IR API can, so the generator must not trust a register
     the kernel writes. The alias directions the [SLet] emitter must copy (W7,
     W8), the record/tuple constructor-leaf and field-projection forms (W9-W11),
-    and the variant constructor form (W12) are also valid kernel shapes.
+    and the variant-constructor and intrinsic forms (W12, W13) are also valid
+    kernel shapes.
 
     Device-free: the fact is visible in the PTX as a folded store address
     ([st.global.f32 [%rd+4]]) instead of a store through [v]'s own register
@@ -674,6 +675,33 @@ let witness_assigned_variant () =
                 ] ) );
   }
 
+(** W13: the intrinsic form. [let f = to_int32 n in n := n + 8; o.(f) <- 1.0].
+    [to_int32] on an int32 is an identity cast: the emitter hands back the
+    argument's own register, so [f] aliases [n] unless the initializer is
+    copied. PTX-only: the interpreter has no [to_int32] dispatch on this path.
+*)
+let witness_assigned_intrinsic () =
+  let p = mk_var "p" 1 TInt32 in
+  let n = mk_var "n" 2 TInt32 in
+  let f = mk_var "f" 3 TInt32 in
+  {
+    default_kernel with
+    kern_name = "w13_assigned_intrinsic";
+    kern_params = [vec_param "o" 0; scalar_param "p" 1];
+    kern_body =
+      SLetMut
+        ( n,
+          EVar p,
+          SLet
+            ( f,
+              EIntrinsic ([], "to_int32", [EVar n]),
+              SSeq
+                [
+                  SAssign (LVar n, add_int32 n 8l);
+                  SAssign (store_v f, EConst (CFloat32 1.0));
+                ] ) );
+  }
+
 (** The register the [n := n + k] update writes:
     [mov t, k; add tmp, n, t; mov n, tmp], so it is the destination of the [mov]
     from [tmp]. *)
@@ -873,5 +901,15 @@ let () =
               check_store_index_copied
                 "W12"
                 (ptx_of (witness_assigned_variant ())));
+        ] );
+      ( "assigned intrinsic source",
+        [
+          Alcotest.test_case
+            "W13: an intrinsic initializer aliases an assigned source (PTX)"
+            `Quick
+            (fun () ->
+              check_store_index_copied
+                "W13"
+                (ptx_of (witness_assigned_intrinsic ())));
         ] );
     ]

@@ -705,6 +705,4 @@
  (name test_ptx_stable_vars)
  (package sarek)
  (modules test_ptx_stable_vars)
- (libraries sarek sarek.codegen spoc.ir spoc.registry alcotest)
- (flags
-  (:standard -w -33)))
+ (libraries sarek sarek.codegen spoc.ir spoc.registry alcotest))
