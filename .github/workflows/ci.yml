@@ -777,13 +777,17 @@ jobs:
       # cache"): least recently used entries go first. dune trims only
       # entries with one hard link, and _build still links every artifact of
       # this build, so it is removed first (nothing after this reads it: the
-      # coverage report is in _coverage).
+      # coverage report is in _coverage). dune runs as root in the container,
+      # so the cache files belong to root and the cache save on the runner
+      # cannot read them: they are handed back to the runner user last.
       - name: Trim dune cache
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
             -e DUNE_CACHE=enabled \
+            -e HOST_UID=$(id -u) \
+            -e HOST_GID=$(id -g) \
             -w /work \
             spoc-ci:latest \
             bash -lc 'export OPAMROOT=/work/.opam-ci && \
@@ -791,7 +795,8 @@ jobs:
               rm -r _build && \
               dune cache size && \
               dune cache trim --size=1500MB && \
-              dune cache size'
+              dune cache size && \
+              chown -R "$HOST_UID:$HOST_GID" .dune-cache-ci'
 
       - name: Upload coverage report
         if: success() || failure()
