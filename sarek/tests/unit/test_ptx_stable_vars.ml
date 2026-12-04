@@ -322,6 +322,55 @@ let has_mov ptx dst src =
       | _ -> false)
     (String.split_on_char '\n' ptx)
 
+let line_index ptx pred =
+  let rec go i = function
+    | [] -> None
+    | l :: rest -> if pred l then Some i else go (i + 1) rest
+  in
+  go 0 (String.split_on_char '\n' ptx)
+
+let mov_line ptx dst src =
+  line_index ptx (fun l ->
+      match fields (strip_semi l) with
+      | "mov.u32", [d; s] -> String.equal d dst && String.equal s src
+      | _ -> false)
+
+(* The first instruction that reads [src] into a register; for an update
+   [mov t, k; add tmp, src, t; mov src, tmp] that is the write-back
+   [mov src, tmp]. *)
+let mov_from_line ptx src =
+  line_index ptx (fun l ->
+      match fields (strip_semi l) with
+      | "mov.u32", [_; s] -> String.equal s src
+      | _ -> false)
+
+(* Passing a copy that runs AFTER the update would still satisfy [has_mov] but
+   would copy the updated value, so pin the order too. *)
+let check_copy_precedes name ptx ~copy_dst ~copy_src ~update_src =
+  let copy_i =
+    match mov_line ptx copy_dst copy_src with
+    | Some i -> i
+    | None ->
+        Alcotest.failf
+          "%s: no [mov %s, %s] copy in the PTX"
+          name
+          copy_dst
+          copy_src
+  in
+  let update_i =
+    match mov_from_line ptx update_src with
+    | Some i -> i
+    | None ->
+        Alcotest.failf
+          "%s: no update writing back through [%s] in the PTX"
+          name
+          update_src
+  in
+  Alcotest.(check bool)
+    (name ^ ": the copy precedes the source update")
+    true
+    (copy_i < update_i)
+
 let test_assigned_alias_copy () =
   let ptx = ptx_of (witness_assigned_alias ()) in
   (* [v := v + 8] emits [mov.u32 t8, 8; add.u32 tmp, v_reg, t8;
@@ -368,6 +417,7 @@ let test_assigned_alias_copy () =
     "v's own register is written by a mov from n's register (the copy)"
     true
     (has_mov ptx v_reg n_reg) ;
+  check_copy_precedes "W7" ptx ~copy_dst:v_reg ~copy_src:n_reg ~update_src:tmp ;
   let writes_reg reg =
     List.exists
       (fun l ->
@@ -477,7 +527,8 @@ let test_assigned_source_ptx () =
   Alcotest.(check bool)
     "v is copied out of n's register before the update"
     true
-    (has_mov ptx idx n_reg)
+    (has_mov ptx idx n_reg) ;
+  check_copy_precedes "W8" ptx ~copy_dst:idx ~copy_src:n_reg ~update_src:tmp
 
 (** W9:
     [let n = mut p in let r = {ix = n; iy = 0l} in n := n + 8l; o.(r.ix) <- 1.0].
@@ -548,10 +599,45 @@ let witness_assigned_tuple () =
                 ] ) );
   }
 
+(** W11:
+    [let r = {ix = p; iy = 0} in let v = r.ix in r := {ix = p + 8; iy = 0};
+     o.(v) <- 1.0]. [p] is a stable parameter, so [r]'s construction is not
+    copied and [r.ix] aliases [p]'s register. [r] itself is assigned, though, so
+    the projection [v] must be copied before [r]'s rewrite; otherwise [v] sees
+    [p + 8] and the store lands at [o[p + 8]]. *)
+let witness_assigned_record_projection () =
+  let p = mk_var "p" 1 TInt32 in
+  let r =
+    mk_var "r" 2 (TRecord ("w9_point", [("ix", TInt32); ("iy", TInt32)]))
+  in
+  let v = mk_var "v" 3 TInt32 in
+  {
+    default_kernel with
+    kern_name = "w11_assigned_record_projection";
+    kern_params = [vec_param "o" 0; scalar_param "p" 1];
+    kern_body =
+      SLet
+        ( r,
+          ERecord ("w9_point", [("ix", EVar p); ("iy", EConst (CInt32 0l))]),
+          SLet
+            ( v,
+              ERecordField (EVar r, "ix"),
+              SSeq
+                [
+                  SAssign
+                    ( LVar r,
+                      ERecord
+                        ( "w9_point",
+                          [("ix", add_int32 p 8l); ("iy", EConst (CInt32 0l))]
+                        ) );
+                  SAssign (store_v v, EConst (CFloat32 1.0));
+                ] ) );
+  }
+
 (** The register the [n := n + k] update writes:
     [mov t, k; add tmp, n, t; mov n, tmp], so it is the destination of the [mov]
     from [tmp]. *)
-let assigned_reg_after_add ptx k =
+let add_result_after ptx k =
   let imm =
     let rec go = function
       | [] -> Alcotest.failf "no [%s] constant in the PTX" k
@@ -562,16 +648,17 @@ let assigned_reg_after_add ptx k =
     in
     go (String.split_on_char '\n' ptx)
   in
-  let tmp =
-    let rec go = function
-      | [] -> Alcotest.failf "no [n + %s] update in the PTX" k
-      | l :: rest -> (
-          match fields (strip_semi l) with
-          | "add.u32", [dst; _; r] when String.equal r imm -> dst
-          | _ -> go rest)
-    in
-    go (String.split_on_char '\n' ptx)
+  let rec go = function
+    | [] -> Alcotest.failf "no [n + %s] update in the PTX" k
+    | l :: rest -> (
+        match fields (strip_semi l) with
+        | "add.u32", [dst; _; r] when String.equal r imm -> dst
+        | _ -> go rest)
   in
+  go (String.split_on_char '\n' ptx)
+
+let assigned_reg_after_add ptx k =
+  let tmp = add_result_after ptx k in
   match mov_dst_of ptx tmp with
   | Some r -> r
   | None -> Alcotest.failf "the [n + %s] update does not write a register" k
@@ -598,7 +685,13 @@ let check_store_index_copied name ptx =
   Alcotest.(check bool)
     (name ^ ": the copy is a mov from the source register before its update")
     true
-    (has_mov ptx idx src_reg)
+    (has_mov ptx idx src_reg) ;
+  check_copy_precedes
+    name
+    ptx
+    ~copy_dst:idx
+    ~copy_src:src_reg
+    ~update_src:(add_result_after ptx "8")
 
 let check_constructor_interp name k =
   let out = Array.make 16 (Interp.VFloat32 0.0) in
@@ -708,5 +801,22 @@ let () =
               check_store_index_copied
                 "W10"
                 (ptx_of (witness_assigned_tuple ())));
+        ] );
+      ( "assigned record projection",
+        [
+          Alcotest.test_case
+            "W11: a field projection aliases an assigned record (Interpreter)"
+            `Quick
+            (fun () ->
+              check_constructor_interp
+                "W11"
+                (witness_assigned_record_projection ()));
+          Alcotest.test_case
+            "W11: a field projection aliases an assigned record (PTX)"
+            `Quick
+            (fun () ->
+              check_store_index_copied
+                "W11"
+                (ptx_of (witness_assigned_record_projection ())));
         ] );
     ]
