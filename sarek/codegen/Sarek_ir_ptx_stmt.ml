@@ -317,7 +317,14 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
           emit buf "@%s bra %s;" p l_exit ;
           emit_label buf l_header ;
           emit_stmt buf alloc env body ;
-          emit buf "setp.eq.s32 %s, %s, %s;" p r_loop r_stop ;
+          (* Reached or passed, not only equal: a hand-built body that assigns
+             the counter can step over the bound ([i := i + 2] with a bound of
+             4), and an equality test would then run until the counter wraps.
+             [ge]/[le] still exit exactly at the bound, so [max_int]/[min_int]
+             never wrap. *)
+          (match dir with
+          | Upto -> emit buf "setp.ge.s32 %s, %s, %s;" p r_loop r_stop
+          | Downto -> emit buf "setp.le.s32 %s, %s, %s;" p r_loop r_stop) ;
           emit buf "@%s bra %s;" p l_exit ;
           (match dir with
           | Upto -> emit buf "add.u32 %s, %s, 1;" r_loop r_loop
