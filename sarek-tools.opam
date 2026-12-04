@@ -8,7 +8,7 @@ alongside it: Native and Interpreter always, and CUDA, HIP, OpenCL, Vulkan or
 Metal when the corresponding sarek-* package is installed."""
 maintainer: ["mathias.bourgoin@gmail.com"]
 authors: ["Mathias Bourgoin"]
-license: "Cecill-B"
+license: "CECILL-B"
 homepage: "https://github.com/mathiasbourgoin/Sarek"
 bug-reports: "https://github.com/mathiasbourgoin/Sarek/issues"
 depends: [

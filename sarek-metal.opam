@@ -6,7 +6,7 @@ description:
   "Enables execution of Sarek kernels on Apple GPUs via Metal framework (macOS/iOS)."
 maintainer: ["mathias.bourgoin@gmail.com"]
 authors: ["Mathias Bourgoin"]
-license: "Cecill-B"
+license: "CECILL-B"
 homepage: "https://github.com/mathiasbourgoin/Sarek"
 bug-reports: "https://github.com/mathiasbourgoin/Sarek/issues"
 depends: [
@@ -33,3 +33,4 @@ build: [
   ]
 ]
 dev-repo: "git+https://github.com/mathiasbourgoin/Sarek.git"
+available: os = "macos"

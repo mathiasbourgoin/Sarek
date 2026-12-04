@@ -105,6 +105,17 @@
 
 ### Changed
 
+- opam metadata (#596). The licence field is the SPDX identifier `CECILL-B`.
+  The depopts `conf-cuda`, `conf-opencl` and `conf-vulkan` are removed: the
+  backends load their libraries with `dlopen` at run time, nothing links
+  against them at build time, and the last two are not in opam-repository.
+  `sarek` is not available on Windows (POSIX threads in
+  `sarek/core/link_keepalive_stubs.c`), `sarek-hip` only on Linux (it loads
+  `libamdhip64.so` and `libhiprtc.so`) and `sarek-metal` only on macOS, through
+  `<package>.opam.template` files. The `sarek` description names every GPU
+  backend package. The 7 packages other than `sarek-metal` build with OCaml
+  5.5.2 (ppxlib 0.39.0, js_of_ocaml 6.5.0), and the `sarek` and `spoc` unit
+  tests pass there, so the `ocaml` bound stays open.
 - Documentation and tracked comments no longer carry personal machine names,
   home-directory or scratch paths, or references to unpublished raw logs (#598).
   Machines are described by hardware (an RX 7900 XTX workstation, a Mac mini M4);

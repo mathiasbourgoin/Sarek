@@ -20,7 +20,7 @@
 ; against.
 
 (source (github mathiasbourgoin/Sarek))
-(license Cecill-B)
+(license CECILL-B)
 (authors "Mathias Bourgoin")
 (maintainers "mathias.bourgoin@gmail.com")
 
@@ -48,7 +48,8 @@ Install sarek for the full runtime and DSL.")
 Includes the full runtime (Device, Vector, Memory management),
 PPX preprocessor, standard library (Float32, Int32, etc.),
 and CPU backends (native, interpreter) for development and testing.
-Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
+Install sarek-cuda, sarek-hip, sarek-opencl, sarek-vulkan or sarek-metal
+for GPU execution.")
  (depends
   (ocaml (>= 5.4.0))
   (spoc (= :version))
@@ -76,9 +77,7 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (ctypes (>= 0.24.0))
   (ctypes-foreign (>= 0.24.0))
   (alcotest :with-test)
-  (astring :with-test))
- (depopts
-  conf-cuda))
+  (astring :with-test)))
 
 ; HIP (ROCm/AMD) backend plugin - native, bypasses ZLUDA/PTX
 (package
@@ -103,9 +102,7 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (sarek (= :version))
   (ctypes (>= 0.24.0))
   (ctypes-foreign (>= 0.24.0))
-  (alcotest :with-test))
- (depopts
-  conf-opencl))
+  (alcotest :with-test)))
 
 ; Vulkan backend plugin
 (package
@@ -118,9 +115,7 @@ Install sarek-cuda, sarek-opencl, or sarek-vulkan for GPU execution.")
   (ctypes (>= 0.24.0))
   (ctypes-foreign (>= 0.24.0))
   (alcotest :with-test)
-  (astring :with-test))
- (depopts
-  conf-vulkan))
+  (astring :with-test)))
 
 ; Metal backend plugin
 (package
