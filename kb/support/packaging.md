@@ -56,7 +56,7 @@
 ## Related Tests and Checks
 
 - `make test`, `make test-all`, `make e2e-fast`, `make bench-deduplicate`, and CI build paths cover parts of packaging behavior.
-- `ghcr-image.yml` builds and pushes the interactive Docker image (`:latest`) on manual trigger, or on a push to `main` that changes the Dockerfile or a root `.opam` file; other branches never publish it (`.github/workflows/ghcr-image.yml:3-42`).
+- `ghcr-image.yml` builds and pushes the interactive Docker image (`:latest`) on a push to `main` that changes the Dockerfile or a root `.opam` file (a push to another branch never publishes it), or on a manual `workflow_dispatch`, which publishes from whichever branch is selected (`.github/workflows/ghcr-image.yml:3-42`).
 - README verification path includes `dune exec -- sarek-device-info`, `dune runtest`, and benchmark commands (`README.md:155-172`).
 
 ## Missing Tests
