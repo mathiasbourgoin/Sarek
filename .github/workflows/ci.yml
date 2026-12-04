@@ -622,6 +622,9 @@ jobs:
               eval $(opam env --switch=${{ matrix.ocaml-compiler }}) && \
               dune build sarek/transpile/web/transpile_js.bc.js'
 
+      # --force: with the shared dune cache on, a test action that dune
+      # considers unchanged could be restored instead of run; every test runs
+      # on every push, and only compilation is reused from the cache.
       - name: Run unit tests
         run: |
           docker run --rm \
@@ -633,7 +636,7 @@ jobs:
             bash -lc 'git config --global --add safe.directory /work && \
               export OPAMROOT=/work/.opam-ci && \
               eval $(opam env --switch=${{ matrix.ocaml-compiler }}) && \
-              dune runtest'
+              dune runtest --force'
 
       # No OCL_ICD_VENDORS pinning: the image ships exactly one OpenCL ICD, the
       # Intel oneAPI CPU runtime. Adding pocl as a second, conformant ICD (#79)
