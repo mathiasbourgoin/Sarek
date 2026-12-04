@@ -19,8 +19,8 @@ opam install sarek-tools           # sarek-device-info
 
 The GPU backends are separate packages: `sarek-cuda` (CUDA/PTX and CUDA/C), `sarek-hip` (AMD,
 ROCm), `sarek-opencl`, `sarek-vulkan` and `sarek-metal`. `sarek-web`, optional, holds the
-WebGPU/JS backend and the transpiler. The Native (parallel CPU) and Interpreter backends are in
-`sarek` and need nothing else. See [Supported API and stability](supported_api.html) for how
+browser WebGPU runtime (`sarek-web.webgpu_runtime`, built with js_of_ocaml). The Native
+(parallel CPU) and Interpreter backends are in `sarek` and need nothing else. See [Supported API and stability](supported_api.html) for how
 the packages relate and how versions are numbered.
 
 You need OCaml 5.4.0 or later and Dune 3.15 or later. A GPU SDK is not needed to build:

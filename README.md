@@ -28,7 +28,7 @@ sarek-device-info                           # list the devices Sarek finds
 | `sarek-vulkan` | Vulkan, GLSL compiled to SPIR-V |
 | `sarek-metal` | Apple GPUs, Metal |
 | `sarek-tools` | `sarek-device-info`, which lists the devices of the backends installed next to it |
-| `sarek-web` | optional: the WebGPU/JS backend and the transpiler |
+| `sarek-web` | optional: `sarek-web.webgpu_runtime`, which runs WGSL kernels on the browser's WebGPU API from OCaml compiled with js_of_ocaml; the only package that needs js_of_ocaml |
 
 **No GPU SDK is needed to build.** Each GPU backend opens its driver libraries (`libcuda`, `libamdhip64` and `libhiprtc`, `libOpenCL`, `libvulkan`, the Metal framework) with `dlopen` when the program starts. A backend whose library is missing, or that finds no device, does not register and its devices do not appear; it is not an error. What each backend needs on the machine that runs the program is in [GPU Driver Setup](https://mathiasbourgoin.github.io/Sarek/docs/gpu_setup.html).
 
