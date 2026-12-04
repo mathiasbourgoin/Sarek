@@ -16,6 +16,8 @@ opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git
 opam install bisect_ppx
 ```
 
+CI pins the alpha repository to a commit: `ALPHA_REPO` in `ci/opam-deps.env`.
+
 The coverage scripts stop with an error if `bisect_ppx` or `bisect-ppx-report`
 is missing from the environment.
 
