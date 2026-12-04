@@ -699,7 +699,7 @@
  (libraries sarek sarek.interp sarek.codegen spoc.ir alcotest))
 
 ; Address folding must not trust a register the kernel writes (#574).
-; Includes hand-built IR witnesses and PPX/interpreter coverage. CPU-only.
+; Hand-built IR witnesses, with the Interpreter as the value oracle. CPU-only.
 
 (test
  (name test_ptx_stable_vars)

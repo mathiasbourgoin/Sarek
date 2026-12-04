@@ -6,17 +6,19 @@
 (** The PTX address facts (#540) are flow-insensitive: an index
     [let v = atom + c] folds into [atom + c] as an immediate offset, and a write
     to [atom] after the folded use reaches that use again through the loop
-    back-edge, where the later [forget_name] cannot help. Kernel source cannot
-    build these witnesses (the PPX always lowers [kern_locals = []], no pass
-    declares a [DLocal]/[DShared] under a new name, and an immutable binding is
-    not assignable), but the IR API can, so the generator must not trust a
-    register the kernel writes.
+    back-edge, where the later [forget_name] cannot help.
+
+    The first witnesses (W1-W6) are hand-built IR: kernel source cannot build
+    them (the PPX always lowers [kern_locals = []], no pass declares a
+    [DLocal]/[DShared] under a new name, and an immutable binding is not
+    assignable), but the IR API can, so the generator must not trust a register
+    the kernel writes. The alias directions the [SLet] emitter must copy (W7,
+    W8), the record/tuple constructor-leaf and field-projection forms (W9-W11),
+    and the variant constructor form (W12) are also valid kernel shapes.
 
     Device-free: the fact is visible in the PTX as a folded store address
     ([st.global.f32 [%rd+4]]) instead of a store through [v]'s own register
-    ([st.global.f32 [%rd]]). The witnesses are those of issue #574, plus the
-    alias directions the [SLet] emitter must copy (W7, W8) and the record and
-    tuple constructor-leaf forms of the source-side alias (W9, W10). *)
+    ([st.global.f32 [%rd]]). *)
 
 open Sarek_ir_types
 open Sarek_codegen
@@ -634,6 +636,44 @@ let witness_assigned_record_projection () =
                 ] ) );
   }
 
+(** W12: the variant constructor form.
+    [let s = Pick n in n := n + 8; match s with Pick a -> o.(a) <- 1.0]. [s]'s
+    payload aliases [n]'s register unless the constructor is copied; the
+    statement [match] then binds [a] to that payload, so the store follows [n]'s
+    update. (Statement-level [match] binding is #605; here [s] is already a
+    copy, so [a] aliases the copy.) *)
+let witness_assigned_variant () =
+  let p = mk_var "p" 1 TInt32 in
+  let n = mk_var "n" 2 TInt32 in
+  let a = mk_var "a" 4 TInt32 in
+  let s =
+    mk_var "s" 3 (TVariant ("w12_opt", [("Pick", [TInt32]); ("None", [])]))
+  in
+  {
+    default_kernel with
+    kern_name = "w12_assigned_variant";
+    kern_params = [vec_param "o" 0; scalar_param "p" 1];
+    kern_variants = [("w12_opt", [("Pick", [TInt32]); ("None", [])])];
+    kern_body =
+      SLetMut
+        ( n,
+          EVar p,
+          SLet
+            ( s,
+              EVariant ("w12_opt", "Pick", [EVar n]),
+              SSeq
+                [
+                  SAssign (LVar n, add_int32 n 8l);
+                  SMatch
+                    ( EVar s,
+                      [
+                        ( PConstr ("Pick", ["a"]),
+                          SAssign (store_v a, EConst (CFloat32 1.0)) );
+                        (PConstr ("None", []), SEmpty);
+                      ] );
+                ] ) );
+  }
+
 (** The register the [n := n + k] update writes:
     [mov t, k; add tmp, n, t; mov n, tmp], so it is the destination of the [mov]
     from [tmp]. *)
@@ -818,5 +858,20 @@ let () =
               check_store_index_copied
                 "W11"
                 (ptx_of (witness_assigned_record_projection ())));
+        ] );
+      ( "assigned variant projection",
+        [
+          Alcotest.test_case
+            "W12: a variant payload aliases an assigned source (Interpreter)"
+            `Quick
+            (fun () ->
+              check_constructor_interp "W12" (witness_assigned_variant ()));
+          Alcotest.test_case
+            "W12: a variant payload aliases an assigned source (PTX)"
+            `Quick
+            (fun () ->
+              check_store_index_copied
+                "W12"
+                (ptx_of (witness_assigned_variant ())));
         ] );
     ]
