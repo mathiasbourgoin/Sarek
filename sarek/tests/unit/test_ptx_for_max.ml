@@ -283,8 +283,8 @@ let test_interp_cast_alias () =
     6
     (run_count cast_alias_kernel [("n0", 5)])
 
-(* Pre-hoist the equality guard compares the counter with [n]'s live register,
-   which the body decrements; the loop can then skip equality. *)
+(* Before the copy the equality guard compares the counter with [n]'s live
+   register, which the body decrements; the loop can then skip equality. *)
 let find_self_op op ptx =
   let rec go = function
     | [] -> None
@@ -347,10 +347,30 @@ let mov_dst_of ptx src =
   in
   go (String.split_on_char '\n' ptx)
 
+let mov_sources ptx dst =
+  List.filter_map
+    (fun l ->
+      match fields (strip_semi l) with
+      | "mov.u32", [d; s] when String.equal d dst -> Some s
+      | _ -> None)
+    (String.split_on_char '\n' ptx)
+
+(* [stop] is derived from [src] if following [mov] sources from [stop] reaches
+   [src]. A direct copy is a one-edge chain; with #577, [let hi = n] already
+   copies, so the bound goes [n_reg -> hi_reg -> stop] and a single-edge check
+   would be too strict. *)
+let mov_chain_reaches ptx ~dst ~src =
+  let rec go seen d =
+    if String.equal d src then true
+    else if List.mem d seen then false
+    else List.exists (go (d :: seen)) (mov_sources ptx d)
+  in
+  go [] dst
+
 (* Shared by the alias and cast-alias witnesses: [n := _i - 1l] emits
    [sub.u32 tmp, _i, 1; mov.u32 n_reg, tmp], and the equality guard must read a
-   bound register that [n_reg] feeds only through a copy emitted before the
-   loop. *)
+   bound register that [n_reg] feeds, directly or through the [SLet] copy of
+   #577, before the loop. *)
 let check_bound_copy label ptx =
   let counter =
     match find_self_op "add.u32" ptx with
@@ -378,7 +398,7 @@ let check_bound_copy label ptx =
   Alcotest.(check bool)
     (label ^ ": the bound is copied out of the mutable register before the loop")
     true
-    (has_mov ptx stop n_reg)
+    (mov_chain_reaches ptx ~dst:stop ~src:n_reg)
 
 let test_ptx_alias_stop () =
   check_bound_copy "alias" (ptx_of (ir_of count_alias_stop))
@@ -444,7 +464,7 @@ let () =
             `Quick
             test_interp_cast_alias;
           Alcotest.test_case
-            "PTX: a mutable bound is hoisted out of the loop"
+            "PTX: a mutable bound is copied out of the loop"
             `Quick
             test_ptx_mutable_stop;
           Alcotest.test_case
