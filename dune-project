@@ -56,15 +56,25 @@ for GPU execution.")
   (ppxlib (>= 0.37.0))
   (ctypes (>= 0.24.0))
   (ctypes-foreign (>= 0.24.0))
-  ; sarek.webgpu_runtime / sarek.transpile_web are public libraries, so they are
-  ; part of @install — js_of_ocaml is a hard runtime dep, not a test-only one.
-  (js_of_ocaml (>= 6.0.0))
-  (js_of_ocaml-ppx (>= 6.0.0))
   (yojson :with-test)
   (alcotest :with-test)
   (astring :with-test)
   (fmt :with-test)
   (qcheck-core :with-test)))
+
+; WebGPU runtime for the browser, compiled with js_of_ocaml. A package of its
+; own so that sarek does not pull the js_of_ocaml toolchain (#596).
+(package
+ (name sarek-web)
+ (synopsis "WebGPU runtime for Sarek WGSL kernels in the browser (js_of_ocaml)")
+ (description
+  "sarek-web.webgpu_runtime dispatches WGSL compute kernels, such as those
+Sarek's WGSL generator produces, on the browser's WebGPU API from OCaml code
+compiled with js_of_ocaml.")
+ (depends
+  (ocaml (>= 5.4.0))
+  (js_of_ocaml (>= 6.0.0))
+  (js_of_ocaml-ppx (>= 6.0.0))))
 
 ; CUDA backend plugin
 (package

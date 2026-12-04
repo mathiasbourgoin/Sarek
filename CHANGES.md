@@ -105,6 +105,13 @@
 
 ### Changed
 
+- New package `sarek-web` (#596). The WebGPU browser runtime moves out of
+  `sarek`: the library `sarek.webgpu_runtime` is now
+  `sarek-web.webgpu_runtime` (same modules), and `sarek` no longer depends on
+  `js_of_ocaml` or `js_of_ocaml-ppx`. Code that used `sarek.webgpu_runtime`
+  in its `libraries` must install `sarek-web` and use the new name.
+  `spoc`, `sarek` and the backend packages build and their unit tests pass
+  in a switch without js_of_ocaml (OCaml 5.5.2).
 - opam metadata (#596). The licence field is the SPDX identifier `CECILL-B`.
   The depopts `conf-cuda`, `conf-opencl` and `conf-vulkan` are removed: the
   backends load their libraries with `dlopen` at run time, nothing links
