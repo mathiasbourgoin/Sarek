@@ -6,9 +6,10 @@
 (** Issue #573: the [SFor] lowering compared the loop counter with the bound in
     the header and then incremented unconditionally, so a runtime bound of
     [Int32.max_int] wrapped the counter to [min_int] and the signed guard never
-    fired. The emitter now exits as soon as the counter equals the bound, so it
-    never steps past it. The Interpreter had the same wrap bug and is fixed the
-    same way, which lets it stay the value oracle at the boundary bounds. *)
+    fired. The emitter now exits as soon as the counter reaches or passes the
+    bound, so it never steps past it. The Interpreter had the same wrap bug and
+    is fixed the same way, which lets it stay the value oracle at the boundary
+    bounds. *)
 
 open Sarek_ir_types
 open Sarek_codegen
@@ -43,7 +44,7 @@ let count_down =
       o.(0l) <- acc]
 
 (* The bound is a mutable variable the body writes; PTX must evaluate it once,
-   into a temp the body cannot move, or the equality exit can be skipped.  *)
+   into a temp the body cannot move, or the bound guard can be skipped.  *)
 let count_mutable_stop =
   [%kernel
     fun (o : int32 vector) (n0 : int32) ->
@@ -56,7 +57,7 @@ let count_mutable_stop =
       o.(0l) <- acc]
 
 (* [hi] is an alias of the mutable [n] the body decrements. They share a
-   register unless the [SLet] copies it, so the equality exit would compare the
+   register unless the [SLet] copies it, so the bound guard would compare the
    counter with the register the body is changing. *)
 let count_alias_stop =
   [%kernel
@@ -118,6 +119,47 @@ let cast_alias_kernel =
                             ] );
                       SAssign (LArrayElem ("o", zero), EVar acc);
                     ] ) ) );
+  }
+
+(* A hand-built body that assigns the loop counter ([i := i + 2]). It steps
+   over a bound of 4 (0, 2, then 5 ...), so an equality exit would miss and
+   wrap; the guard must exit on reaching or passing the bound. The PPX cannot
+   produce this (a [for] binder is immutable in source), so it is IR-only, and
+   the check is structural: the tail guard is [setp.ge.s32]. *)
+let overshoot_kernel =
+  let o = mk_var "o" 0 (TVec TInt32) in
+  let lim = mk_var "lim" 1 TInt32 in
+  let acc = mk_var "acc" 2 TInt32 in
+  let i = mk_var "i" 3 TInt32 in
+  let zero = EConst (CInt32 0l)
+  and one = EConst (CInt32 1l)
+  and two = EConst (CInt32 2l) in
+  {
+    default_kernel with
+    kern_name = "overshoot_bound";
+    kern_params =
+      [
+        DParam (o, Some {arr_elttype = TInt32; arr_memspace = Global});
+        DParam (lim, None);
+      ];
+    kern_body =
+      SLetMut
+        ( acc,
+          zero,
+          SSeq
+            [
+              SFor
+                ( i,
+                  zero,
+                  EVar lim,
+                  Upto,
+                  SSeq
+                    [
+                      SAssign (LVar i, EBinop (Add, EVar i, two));
+                      SAssign (LVar acc, EBinop (Add, EVar acc, one));
+                    ] );
+              SAssign (LArrayElem ("o", zero), EVar acc);
+            ] );
   }
 
 (* The arguments follow the kernel's parameter order (after [o]). *)
@@ -210,7 +252,7 @@ let loop_reg line =
   | ("add.u32" | "sub.u32"), dst :: _ -> dst
   | _ -> ""
 
-let check_equality_guard label ptx =
+let check_guard label op ptx =
   let lines = Array.of_list (String.split_on_char '\n' ptx) in
   let incr_i =
     let rec find i =
@@ -223,26 +265,27 @@ let check_equality_guard label ptx =
   in
   let r = loop_reg lines.(incr_i) in
   Alcotest.(check bool) (label ^ ": found the counter register") true (r <> "") ;
-  let eq_i =
+  let guard_i =
     let rec find i =
       if i >= incr_i then
         Alcotest.failf
-          "%s: the counter is incremented without an equality guard against \
-           the bound (it can wrap past max_int/min_int)"
+          "%s: the counter is incremented without a [%s] guard against the \
+           bound (it can wrap past max_int/min_int or overshoot)"
           label
+          op
       else
         match fields (strip_semi lines.(i)) with
-        | "setp.eq.s32", _p :: a :: b :: _
-          when String.equal a r || String.equal b r ->
+        | o, _p :: a :: b :: _
+          when String.equal o op && (String.equal a r || String.equal b r) ->
             i
         | _ -> find (i + 1)
     in
     find 0
   in
   let pred =
-    match fields (strip_semi lines.(eq_i)) with
-    | "setp.eq.s32", p :: _ -> p
-    | _ -> Alcotest.failf "%s: malformed equality guard" label
+    match fields (strip_semi lines.(guard_i)) with
+    | o, p :: _ when String.equal o op -> p
+    | _ -> Alcotest.failf "%s: malformed guard" label
   in
   let target = "@" ^ pred ^ " bra" in
   let guarded =
@@ -254,16 +297,17 @@ let check_equality_guard label ptx =
         && String.sub t 0 (String.length target) = target
         || find (j + 1)
     in
-    find (eq_i + 1)
+    find (guard_i + 1)
   in
   Alcotest.(check bool)
-    (label ^ ": the equality guard branches out before the increment")
+    (label ^ ": the guard branches out before the increment")
     true
     guarded
 
-let test_ptx_up () = check_equality_guard "upto" (ptx_of (ir_of count_up))
+let test_ptx_up () = check_guard "upto" "setp.ge.s32" (ptx_of (ir_of count_up))
 
-let test_ptx_down () = check_equality_guard "downto" (ptx_of (ir_of count_down))
+let test_ptx_down () =
+  check_guard "downto" "setp.le.s32" (ptx_of (ir_of count_down))
 
 let test_interp_mutable_stop () =
   Alcotest.(check int)
@@ -283,8 +327,8 @@ let test_interp_cast_alias () =
     6
     (run_count cast_alias_kernel [("n0", 5)])
 
-(* Before the copy the equality guard compares the counter with [n]'s live
-   register, which the body decrements; the loop can then skip equality. *)
+(* Before the copy the bound guard compares the counter with [n]'s live
+   register, which the body decrements; the loop can then skip the bound. *)
 let find_self_op op ptx =
   let rec go = function
     | [] -> None
@@ -308,13 +352,19 @@ let sub_source ptx =
   in
   go (String.split_on_char '\n' ptx)
 
-let eq_other ptx counter =
+let guard_other ptx counter =
+  let is_ge_or_le = function
+    | "setp.ge.s32" | "setp.le.s32" -> true
+    | _ -> false
+  in
   let rec go = function
     | [] -> None
     | l :: rest -> (
         match fields (strip_semi l) with
-        | "setp.eq.s32", _p :: a :: b :: _ when String.equal a counter -> Some b
-        | "setp.eq.s32", _p :: a :: b :: _ when String.equal b counter -> Some a
+        | o, _p :: a :: b :: _ when is_ge_or_le o && String.equal a counter ->
+            Some b
+        | o, _p :: a :: b :: _ when is_ge_or_le o && String.equal b counter ->
+            Some a
         | _ -> go rest)
   in
   go (String.split_on_char '\n' ptx)
@@ -368,7 +418,7 @@ let mov_chain_reaches ptx ~dst ~src =
   go [] dst
 
 (* Shared by the alias and cast-alias witnesses: [n := _i - 1l] emits
-   [sub.u32 tmp, _i, 1; mov.u32 n_reg, tmp], and the equality guard must read a
+   [sub.u32 tmp, _i, 1; mov.u32 n_reg, tmp], and the bound guard must read a
    bound register that [n_reg] feeds, directly or through the [SLet] copy of
    #577, before the loop. *)
 let check_bound_copy label ptx =
@@ -378,9 +428,9 @@ let check_bound_copy label ptx =
     | None -> Alcotest.fail "no loop counter increment"
   in
   let stop =
-    match eq_other ptx counter with
+    match guard_other ptx counter with
     | Some r -> r
-    | None -> Alcotest.fail "no equality guard on the loop counter"
+    | None -> Alcotest.fail "no bound guard on the loop counter"
   in
   let n_reg =
     match sub_result ptx with
@@ -391,8 +441,7 @@ let check_bound_copy label ptx =
         | None -> Alcotest.fail "the body mutation does not write a register")
   in
   Alcotest.(check bool)
-    (label
-   ^ ": the equality bound is a copy, not the mutable variable's register")
+    (label ^ ": the bound is a copy, not the mutable variable's register")
     false
     (String.equal stop n_reg) ;
   Alcotest.(check bool)
@@ -405,6 +454,9 @@ let test_ptx_alias_stop () =
 
 let test_ptx_cast_alias () =
   check_bound_copy "cast alias" (ptx_of cast_alias_kernel)
+
+let test_ptx_overshoot () =
+  check_guard "overshoot" "setp.ge.s32" (ptx_of overshoot_kernel)
 
 let test_ptx_mutable_stop () =
   let ptx = ptx_of (ir_of count_mutable_stop) in
@@ -419,12 +471,12 @@ let test_ptx_mutable_stop () =
     | None -> Alcotest.fail "no body mutation of the mutable bound"
   in
   let stop =
-    match eq_other ptx counter with
+    match guard_other ptx counter with
     | Some r -> r
-    | None -> Alcotest.fail "no equality guard on the loop counter"
+    | None -> Alcotest.fail "no bound guard on the loop counter"
   in
   Alcotest.(check bool)
-    "the equality bound is a copy, not the mutable variable's register"
+    "the bound is a copy, not the mutable variable's register"
     false
     (String.equal stop mutable_reg) ;
   Alcotest.(check bool)
@@ -475,5 +527,9 @@ let () =
             "PTX: a cast alias bound is copied out of the loop"
             `Quick
             test_ptx_cast_alias;
+          Alcotest.test_case
+            "PTX: a body-assigned counter stops on overshoot"
+            `Quick
+            test_ptx_overshoot;
         ] );
     ]
