@@ -698,13 +698,13 @@
  (modules test_ptx_scope)
  (libraries sarek sarek.interp sarek.codegen spoc.ir alcotest))
 
-; Address folding must not trust a register the kernel writes (#574). The
-; witnesses are hand-built IR: the PPX cannot produce them. CPU-only.
+; Address folding must not trust a register the kernel writes (#574).
+; Includes hand-built IR witnesses and PPX/interpreter coverage. CPU-only.
 
 (test
  (name test_ptx_stable_vars)
  (package sarek)
  (modules test_ptx_stable_vars)
- (libraries sarek sarek.codegen spoc.ir alcotest)
+ (libraries sarek sarek.codegen spoc.ir spoc.registry alcotest)
  (flags
   (:standard -w -33)))

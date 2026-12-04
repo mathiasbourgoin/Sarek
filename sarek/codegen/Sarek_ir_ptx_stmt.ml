@@ -219,27 +219,24 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
       (* A bare-variable initializer shares the source's register, in either
          direction: if [v] is assigned later, that write also moves the source;
          if the source is assigned, the source's write also moves [v]. Copy in
-         both cases so the two names are independent. The copy also runs for a
-         non-bare initializer when [v] is assigned: a scalar computation already
-         has a register of its own (the extra [mov] is dead), but a record or
-         tuple constructor binds leaves that can alias their operands'
-         registers. Unassigned aliases of unassigned sources keep sharing, as
-         before. *)
-      let bare_source =
-        let rec source_var = function
-          | EVar src -> Some src.var_name
-          | ECast (_, e) -> source_var e
-          | _ -> None
-        in
-        source_var e
+         both cases so the two names are independent. The source side scans
+         through a no-op cast and into the leaves of a record or tuple
+         constructor, so [let r = {ix = n}] copies [n]'s value out of [n]'s
+         register. The copy also runs for a non-bare initializer when [v] is
+         assigned: a scalar computation already has a register of its own (the
+         extra [mov] is dead), but an aggregate constructor binds leaves that
+         can alias their operands' registers. Unassigned aliases of unassigned
+         sources keep sharing, as before. *)
+      let rec has_assigned_leaf = function
+        | EVar src -> Hashtbl.mem alloc.assigned_vars src.var_name
+        | ECast (_, inner) -> has_assigned_leaf inner
+        | ETuple es -> List.exists has_assigned_leaf es
+        | ERecord (_, fields) ->
+            List.exists (fun (_, field_e) -> has_assigned_leaf field_e) fields
+        | _ -> false
       in
       let b =
-        if
-          Hashtbl.mem alloc.assigned_vars v.var_name
-          ||
-          match bare_source with
-          | Some name -> Hashtbl.mem alloc.assigned_vars name
-          | None -> false
+        if Hashtbl.mem alloc.assigned_vars v.var_name || has_assigned_leaf e
         then copy_binding buf alloc b
         else b
       in

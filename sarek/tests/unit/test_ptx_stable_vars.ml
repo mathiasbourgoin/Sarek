@@ -15,7 +15,8 @@
     Device-free: the fact is visible in the PTX as a folded store address
     ([st.global.f32 [%rd+4]]) instead of a store through [v]'s own register
     ([st.global.f32 [%rd]]). The witnesses are those of issue #574, plus the
-    alias directions the [SLet] emitter must copy (W7, W8). *)
+    alias directions the [SLet] emitter must copy (W7, W8) and the record and
+    tuple constructor-leaf forms of the source-side alias (W9, W10). *)
 
 open Sarek_ir_types
 open Sarek_codegen
@@ -424,7 +425,11 @@ let test_assigned_source_interp () =
   Alcotest.(check bool)
     "the store lands at o[p] (2), not o[p + 8] (10)"
     true
-    (match out.(2) with Interp.VFloat32 x -> Float.equal x 1.0 | _ -> false)
+    (match out.(2) with Interp.VFloat32 x -> Float.equal x 1.0 | _ -> false) ;
+  Alcotest.(check bool)
+    "out.(10) remains 0.0"
+    true
+    (match out.(10) with Interp.VFloat32 x -> Float.equal x 0.0 | _ -> false)
 
 let test_assigned_source_ptx () =
   let ptx = ptx_of (witness_assigned_source ()) in
@@ -474,6 +479,165 @@ let test_assigned_source_ptx () =
     true
     (has_mov ptx idx n_reg)
 
+(** W9:
+    [let n = mut p in let r = {ix = n; iy = 0l} in n := n + 8l; o.(r.ix) <- 1.0].
+    The alias is a record leaf, not the whole initializer, so copying only a
+    bare [EVar]/[ECast] would leave [r.ix] on [n]'s register and store at
+    [o[p + 8]]. *)
+let witness_assigned_record () =
+  let p = mk_var "p" 1 TInt32 in
+  let n = mk_var "n" 2 TInt32 in
+  let r =
+    mk_var "r" 3 (TRecord ("w9_point", [("ix", TInt32); ("iy", TInt32)]))
+  in
+  {
+    default_kernel with
+    kern_name = "w9_assigned_record";
+    kern_params = [vec_param "o" 0; scalar_param "p" 1];
+    kern_body =
+      SLetMut
+        ( n,
+          EVar p,
+          SLet
+            ( r,
+              ERecord ("w9_point", [("ix", EVar n); ("iy", EConst (CInt32 0l))]),
+              SSeq
+                [
+                  SAssign (LVar n, add_int32 n 8l);
+                  SAssign
+                    ( LArrayElem ("o", ERecordField (EVar r, "ix")),
+                      EConst (CFloat32 1.0) );
+                ] ) );
+  }
+
+(** W10: the tuple form, as the PPX lowers it — a synthesized [_tup_*] record
+    with positional fields [_0], [_1], and [let (a, _) = r] becomes a
+    projection. [a] aliases [n]'s register only if the constructor leaves were
+    not copied. *)
+let witness_assigned_tuple () =
+  let p = mk_var "p" 1 TInt32 in
+  let n = mk_var "n" 2 TInt32 in
+  let r =
+    mk_var
+      "r"
+      3
+      (TRecord ("_tup_int32_int32", [("_0", TInt32); ("_1", TInt32)]))
+  in
+  let a = mk_var "a" 4 TInt32 in
+  {
+    default_kernel with
+    kern_name = "w10_assigned_tuple";
+    kern_params = [vec_param "o" 0; scalar_param "p" 1];
+    kern_body =
+      SLetMut
+        ( n,
+          EVar p,
+          SLet
+            ( r,
+              ERecord
+                ( "_tup_int32_int32",
+                  [("_0", EVar n); ("_1", EConst (CInt32 0l))] ),
+              SSeq
+                [
+                  SAssign (LVar n, add_int32 n 8l);
+                  SLet
+                    ( a,
+                      ERecordField (EVar r, "_0"),
+                      SAssign (LArrayElem ("o", EVar a), EConst (CFloat32 1.0))
+                    );
+                ] ) );
+  }
+
+(** The register the [n := n + k] update writes:
+    [mov t, k; add tmp, n, t; mov n, tmp], so it is the destination of the [mov]
+    from [tmp]. *)
+let assigned_reg_after_add ptx k =
+  let imm =
+    let rec go = function
+      | [] -> Alcotest.failf "no [%s] constant in the PTX" k
+      | l :: rest -> (
+          match fields (strip_semi l) with
+          | "mov.u32", [dst; v] when String.equal v k -> dst
+          | _ -> go rest)
+    in
+    go (String.split_on_char '\n' ptx)
+  in
+  let tmp =
+    let rec go = function
+      | [] -> Alcotest.failf "no [n + %s] update in the PTX" k
+      | l :: rest -> (
+          match fields (strip_semi l) with
+          | "add.u32", [dst; _; r] when String.equal r imm -> dst
+          | _ -> go rest)
+    in
+    go (String.split_on_char '\n' ptx)
+  in
+  match mov_dst_of ptx tmp with
+  | Some r -> r
+  | None -> Alcotest.failf "the [n + %s] update does not write a register" k
+
+let store_index ptx =
+  let rec go = function
+    | [] -> Alcotest.fail "no wide multiply for the store address"
+    | l :: rest -> (
+        match fields (strip_semi l) with
+        | "mul.wide.s32", [_dst; src; "4"] -> src
+        | _ -> go rest)
+  in
+  go (String.split_on_char '\n' ptx)
+
+(** The store must go through a register copied out of the assigned source
+    before its update, not through the source's own register. *)
+let check_store_index_copied name ptx =
+  let src_reg = assigned_reg_after_add ptx "8" in
+  let idx = store_index ptx in
+  Alcotest.(check bool)
+    (name ^ ": the store index is the copy, not the source register")
+    false
+    (String.equal idx src_reg) ;
+  Alcotest.(check bool)
+    (name ^ ": the copy is a mov from the source register before its update")
+    true
+    (has_mov ptx idx src_reg)
+
+let check_constructor_interp name k =
+  let out = Array.make 16 (Interp.VFloat32 0.0) in
+  Interp.run_kernel
+    k
+    ~block:(1, 1, 1)
+    ~grid:(1, 1, 1)
+    [("o", Interp.ArgArray out); ("p", Interp.ArgScalar (Interp.VInt32 2l))] ;
+  Alcotest.(check bool)
+    (name ^ ": the store lands at o[p] (2), not o[p + 8] (10)")
+    true
+    (match out.(2) with Interp.VFloat32 x -> Float.equal x 1.0 | _ -> false) ;
+  Alcotest.(check bool)
+    (name ^ ": out.(10) remains 0.0")
+    true
+    (match out.(10) with Interp.VFloat32 x -> Float.equal x 0.0 | _ -> false)
+
+(* [eval_composite_expr] resolves a named record field through either the type
+   helpers or the record registry; the hand-built W9 type has no helper, so
+   register it for the Interpreter oracle. Unique name, so it cannot clobber a
+   type another test registers. *)
+let () =
+  Sarek_registry.register_record
+    "w9_point"
+    ~fields:
+      [
+        {
+          Sarek_registry.field_name = "ix";
+          field_type = "int32";
+          field_mutable = false;
+        };
+        {
+          Sarek_registry.field_name = "iy";
+          field_type = "int32";
+          field_mutable = false;
+        };
+      ]
+    ~size:2
+
 let () =
   Alcotest.run
     "ptx_stable_vars"
@@ -517,5 +681,32 @@ let () =
             "W8: the store lands at o[p] (Interpreter)"
             `Quick
             test_assigned_source_interp;
+        ] );
+      ( "assigned constructor leaves",
+        [
+          Alcotest.test_case
+            "W9: a record leaf aliases an assigned source (Interpreter)"
+            `Quick
+            (fun () ->
+              check_constructor_interp "W9" (witness_assigned_record ()));
+          Alcotest.test_case
+            "W9: a record leaf aliases an assigned source (PTX)"
+            `Quick
+            (fun () ->
+              check_store_index_copied
+                "W9"
+                (ptx_of (witness_assigned_record ())));
+          Alcotest.test_case
+            "W10: a tuple projection aliases an assigned source (Interpreter)"
+            `Quick
+            (fun () ->
+              check_constructor_interp "W10" (witness_assigned_tuple ()));
+          Alcotest.test_case
+            "W10: a tuple projection aliases an assigned source (PTX)"
+            `Quick
+            (fun () ->
+              check_store_index_copied
+                "W10"
+                (ptx_of (witness_assigned_tuple ())));
         ] );
     ]
