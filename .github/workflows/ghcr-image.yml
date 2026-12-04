@@ -5,8 +5,8 @@ on:
   push:
     paths:
       - 'Dockerfile'
-      - 'sarek.opam'
-      - 'spoc.opam'
+      # The Dockerfile installs the dependencies of every root *.opam file.
+      - '*.opam'
 
 permissions:
   contents: read
