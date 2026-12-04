@@ -236,6 +236,7 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
         | ERecord (_, fields) ->
             List.exists (fun (_, field_e) -> has_assigned_leaf field_e) fields
         | EVariant (_, _, args) -> List.exists has_assigned_leaf args
+        | EIntrinsic (_, _, args) -> List.exists has_assigned_leaf args
         | ERecordField (base, _) -> has_assigned_leaf base
         | _ -> false
       in
