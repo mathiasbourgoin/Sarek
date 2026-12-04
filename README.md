@@ -23,10 +23,10 @@ sarek-device-info                           # list the devices Sarek finds
 | `sarek` | the `[%kernel]` PPX, the runtime (`Spoc_core`: devices, vectors, transfers), the launch API (`Sarek.Execute`), the kernel standard library (`Sarek_stdlib`), the code generators, and the Native and Interpreter CPU backends |
 | `spoc` | the SDK `sarek` builds on: the backend plugin interface, the kernel IR, the intrinsic registry. Installed with `sarek` |
 | `sarek-cuda` | CUDA backends: `CUDA/PTX` (default) and `CUDA/C` (NVRTC) |
-| `sarek-hip` | AMD GPUs through ROCm and hiprtc |
+| `sarek-hip` | AMD GPUs through ROCm and hiprtc (Linux only) |
 | `sarek-opencl` | OpenCL GPUs and CPUs |
 | `sarek-vulkan` | Vulkan, GLSL compiled to SPIR-V |
-| `sarek-metal` | Apple GPUs, Metal |
+| `sarek-metal` | Apple GPUs, Metal (macOS only) |
 | `sarek-tools` | `sarek-device-info`, which lists the devices of the backends installed next to it |
 | `sarek-web` | optional: `sarek-web.webgpu_runtime`, which runs WGSL kernels on the browser's WebGPU API from OCaml compiled with js_of_ocaml; the only package that needs js_of_ocaml |
 
@@ -119,7 +119,7 @@ The `dune` file next to it names the PPX, the libraries the program calls and on
 | Backend | Target | In CI | Run by hand on |
 |---|---|---|---|
 | Native | CPU, OCaml 5 domains | executed | |
-| Interpreter | CPU, sequential | executed | |
+| Interpreter | CPU, sequential or parallel | executed | |
 | OpenCL | GPUs and CPUs | executed on a CPU runtime (Intel oneAPI) | RX 7900 XTX (Mesa rusticl) |
 | CUDA/PTX | NVIDIA, AMD through ZLUDA | generated PTX assembled with `ptxas`, not executed | GTX 1070; RX 7900 XTX through ZLUDA |
 | CUDA/C | NVIDIA, through NVRTC | generated source compiled with NVRTC, not executed | not recorded |
@@ -167,7 +167,7 @@ Details and workarounds: [Known limitations](https://mathiasbourgoin.github.io/S
 
 ## Development
 
-Run the tests from a clone (`dune runtest`); `SPOC_DISABLE_GPU=1 dune runtest` skips every GPU backend, and `SPOC_DISABLE_CUDA`, `SPOC_DISABLE_HIP`, `SPOC_DISABLE_OPENCL`, `SPOC_DISABLE_VULKAN` or `SPOC_DISABLE_METAL` skips one. `make benchmarks` runs the benchmark suite on every available device; it needs a git checkout. Contributions, the documentation-snippet check and the conventions for referring to issues are in [CONTRIBUTING.md](https://github.com/mathiasbourgoin/Sarek/blob/main/CONTRIBUTING.md). Part of this codebase's recent rework was done with the assistance of AI agents; bug reports are welcome on [GitHub Issues](https://github.com/mathiasbourgoin/Sarek/issues).
+Run the tests from a clone (`dune runtest`); `SPOC_DISABLE_GPU=1` stops every GPU backend from registering, and `SPOC_DISABLE_CUDA`, `SPOC_DISABLE_HIP`, `SPOC_DISABLE_OPENCL`, `SPOC_DISABLE_VULKAN` or `SPOC_DISABLE_METAL` stops one. Programs and the tests that go through `Device.init` then see only the remaining devices; the backend tests under `sarek-*/test` open their driver directly and still run when it is present. `make benchmarks` runs the benchmark suite on every available device; it needs a git checkout. Contributions, the documentation-snippet check and the conventions for referring to issues are in [CONTRIBUTING.md](https://github.com/mathiasbourgoin/Sarek/blob/main/CONTRIBUTING.md). Part of this codebase's recent rework was done with the assistance of AI agents; bug reports are welcome on [GitHub Issues](https://github.com/mathiasbourgoin/Sarek/issues).
 
 ## Project history
 

@@ -11,8 +11,8 @@ spoc_framework/
 ├── Framework_sig.ml    # BACKEND module type and common types
 ├── Typed_value.ml      # Type-safe value representation
 └── Device_type.ml      # Device type alias (backward compatibility)
-[../sarek/core/](../sarek/core/)         # Runtime core that consumes BACKEND plugins
-[../sarek/plugins/](../sarek/plugins/)   # Backend implementations (CUDA/OpenCL/Vulkan/Native/Interpreter)
+[../../sarek/core/](../../sarek/core/)   # Runtime core that consumes BACKEND plugins
+[../../sarek/plugins/](../../sarek/plugins/) # Backend implementations (CUDA/OpenCL/Vulkan/Native/Interpreter)
 ```
 
 ## Framework_sig.ml

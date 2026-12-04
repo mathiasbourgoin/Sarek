@@ -23,7 +23,7 @@ is present. Driver requirements are in [GPU Driver Setup](gpu_setup.html).
 | Vulkan | `Vulkan` | `sarek-vulkan` | GPUs, GLSL compiled to SPIR-V | Vulkan loader and driver, `glslangValidator` or `libshaderc` |
 | Metal | `Metal` | `sarek-metal` | Apple GPUs on macOS | the Metal framework |
 | Native | `Native` | `sarek` | CPU, parallel (OCaml 5 domains) | nothing |
-| Interpreter | `Interpreter` | `sarek` | CPU, sequential, for debugging | nothing |
+| Interpreter | `Interpreter` | `sarek` | CPU, sequential or parallel, for debugging | nothing |
 
 `CUDA/PTX` is the default CUDA path; the CUDA family registers as two frameworks, and
 `Device.filter_cuda ()` matches both. `Device.init ()` enumerates backends in this order: CUDA,
