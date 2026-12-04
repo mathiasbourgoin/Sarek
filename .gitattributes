@@ -7,6 +7,11 @@
 # listed one by one because export-ignore on a directory drops its whole
 # subtree, a later `-export-ignore` cannot bring files back). Check with:
 #   git archive --format=tar HEAD | tar -t
+# dune-release (2.3.0) builds its own archive from these lines and does not
+# honour the leading `/`: `/docs` also dropped gh-pages/docs, whose pages the
+# doc_snippets tests read, so `opam install -t sarek` failed from the tarball.
+# `/docs/**` names only the root docs/ for both tools; the two file lists are
+# identical (compare the tar listing above with the dune-release archive's).
 /.gitattributes export-ignore
 /.gitignore export-ignore
 /.dockerignore export-ignore
@@ -17,7 +22,7 @@
 /CONTRIBUTING.md export-ignore
 /COVERAGE.md export-ignore
 /benchmarks export-ignore
-/docs export-ignore
+/docs/** export-ignore
 /formal export-ignore
 /kb export-ignore
 /notebooks export-ignore
