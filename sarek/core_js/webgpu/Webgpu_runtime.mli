@@ -27,7 +27,8 @@
 (** [run ~wgsl ~abi_json ~inputs ~scalars ~outputs_wanted ~on_done ~on_error ()]
     dispatches the WGSL compute kernel and delivers results via [on_done].
 
-    - [wgsl]: WGSL source string from {!Sarek_transpile.of_source_with_abi}.
+    - [wgsl]: WGSL source string from [Sarek_transpile.of_source_with_abi] (package
+      sarek).
     - [abi_json]: ABI JSON string from the same call. Schema:
       [{workgroupSize:[x,y,z],
        buffers:[{name,binding,elementType:"f32"|"i32"|"u32",access}],
