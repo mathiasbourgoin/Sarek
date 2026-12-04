@@ -465,14 +465,19 @@ jobs:
             spoc-ci:latest \
             bash -lc './ci/assert-toolchain.sh'
 
+      # The key covers what this job installs (ci/opam-deps.env). Its prefix
+      # differs from check-generated-code's: that job installs fewer packages
+      # into the same path, and when it saved first under a shared key, this
+      # job restored the smaller root on an exact hit, never saved its own and
+      # reinstalled about 40 packages on every run (about 105 s).
       - name: Cache opam root
         id: opam-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .opam-ci
-          key: opam-${{ runner.os }}-${{ matrix.ocaml-compiler }}-dune${{ env.DUNE_VERSION }}-${{ hashFiles('*.opam') }}
+          key: opam-build-${{ runner.os }}-${{ matrix.ocaml-compiler }}-dune${{ env.DUNE_VERSION }}-${{ hashFiles('*.opam', 'ci/opam-deps.env') }}
           restore-keys: |
-            opam-${{ runner.os }}-${{ matrix.ocaml-compiler }}-dune${{ env.DUNE_VERSION }}-
+            opam-build-${{ runner.os }}-${{ matrix.ocaml-compiler }}-dune${{ env.DUNE_VERSION }}-
 
       # Dune's shared build cache, kept between runs. Every run used to rebuild
       # the whole tree from nothing (about 105 s of `dune build @install` and
@@ -480,8 +485,8 @@ jobs:
       # runs dune gets DUNE_CACHE_ROOT=/work/.dune-cache-ci and
       # DUNE_CACHE=enabled: with dune 3.25's default mode
       # (enabled-except-user-rules) nothing was stored there (measured: 0 B
-      # after a full build). Test actions produce no targets, so a test is
-      # never replayed from the cache. Entries are addressed by the digest of
+      # after a full build). The unit test step passes --force, so a test
+      # result is never reused from the cache. Entries are addressed by the digest of
       # every input of the rule (compiler, flags, sources), so a stale entry
       # cannot be reused for changed inputs: the cache only saves time. dune
       # ignores the directory because its name starts with a dot.
@@ -514,7 +519,7 @@ jobs:
             -e DUNE_CACHE_ROOT=/work/.dune-cache-ci \
             -e DUNE_CACHE=enabled \
             -e OPAM_CACHE_HIT \
-            -e OPAM_PACKAGES="ctypes ctypes-foreign ppxlib alcotest qcheck-core js_of_ocaml js_of_ocaml-ppx js_of_ocaml-compiler ocamlformat.0.28.1 bisect_ppx" \
+            --env-file ci/opam-deps.env \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -528,14 +533,16 @@ jobs:
               fi && \
               eval $(opam env --switch=${{ matrix.ocaml-compiler }}) && \
               if [ "$OPAM_CACHE_HIT" != true ]; then \
-                { opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git --this-switch --set-default || true; } && \
+                opam repo remove alpha --all && \
+                opam repo add alpha "$ALPHA_REPO" --this-switch --set-default && \
                 opam update; \
               fi && \
               opam pin add -y dune ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-configurator ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-build-info ${{ env.DUNE_VERSION }} && \
               { opam install -y $OPAM_PACKAGES || \
-                { { opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git --this-switch --set-default || true; } && \
+                { opam repo remove alpha --all && \
+                  opam repo add alpha "$ALPHA_REPO" --this-switch --set-default && \
                   opam update && opam install -y $OPAM_PACKAGES; }; } && \
               dune build @install && \
               git diff --exit-code -- ":(top,glob)*.opam" && \
@@ -982,14 +989,15 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .opam-ci
-          key: opam-${{ runner.os }}-5.4.0-dune${{ env.DUNE_VERSION }}-${{ hashFiles('*.opam') }}
+          key: opam-gen-${{ runner.os }}-5.4.0-dune${{ env.DUNE_VERSION }}-${{ hashFiles('*.opam', 'ci/opam-deps.env') }}
           restore-keys: |
-            opam-${{ runner.os }}-5.4.0-dune${{ env.DUNE_VERSION }}-
+            opam-gen-${{ runner.os }}-5.4.0-dune${{ env.DUNE_VERSION }}-
 
       - name: Setup and generate backend code
         run: |
           docker run --rm \
             -v ${{ github.workspace }}:/work \
+            --env-file ci/opam-deps.env \
             -w /work \
             spoc-ci:latest \
             bash -lc 'git config --global --add safe.directory /work && \
@@ -1000,7 +1008,8 @@ jobs:
                 opam switch set 5.4.0 || opam switch create 5.4.0; \
               fi && \
               eval $(opam env --switch=5.4.0) && \
-              opam repo add alpha git+https://github.com/kit-ty-kate/opam-alpha-repository.git --set-default || true && \
+              opam repo remove alpha --all && \
+              opam repo add alpha "$ALPHA_REPO" --this-switch --set-default && \
               opam update && \
               opam pin add -y dune ${{ env.DUNE_VERSION }} && \
               opam pin add -y -n dune-configurator ${{ env.DUNE_VERSION }} && \
