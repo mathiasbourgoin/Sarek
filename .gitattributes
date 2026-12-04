@@ -11,7 +11,7 @@
 # honour the leading `/`: `/docs` also dropped gh-pages/docs, whose pages the
 # doc_snippets tests read, so `opam install -t sarek` failed from the tarball.
 # `/docs/**` names only the root docs/ for both tools; the two file lists are
-# identical (compare the tar listing above with the dune-release archive's).
+# identical as file lists (compare the tar listing above with the dune-release archive's).
 /.gitattributes export-ignore
 /.gitignore export-ignore
 /.dockerignore export-ignore
