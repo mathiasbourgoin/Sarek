@@ -220,9 +220,11 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
          direction: if [v] is assigned later, that write also moves the source;
          if the source is assigned, the source's write also moves [v]. Copy in
          both cases so the two names are independent. The source side scans
-         through a no-op cast and into the leaves of a record or tuple
-         constructor, so [let r = {ix = n}] copies [n]'s value out of [n]'s
-         register. The copy also runs for a non-bare initializer when [v] is
+         through a no-op cast, into the leaves of a record or tuple constructor
+         ([let r = {ix = n}] copies [n]'s value out of [n]'s register), and
+         through the base of a field projection ([let v = r.ix] copies when [r]
+         is assigned, since [r]'s write also moves its field's register). The
+         copy also runs for a non-bare initializer when [v] is
          assigned: a scalar computation already has a register of its own (the
          extra [mov] is dead), but an aggregate constructor binds leaves that
          can alias their operands' registers. Unassigned aliases of unassigned
@@ -233,6 +235,7 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
         | ETuple es -> List.exists has_assigned_leaf es
         | ERecord (_, fields) ->
             List.exists (fun (_, field_e) -> has_assigned_leaf field_e) fields
+        | ERecordField (base, _) -> has_assigned_leaf base
         | _ -> false
       in
       let b =
