@@ -60,7 +60,9 @@ _build/default/sarek-cuda/test/test_cuda_error.exe
 dune test sarek-cuda
 dune test sarek-opencl
 
-# Run without any GPU backend (Native and Interpreter only)
+# Keep GPU backends from registering (Device.init then sees Native and
+# Interpreter only). The backend tests under sarek-*/test open their driver
+# directly and still run when it is present.
 SPOC_DISABLE_GPU=1 dune runtest
 
 # Skip one backend: SPOC_DISABLE_CUDA, SPOC_DISABLE_HIP, SPOC_DISABLE_OPENCL,

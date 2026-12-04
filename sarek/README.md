@@ -238,8 +238,6 @@ Generate coverage locally:
 
 ## Documentation
 
-- **[ARCHITECTURE.md](../ARCHITECTURE.md)** - System architecture
-- **[PROJECT_STATUS.md](../PROJECT_STATUS.md)** - Project status
 - **[CONTRIBUTING.md](https://github.com/mathiasbourgoin/Sarek/blob/main/CONTRIBUTING.md)** - Contribution guidelines
 - Component READMEs in each subdirectory
 

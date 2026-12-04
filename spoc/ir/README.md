@@ -14,8 +14,8 @@ spoc_ir/
 ├── Sarek_ir_affine.ml     # Affine index forms (uniform polynomial strides)
 ├── Sarek_matrix_pattern.ml # Matrix-product (GEMM) loop-nest recognition
 └── Sarek_matrix_advice.ml # Matrix-unit configuration per recognised GEMM
-[../sarek/core/](../sarek/core/)             # Runtime core that executes generated kernels
-[../sarek/ppx/](../sarek/ppx/)               # Sarek PPX compiler (produces this IR)
+[../../sarek/core/](../../sarek/core/)       # Runtime core that executes generated kernels
+[../../sarek/ppx/](../../sarek/ppx/)         # Sarek PPX compiler (produces this IR)
 ```
 
 ## IR Type Hierarchy

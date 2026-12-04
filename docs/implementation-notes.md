@@ -7,7 +7,7 @@ code; it is not a stability promise (see "Supported API and stability" in the RE
 
 ## What is Sarek?
 
-**Sarek** is the user-facing DSL and compiler. Write kernels in OCaml with `[%kernel ...]`, and Sarek compiles them to GPU code at build time.
+**Sarek** is the user-facing DSL and compiler. Write kernels in OCaml with `[%kernel ...]`, and Sarek compiles them to an IR at build time; the GPU code is generated from that IR at run time, when a kernel is first launched on a device.
 
 **SPOC** (SIMT Programming for OCaml) is Sarek's runtime layer: device abstraction, vectors and transfers, and the backend plugin interface. Its runtime modules keep the `Spoc_` prefix, so programs use `Spoc_core.Device` and `Spoc_core.Vector`. They ship in the `sarek` opam package (findlib `sarek.core`); each GPU backend is a `sarek-<backend>` package, and the `spoc` package holds the SDK libraries (`spoc.framework`, `spoc.ir`, `spoc.registry`, `spoc.backend-error`).
 
