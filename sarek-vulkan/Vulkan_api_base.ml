@@ -220,90 +220,117 @@ let needs_vulkan_1_1 (glsl_source : string) : bool =
   in
   at 0
 
-(** Compile GLSL to SPIR-V using glslangValidator. Requires glslangValidator in
-    PATH. *)
-let compile_glsl_to_spirv_cli ~(entry_point : string) (glsl_source : string) :
-    string =
-  (* Write GLSL to temp file *)
-  let glsl_file = Filename.temp_file "sarek_" ".comp" in
-  let spirv_file = Filename.temp_file "sarek_" ".spv" in
-  let oc = open_out glsl_file in
-  output_string oc glsl_source ;
-  close_out oc ;
-
-  (* Compile with glslangValidator *)
-  (* NOTE: Don't use --target-env vulkan1.1 - it changes storage classes from
-     Uniform to StorageBuffer which may cause issues with some drivers *)
-  let cmd =
-    Printf.sprintf
-      "glslangValidator -V %s-S comp -e %s -o %s %s 2>&1"
-      (if needs_vulkan_1_1 glsl_source then "--target-env vulkan1.1 " else "")
-      entry_point
-      spirv_file
-      glsl_file
+(** Run [prog] with [args] (no shell: [prog] is looked up in [PATH] and every
+    argument is passed as is) and return its exit status with its standard
+    output and standard error, merged. *)
+let run_capturing_output (prog : string) (args : string list) :
+    Unix.process_status * string =
+  let read_fd, write_fd = Unix.pipe ~cloexec:true () in
+  let pid =
+    try
+      Unix.create_process
+        prog
+        (Array.of_list (prog :: args))
+        Unix.stdin
+        write_fd
+        write_fd
+    with e ->
+      Unix.close read_fd ;
+      Unix.close write_fd ;
+      raise e
   in
-  Spoc_core.Log.debugf
-    Spoc_core.Log.Device
-    "[Vulkan] Compiling GLSL to SPIR-V: %s"
-    cmd ;
-  let ic = Unix.open_process_in cmd in
+  Unix.close write_fd ;
+  let ic = Unix.in_channel_of_descr read_fd in
   let output = Buffer.create 256 in
   (try
      while true do
-       Buffer.add_string output (input_line ic ^ "\n")
+       Buffer.add_channel output ic 1
      done
    with End_of_file -> ()) ;
-  let status = Unix.close_process_in ic in
+  close_in ic ;
+  let rec wait () =
+    match Unix.waitpid [] pid with
+    | _, status -> status
+    | exception Unix.Unix_error (Unix.EINTR, _, _) -> wait ()
+  in
+  let status = wait () in
+  (status, Buffer.contents output)
 
-  (* Check result *)
-  (match status with
-  | Unix.WEXITED 0 -> (
+let read_binary_file path =
+  let ic = open_in_bin path in
+  Fun.protect
+    ~finally:(fun () -> close_in_noerr ic)
+    (fun () -> really_input_string ic (in_channel_length ic))
+
+let write_binary_file path contents =
+  let oc = open_out_bin path in
+  Fun.protect
+    ~finally:(fun () -> close_out_noerr oc)
+    (fun () -> output_string oc contents)
+
+let remove_quietly path = try Sys.remove path with Sys_error _ -> ()
+
+(** With device logging on, keep a copy of the GLSL and SPIR-V of the last
+    compilation in fresh temporary files, and log their paths. *)
+let save_debug_copies ~glsl_source ~spirv =
+  try
+    let debug_glsl = Filename.temp_file "sarek_debug_" ".comp" in
+    let debug_spirv = Filename.temp_file "sarek_debug_" ".spv" in
+    write_binary_file debug_glsl glsl_source ;
+    write_binary_file debug_spirv spirv ;
+    Spoc_core.Log.debugf
+      Spoc_core.Log.Device
+      "[Vulkan] Saved SPIR-V to %s and GLSL to %s for debugging"
+      debug_spirv
+      debug_glsl
+  with Sys_error msg ->
+    Spoc_core.Log.debugf
+      Spoc_core.Log.Device
+      "[Vulkan] Could not save debug copies: %s"
+      msg
+
+(** Compile GLSL to SPIR-V with glslangValidator, which must be in [PATH]. The
+    tool is run without a shell, so the entry point and the file names reach it
+    as single arguments whatever characters they hold. *)
+let compile_glsl_to_spirv_cli ~(entry_point : string) (glsl_source : string) :
+    string =
+  let glsl_file = Filename.temp_file "sarek_" ".comp" in
+  let spirv_file = Filename.temp_file "sarek_" ".spv" in
+  Fun.protect
+    ~finally:(fun () ->
+      remove_quietly glsl_file ;
+      remove_quietly spirv_file)
+    (fun () ->
+      write_binary_file glsl_file glsl_source ;
+      (* NOTE: Don't use --target-env vulkan1.1 unless needed - it changes
+         storage classes from Uniform to StorageBuffer which may cause issues
+         with some drivers *)
+      let args =
+        ["-V"]
+        @ (if needs_vulkan_1_1 glsl_source then ["--target-env"; "vulkan1.1"]
+           else [])
+        @ ["-S"; "comp"; "-e"; entry_point; "-o"; spirv_file; glsl_file]
+      in
       Spoc_core.Log.debugf
         Spoc_core.Log.Device
-        "[Vulkan] SPIR-V compilation succeeded, file size: %d bytes"
-        Unix.((stat spirv_file).st_size) ;
-      (* Save both SPIR-V and GLSL for debugging if logging is enabled *)
-      if Spoc_core.Log.is_enabled Spoc_core.Log.Device then
-        let debug_spirv = "/tmp/sarek_debug.spv" in
-        let debug_glsl = "/tmp/sarek_debug.comp" in
-        try
-          let cmd =
-            Printf.sprintf
-              "cp %s %s && cp %s %s"
-              spirv_file
-              debug_spirv
-              glsl_file
-              debug_glsl
-          in
-          ignore (Sys.command cmd) ;
+        "[Vulkan] Compiling GLSL to SPIR-V: glslangValidator %s"
+        (String.concat " " (List.map Filename.quote args)) ;
+      let status, output = run_capturing_output "glslangValidator" args in
+      match status with
+      | Unix.WEXITED 0 ->
+          let spirv = read_binary_file spirv_file in
           Spoc_core.Log.debugf
             Spoc_core.Log.Device
-            "[Vulkan] Saved SPIR-V to %s and GLSL to %s for debugging"
-            debug_spirv
-            debug_glsl
-        with _ -> ())
-  | _ ->
-      (try Unix.unlink spirv_file with _ -> ()) ;
-      Vulkan_error.raise_error
-        (Vulkan_error.compilation_failed
-           ""
-           (Printf.sprintf
-              "glslangValidator failed:\n%s"
-              (Buffer.contents output)))) ;
-
-  (* Clean up GLSL file *)
-  (try Unix.unlink glsl_file with _ -> ()) ;
-
-  (* Read SPIR-V binary *)
-  let ic = open_in_bin spirv_file in
-  let size = in_channel_length ic in
-  let spirv = really_input_string ic size in
-  close_in ic ;
-
-  (* Clean up SPIR-V file *)
-  (try Unix.unlink spirv_file with _ -> ()) ;
-
-  spirv
+            "[Vulkan] SPIR-V compilation succeeded, file size: %d bytes"
+            (String.length spirv) ;
+          if Spoc_core.Log.is_enabled Spoc_core.Log.Device then
+            save_debug_copies ~glsl_source ~spirv ;
+          spirv
+      | _ ->
+          Vulkan_error.raise_error
+            (Vulkan_error.compilation_failed
+               ""
+               (Printf.sprintf "glslangValidator failed:\n%s" output)))
 
 (** Compile GLSL to SPIR-V using Shaderc if available, otherwise fallback to CLI
 *)
@@ -334,9 +361,7 @@ let compile_glsl_to_spirv ~(entry_point : string) (glsl_source : string) :
 
 (** Check if glslangValidator is available *)
 let glslang_available () : bool =
-  try
-    let ic = Unix.open_process_in "glslangValidator --version 2>&1" in
-    let _ = input_line ic in
-    let status = Unix.close_process_in ic in
-    match status with Unix.WEXITED 0 -> true | _ -> false
-  with _ -> false
+  match run_capturing_output "glslangValidator" ["--version"] with
+  | Unix.WEXITED 0, _ -> true
+  | _ -> false
+  | exception (Unix.Unix_error _ | Sys_error _) -> false

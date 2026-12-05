@@ -244,3 +244,9 @@
  (package sarek-vulkan)
  (modules test_vulkan_warp_capability)
  (libraries sarek_vulkan spoc.ir alcotest))
+
+(test
+ (name test_vulkan_glslang_cli)
+ (package sarek-vulkan)
+ (modules test_vulkan_glslang_cli)
+ (libraries sarek_vulkan unix str alcotest))
