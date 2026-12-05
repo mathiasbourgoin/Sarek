@@ -7,6 +7,25 @@
 
 open Spoc_framework_registry
 
+(* Every test runs against a private cache root: the opam sandbox leaves HOME
+   read-only and XDG_CACHE_HOME unset, and a developer's ~/.cache/spoc must not
+   be touched either. *)
+let rec delete_tree path =
+  if Sys.is_directory path then begin
+    Array.iter
+      (fun entry -> delete_tree (Filename.concat path entry))
+      (Sys.readdir path) ;
+    Sys.rmdir path
+  end
+  else Sys.remove path
+
+let () =
+  let root = Filename.temp_file "framework-integration-test" "" in
+  Sys.remove root ;
+  Unix.mkdir root 0o700 ;
+  at_exit (fun () -> try delete_tree root with Sys_error _ -> ()) ;
+  Unix.putenv "XDG_CACHE_HOME" root
+
 (* The dummy backend auto-registers on module load *)
 let () = ignore Dummy_backend.Dummy_backend.name
 
