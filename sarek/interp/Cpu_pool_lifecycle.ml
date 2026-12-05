@@ -54,7 +54,7 @@ let capped n =
 let default_domain_limit = 128
 
 (* The runtime's own reading of OCAMLRUNPARAM (runtime/startup_aux.c): items
-   are separated by commas, an item is a letter then [=] or [:] then a number
+   are separated by commas, an item is a letter, [=], then a decimal number
    with an optional [k] (x 1024), [M] (x 1024^2) or [G] (x 1024^3) suffix, the
    last item for a letter wins, and an item that does not parse is ignored. *)
 let parse_domain_limit params =
@@ -72,7 +72,7 @@ let parse_domain_limit params =
     do
       incr digits
     done ;
-    if !digits = 0 || (item.[1] <> '=' && item.[1] <> ':') then None
+    if !digits = 0 || item.[1] <> '=' then None
     else
       let value = int_of_string_opt (String.sub item 2 !digits) in
       let rest = n - 2 - !digits in
