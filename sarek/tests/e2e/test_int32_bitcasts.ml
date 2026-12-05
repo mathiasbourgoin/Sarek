@@ -121,6 +121,26 @@ let is_nan_bits x = Float.is_nan (Int32.float_of_bits x)
 let is_host_float (dev : Device.t) =
   dev.Device.framework = "Native" || dev.Device.framework = "Interpreter"
 
+(* Whether this host's double round trip keeps a quiet-NaN payload. x86-64 and
+   AArch64 do; RISC-V does not propagate NaN payloads and returns the canonical
+   NaN 0x7fc00000. Native and Interpreter carry a float32 as an OCaml double, so
+   they inherit the host's behaviour: the library promises OCaml's own
+   [Int32.float_of_bits]/[bits_of_float] there, not bit-exact payloads. The
+   probe goes through the same conversion, with an opaque operand so the
+   compiler cannot fold it. *)
+let canonical_nan = 0x7fc00000l
+
+let host_canonicalizes_nan =
+  let payload = Sys.opaque_identity 0x7fc12345l in
+  Int32.bits_of_float (Int32.float_of_bits payload) <> payload
+
+(* [got] is acceptable for input pattern [x] when it is [expected], or, on a
+   host that canonicalizes NaNs, the canonical NaN for a NaN input. *)
+let matches_expected dev ~x ~expected got =
+  got = expected
+  || is_host_float dev && host_canonicalizes_nan && is_nan_bits x
+     && got = canonical_nan
+
 let launch dev ir args =
   Execute.run_vectors
     ~device:dev
@@ -203,7 +223,12 @@ let run_roundtrip dev ir =
   in
   compare_rows
     "roundtrip"
-    (fun i -> Vector.get c i = expected i)
+    (fun i ->
+      matches_expected
+        dev
+        ~x:patterns.(i)
+        ~expected:(expected i)
+        (Vector.get c i))
     (fun i ->
       Printf.sprintf
         "got 0x%08lx, expected 0x%08lx"
@@ -234,7 +259,12 @@ let run_memory dec enc dev _ =
   in
   compare_rows
     "memory"
-    (fun i -> Vector.get c i = expected i)
+    (fun i ->
+      matches_expected
+        dev
+        ~x:patterns.(i)
+        ~expected:(expected i)
+        (Vector.get c i))
     (fun i ->
       Printf.sprintf
         "got 0x%08lx, expected 0x%08lx"
