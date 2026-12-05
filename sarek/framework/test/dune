@@ -36,7 +36,7 @@
  (name test_framework_integration)
  (package sarek)
  (modules test_framework_integration dummy_backend)
- (libraries spoc_framework_registry spoc.framework alcotest)
+ (libraries spoc_framework_registry spoc.framework alcotest unix)
  (instrumentation
   (backend bisect_ppx)))
 
