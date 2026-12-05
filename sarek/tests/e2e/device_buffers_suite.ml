@@ -205,7 +205,9 @@ let test_ranged dev =
     "negative offset refused"
     (refuses_invalid (fun () ->
          Transfer.copy_to_device (ramp 0 10) ~dst:v ~dst_offset:(-1))) ;
-  (* 4 int32 values as raw bytes at byte offset 8 = elements 2..5. *)
+  (* 4 int32 values as raw bytes at byte offset 8 = elements 2..5. The bytes
+     are laid out in the host's byte order: [copy_bytes_to_device] moves raw
+     memory, so the device reads them back in that same order. *)
   let bytes = Bigarray.Array1.create Bigarray.char Bigarray.c_layout 16 in
   let vals = [|7l; -8l; 0x01020304l; Int32.max_int|] in
   Array.iteri
@@ -216,7 +218,11 @@ let test_ranged dev =
           ((4 * k) + b)
           (Char.chr
              (Int32.to_int
-                (Int32.logand (Int32.shift_right_logical x (8 * b)) 0xffl)))
+                (Int32.logand
+                   (Int32.shift_right_logical
+                      x
+                      (8 * if Sys.big_endian then 3 - b else b))
+                   0xffl)))
       done)
     vals ;
   Transfer.copy_bytes_to_device bytes ~dst:v ~dst_byte_offset:(8 + (4 * 100)) ;
