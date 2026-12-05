@@ -141,6 +141,18 @@ module Device = struct
            [Opencl_fp] for the full audit. *)
   }
 
+  (** Whether the status of the counting [clGetDeviceIDs] call means "no device
+      of this type on this platform". [CL_DEVICE_NOT_FOUND] (-1) is the
+      specified answer. [CL_INVALID_VALUE] (-30) is what Apple's OpenCL returns
+      for a platform that has none (a macOS virtual machine without a GPU): the
+      call is made with [num_entries = 0], a NULL [devices] and a non-NULL
+      [num_devices], the one shape the specification allows to count, so none of
+      the conditions that make [CL_INVALID_VALUE] a caller error holds. Every
+      other status, [CL_INVALID_PLATFORM] and [CL_INVALID_DEVICE_TYPE] included,
+      is a real error. Applies to the count query only: the same code from the
+      call that fills the array is still raised. *)
+  let count_status_means_no_device status = status = -1l || status = -30l
+
   let get_devices platform device_type =
     let num = allocate cl_uint Unsigned.UInt32.zero in
     let result =
@@ -151,7 +163,7 @@ module Device = struct
         (from_voidp cl_device_id null)
         num
     in
-    if result = -1l then [||] (* CL_DEVICE_NOT_FOUND *)
+    if count_status_means_no_device result then [||]
     else begin
       check "clGetDeviceIDs(count)" result ;
       let count = Unsigned.UInt32.to_int !@num in
@@ -1108,10 +1120,9 @@ let is_available () =
   (* First check if the library is available at all *)
   if not (Opencl_bindings.is_available ()) then false
   else
-    try
-      let platforms = Platform.get_all () in
-      Array.length platforms > 0
-    with _ -> false
+    (* A platform without a device (a macOS virtual machine) is as good as no
+       OpenCL: callers skip on [false], and [Device.get 0] would raise. *)
+    try Device.count () > 0 with _ -> false
 
 (* String helper *)
 module String = struct
