@@ -46,6 +46,11 @@ val capped : int -> int
     of 125, so a 32-core host keeps 32 workers). At least 1. *)
 val domain_count : ?spare:int -> default:int -> unit -> int
 
+(** Number of work chunks to cut a launch into on the block pool: like
+    {!domain_count} but independent of how many workers are live now, so the
+    chunking of a launch does not depend on other pools. *)
+val chunk_count : default:int -> unit -> int
+
 (** [spawn_workers n worker ~abort] spawns up to [n] domains running [worker 0]
     .. [worker (k - 1)] and returns them. If the runtime refuses one (it is at
     its domain limit, for instance because the client runs domains of its own),

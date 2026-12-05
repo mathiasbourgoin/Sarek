@@ -568,11 +568,16 @@
 ; runtest; see its header for usage).
 
 (executables
- (names bench_cpu_pool_idle_gc test_cpu_pool_idle test_cpu_pool_domain_limit)
+ (names
+  bench_cpu_pool_idle_gc
+  test_cpu_pool_idle
+  test_cpu_pool_domain_limit
+  test_cpu_pool_partial)
  (modules
   bench_cpu_pool_idle_gc
   test_cpu_pool_idle
   test_cpu_pool_domain_limit
+  test_cpu_pool_partial
   cpu_pool_workload)
  (libraries sarek sarek.interp spoc.ir unix))
 
@@ -612,6 +617,18 @@
    OCAMLRUNPARAM
    d=8
    (run %{dep:test_cpu_pool_domain_limit.exe}))))
+
+; A pool created with fewer free domains than it asks for keeps the workers it
+; got (the test occupies the others itself).
+
+(rule
+ (alias runtest)
+ (package sarek)
+ (action
+  (setenv
+   OCAMLRUNPARAM
+   d=8
+   (run %{dep:test_cpu_pool_partial.exe}))))
 
 ; The backends on which epilogue fusion is on by default (FR-104).
 

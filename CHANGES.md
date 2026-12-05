@@ -86,7 +86,6 @@ The sections below list the changes month by month.
   private cache directory (it failed where `HOME` is read-only and `XDG_CACHE_HOME` is unset),
   and the `spoc` declaration-order test runs without its SIGALRM deadline where the signal does
   not exist (Windows).
-
 - Vulkan: the glslangValidator fallback (used when libshaderc is absent) no longer
   runs the tool through a shell. It ran `glslangValidator ... -e <entry point> -o <file> <file>`
   as one command line, so shell syntax in the entry point or in a temporary path would have
