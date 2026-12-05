@@ -71,6 +71,15 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- Vulkan (after 20261205): the glslangValidator fallback (used when libshaderc is absent) no longer
+  runs the tool through a shell. It ran `glslangValidator ... -e <entry point> -o <file> <file>`
+  as one command line, so shell syntax in the entry point or in a temporary path would have
+  been executed. The tool now gets its arguments as a list (`Unix.create_process`), and the
+  temporary files are removed on every path, errors included. With device logging on, the
+  debug copies of the GLSL and SPIR-V went to fixed paths in `/tmp` through `cp`; they now go
+  to fresh temporary files whose paths are logged. `glslang_available` no longer uses a shell
+  either. Test: `sarek-vulkan/test/test_vulkan_glslang_cli.ml`, which needs glslangValidator but
+  no GPU.
 - `Runtime.init_device ()` and `Runtime.all_devices ()` enumerated only `["CUDA"; "OpenCL"]` when no
   `?framework` was given, so HIP, Vulkan and Metal devices (and the Native and Interpreter
   backends) were never found: on a Mac or a HIP-only machine `init_device ()` failed with "No GPU
