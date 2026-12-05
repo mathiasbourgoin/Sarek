@@ -38,13 +38,20 @@ val capped : int -> int
 
 (** Worker count for a new pool: [SAREK_DOMAIN_COUNT] if set to a positive
     integer, else [Domain.recommended_domain_count ()] (else [default]) minus
-    [spare] (default 0), then {!capped}. *)
+    [spare] (default 0), then {!capped}, then bounded by the domains the runtime
+    leaves to the pools. OCaml allows 128 domains by default
+    ([OCAMLRUNPARAM=d=N] changes it; the main domain and the reaper count), so
+    on a host with more cores the count is below the core count, and the pools
+    that may be live together each get a quarter of the budget. At least 1. *)
 val domain_count : ?spare:int -> default:int -> unit -> int
 
-(** [spawn_workers n worker ~abort] spawns [n] domains running [worker 0] ..
-    [worker (n - 1)]. If a spawn fails (OCaml's domain limit), [abort ()] must
-    make the workers already started exit; they are joined and the failure is
-    re-raised, so a failed pool creation leaves no domain behind. *)
+(** [spawn_workers n worker ~abort] spawns up to [n] domains running [worker 0]
+    .. [worker (k - 1)] and returns them. If the runtime refuses one (it is at
+    its domain limit, for instance because the client runs domains of its own),
+    the workers already started are kept: the array has [k < n] elements, and is
+    empty if none could start. Any other failure calls [abort ()], which must
+    make the started workers exit; they are joined and the exception re-raised,
+    so a failed pool creation leaves no domain behind. *)
 val spawn_workers :
   int -> (int -> unit) -> abort:(unit -> unit) -> unit Domain.t array
 
