@@ -1,4 +1,4 @@
 # Allowlisted uses of a shell-starting call in library code.
 # Format: <file><TAB><symbol><TAB><reason>. Symbols: Sys.command, Unix.system,
-# Unix.open_process, shell-literal. See scripts/check-no-shell.sh.
+# Unix.open_process, shell-literal, bare-call, module-alias. See scripts/check-no-shell.sh.
 # No library file uses one today; the file is empty on purpose.

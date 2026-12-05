@@ -30,6 +30,7 @@ new_repo() {
   local d="$work/$1"
   mkdir -p "$d/scripts" "$d/lib"
   cp "$CHECK_SRC" "$d/scripts/check-no-shell.sh"
+  cp "$REPO_ROOT/scripts/no-shell-scope.py" "$d/scripts/no-shell-scope.py"
   printf '# header only\n' >"$d/scripts/no-shell-allowlist.tsv"
   printf 'let add a b = a + b\n' >"$d/lib/clean.ml"
   git -C "$d" init -q
@@ -124,6 +125,83 @@ d=$(new_repo similar_directory_name_is_not_excluded)
 mkdir -p "$d/contest"
 printf 'let run c = Sys.command c\n' >"$d/contest/bad.ml"
 check similar_directory_name_is_not_excluded 1 "contest/bad.ml"
+
+# --- scope follows dune ------------------------------------------------------
+d=$(new_repo tools_shipping_public_executable)
+mkdir -p "$d/tools"
+printf '(executable\n (name probe)\n (public_name probe)\n (package pkg))\n' >"$d/tools/dune"
+printf 'let run c = Sys.command c\n' >"$d/tools/probe.ml"
+check tools_shipping_public_executable 1 "tools/probe.ml"
+
+d=$(new_repo tools_private_library_is_excluded)
+mkdir -p "$d/tools"
+printf '; no public_name here\n(library\n (name helper))\n' >"$d/tools/dune"
+printf 'let run c = Sys.command c\n' >"$d/tools/helper.ml"
+check tools_private_library_is_excluded 0 "OK"
+
+d=$(new_repo tests_dir_with_test_stanza_is_excluded)
+mkdir -p "$d/lib/test"
+printf '(test\n (name t)\n (package pkg))\n' >"$d/lib/test/dune"
+printf 'let run c = Sys.command c\n' >"$d/lib/test/t.ml"
+check tests_dir_with_test_stanza_is_excluded 0 "OK"
+
+d=$(new_repo test_dir_with_public_library_is_scanned)
+mkdir -p "$d/lib/test_support"
+printf '(library\n (name support)\n (public_name pkg.support))\n' >"$d/lib/test_support/dune"
+printf 'let run c = Sys.command c\n' >"$d/lib/test_support/support.ml"
+check test_dir_with_public_library_is_scanned 1 "lib/test_support/support.ml"
+
+d=$(new_repo shipping_parent_does_not_cover_subdir)
+mkdir -p "$d/tools/inner"
+printf '(executable\n (name main)\n (public_name main))\n' >"$d/tools/dune"
+printf 'let x = 1\n' >"$d/tools/main.ml"
+printf '(library (name inner))\n' >"$d/tools/inner/dune"
+printf 'let run c = Sys.command c\n' >"$d/tools/inner/inner.ml"
+check shipping_parent_does_not_cover_subdir 0 "OK"
+
+d=$(new_repo include_subdirs_covers_subdir)
+mkdir -p "$d/tools/inner"
+printf '(include_subdirs unqualified)\n(executable\n (name main)\n (public_name main))\n' >"$d/tools/dune"
+printf 'let x = 1\n' >"$d/tools/main.ml"
+printf 'let run c = Sys.command c\n' >"$d/tools/inner/inner.ml"
+check include_subdirs_covers_subdir 1 "tools/inner/inner.ml"
+
+# --- open Unix, local open, aliases -------------------------------------------
+d=$(new_repo open_unix_bare_system)
+printf 'open Unix\nlet run c = system c\n' >"$d/lib/bad.ml"
+check open_unix_bare_system 1 "bare-call"
+
+d=$(new_repo let_open_unix_bare_open_process)
+printf 'let run c = let open Unix in open_process_in c\n' >"$d/lib/bad.ml"
+check let_open_unix_bare_open_process 1 "bare-call"
+
+d=$(new_repo local_open_unix)
+printf 'let run c = Unix.(open_process_in c)\n' >"$d/lib/bad.ml"
+check local_open_unix 1 "bare-call"
+
+d=$(new_repo local_open_unix_multiline)
+printf 'let run c =\n  Unix.(\n    system\n      c)\n' >"$d/lib/bad.ml"
+check local_open_unix_multiline 1 "bare-call"
+
+d=$(new_repo open_unix_no_shell_is_fine)
+printf 'open Unix\nlet run p = create_process p [| p |] stdin stdout stderr\nlet system_name = 1\n' >"$d/lib/good.ml"
+check open_unix_no_shell_is_fine 0 "OK"
+
+d=$(new_repo bare_system_without_open_is_fine)
+printf 'let system = 1\nlet f system = system\n' >"$d/lib/good.ml"
+check bare_system_without_open_is_fine 0 "OK"
+
+d=$(new_repo module_alias_unix)
+printf 'module U = Unix\nlet run c = U.system c\n' >"$d/lib/bad.ml"
+check module_alias_unix 1 "module-alias"
+
+d=$(new_repo module_alias_sys)
+printf 'module S = Stdlib.Sys\nlet run c = S.command c\n' >"$d/lib/bad.ml"
+check module_alias_sys 1 "module-alias"
+
+d=$(new_repo include_unix)
+printf 'include Unix\n' >"$d/lib/bad.ml"
+check include_unix 1 "module-alias"
 
 # --- allowlist --------------------------------------------------------------
 d=$(new_repo allowlisted_use)
