@@ -76,6 +76,28 @@ let test_failure_reports_tool_output () =
         true
         (contains "ERROR")
 
+(* Without glslangValidator in PATH the compilation must fail with the
+   backend's own error, which callers catch, not with a Unix_error. Runs
+   whether or not the tool is installed. *)
+let test_missing_tool_is_a_compilation_error () =
+  let empty_dir = Filename.temp_dir "sarek_no_tools_" "" in
+  let saved_path = Sys.getenv_opt "PATH" in
+  Unix.putenv "PATH" empty_dir ;
+  let result =
+    match
+      Vulkan_api_base.compile_glsl_to_spirv_cli ~entry_point:"main" shader
+    with
+    | _ -> `Compiled
+    | exception Vulkan_error.Vulkan_error _ -> `Backend_error
+    | exception e -> `Other (Printexc.to_string e)
+  in
+  Unix.putenv "PATH" (Option.value saved_path ~default:"") ;
+  (try Sys.rmdir empty_dir with Sys_error _ -> ()) ;
+  match result with
+  | `Backend_error -> ()
+  | `Compiled -> Alcotest.fail "compiled without glslangValidator in PATH"
+  | `Other e -> Alcotest.failf "raised %s instead of Vulkan_error" e
+
 let () =
   Alcotest.run
     "vulkan glslangValidator fallback"
@@ -91,5 +113,9 @@ let () =
             "failure reports the tool output"
             `Quick
             test_failure_reports_tool_output;
+          Alcotest.test_case
+            "missing tool is a compilation error"
+            `Quick
+            test_missing_tool_is_a_compilation_error;
         ] );
     ]

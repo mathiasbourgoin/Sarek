@@ -242,18 +242,25 @@ let run_capturing_output (prog : string) (args : string list) :
   Unix.close write_fd ;
   let ic = Unix.in_channel_of_descr read_fd in
   let output = Buffer.create 256 in
-  (try
-     while true do
-       Buffer.add_channel output ic 1
-     done
-   with End_of_file -> ()) ;
-  close_in ic ;
   let rec wait () =
     match Unix.waitpid [] pid with
     | _, status -> status
     | exception Unix.Unix_error (Unix.EINTR, _, _) -> wait ()
   in
+  (* The pipe is closed and the child reaped even if reading fails. *)
+  let read_result =
+    match
+      while true do
+        Buffer.add_channel output ic 1
+      done
+    with
+    | () -> Ok ()
+    | exception End_of_file -> Ok ()
+    | exception e -> Error e
+  in
+  close_in_noerr ic ;
   let status = wait () in
+  (match read_result with Ok () -> () | Error e -> raise e) ;
   (status, Buffer.contents output)
 
 let read_binary_file path =
@@ -315,7 +322,19 @@ let compile_glsl_to_spirv_cli ~(entry_point : string) (glsl_source : string) :
         Spoc_core.Log.Device
         "[Vulkan] Compiling GLSL to SPIR-V: glslangValidator %s"
         (String.concat " " (List.map Filename.quote args)) ;
-      let status, output = run_capturing_output "glslangValidator" args in
+      let status, output =
+        try run_capturing_output "glslangValidator" args
+        with Unix.Unix_error (err, _, _) ->
+          (* e.g. ENOENT when glslangValidator is not in PATH: report it as
+             the compilation failure callers expect, as the shell's exit
+             status 127 used to be *)
+          Vulkan_error.raise_error
+            (Vulkan_error.compilation_failed
+               ""
+               (Printf.sprintf
+                  "glslangValidator could not be run: %s"
+                  (Unix.error_message err)))
+      in
       match status with
       | Unix.WEXITED 0 ->
           let spirv = read_binary_file spirv_file in
