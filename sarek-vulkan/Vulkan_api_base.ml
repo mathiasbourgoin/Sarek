@@ -269,11 +269,19 @@ let read_binary_file path =
     ~finally:(fun () -> close_in_noerr ic)
     (fun () -> really_input_string ic (in_channel_length ic))
 
+(** Write [contents] to [path]. The final close flushes the buffer, so it is not
+    the [_noerr] variant: a failed flush (a full disk) raises instead of leaving
+    a truncated file behind. *)
 let write_binary_file path contents =
   let oc = open_out_bin path in
-  Fun.protect
-    ~finally:(fun () -> close_out_noerr oc)
-    (fun () -> output_string oc contents)
+  match
+    output_string oc contents ;
+    close_out oc
+  with
+  | () -> ()
+  | exception e ->
+      close_out_noerr oc ;
+      raise e
 
 let remove_quietly path = try Sys.remove path with Sys_error _ -> ()
 
