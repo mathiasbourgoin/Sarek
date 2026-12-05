@@ -101,29 +101,33 @@ exception Timed_out
    with the visited set narrowed to named nodes only, this fires on the [TVec]
    case with its own message. *)
 let within_deadline ~seconds ~what f =
-  let prev =
+  (* Windows has no SIGALRM: [Sys.signal] raises [Invalid_argument]. The body
+     then runs without the guard, as a plain assertion. *)
+  match
     Sys.signal Sys.sigalrm (Sys.Signal_handle (fun _ -> raise Timed_out))
-  in
-  let restore () =
-    ignore (Unix.alarm 0) ;
-    Sys.set_signal Sys.sigalrm prev
-  in
-  ignore (Unix.alarm seconds) ;
-  match f () with
-  | v ->
-      restore () ;
-      v
-  | exception Timed_out ->
-      restore () ;
-      failwith
-        (Printf.sprintf
-           "%s: did not terminate within %ds — the cyclic-value guard no \
-            longer closes this shape"
-           what
-           seconds)
-  | exception e ->
-      restore () ;
-      raise e
+  with
+  | exception Invalid_argument _ -> f ()
+  | prev -> (
+      let restore () =
+        ignore (Unix.alarm 0) ;
+        Sys.set_signal Sys.sigalrm prev
+      in
+      ignore (Unix.alarm seconds) ;
+      match f () with
+      | v ->
+          restore () ;
+          v
+      | exception Timed_out ->
+          restore () ;
+          failwith
+            (Printf.sprintf
+               "%s: did not terminate within %ds — the cyclic-value guard no \
+                longer closes this shape"
+               what
+               seconds)
+      | exception e ->
+          restore () ;
+          raise e)
 
 let triple_fields = [("a", TFloat32); ("b", TFloat32); ("c", TFloat32)]
 
