@@ -76,6 +76,15 @@ let test_failure_reports_tool_output () =
         true
         (contains "ERROR")
 
+(* A write whose final flush fails must raise, not leave a truncated GLSL
+   file for glslangValidator to compile. /dev/full fails every write with
+   ENOSPC; the test skips where it does not exist. *)
+let test_failed_flush_raises () =
+  if not (Sys.file_exists "/dev/full") then Alcotest.skip () ;
+  match Vulkan_api_base.write_binary_file "/dev/full" "void main() {}\n" with
+  | () -> Alcotest.fail "a write to /dev/full reported success"
+  | exception Sys_error _ -> ()
+
 (* Without glslangValidator in PATH the compilation must fail with the
    backend's own error, which callers catch, not with a Unix_error. Runs
    whether or not the tool is installed. *)
@@ -117,5 +126,9 @@ let () =
             "missing tool is a compilation error"
             `Quick
             test_missing_tool_is_a_compilation_error;
+          Alcotest.test_case
+            "failed flush raises"
+            `Quick
+            test_failed_flush_raises;
         ] );
     ]
