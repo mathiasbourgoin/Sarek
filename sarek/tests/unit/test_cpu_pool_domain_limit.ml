@@ -15,6 +15,21 @@
 
 let requested = "1000"
 
+(* Sizes must not change where they fit: a request of 32 workers gets 32 under
+   the default limit (a 32-thread host), and never more than the runtime leaves
+   under a small one. *)
+let () =
+  Unix.putenv "SAREK_DOMAIN_COUNT" "32" ;
+  let got = Sarek_interp.Cpu_pool_lifecycle.domain_count ~default:4 () in
+  let limit_is_default =
+    Sys.getenv_opt "OCAMLRUNPARAM" = None
+    && Sys.getenv_opt "CAMLRUNPARAM" = None
+  in
+  if limit_is_default && got <> 32 then begin
+    Printf.eprintf "FAIL: SAREK_DOMAIN_COUNT=32 gave %d workers\n" got ;
+    exit 1
+  end
+
 let () =
   Unix.putenv "SAREK_DOMAIN_COUNT" requested ;
   match Cpu_pool_workload.touch_every_pool () with
