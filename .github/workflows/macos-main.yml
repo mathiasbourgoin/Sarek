@@ -1,0 +1,113 @@
+name: macOS (informational)
+
+# A macOS arm64 indicator, not a gate. It runs on main only (and by hand), it
+# builds every package including sarek-metal (the runners have no GPU, so Metal
+# is compiled and linked but never used), and it runs the CPU-side tests of
+# spoc, sarek, sarek-opencl and sarek-metal, which skip without a device, under
+# the same conditions as opam-repository's CI (archive build, read-only HOME, no
+# XDG_CACHE_HOME, SAREK_DOMAIN_COUNT=255, no GPU).
+#
+# It must not turn main red. Two layers, because GitHub's rendering of a failed
+# job that is allowed to fail is not documented precisely (the community
+# reports that the UI barely reflects it):
+#   - the build and test steps have `continue-on-error: true`, so their
+#     conclusion is "success" and the job is green; the real result is in
+#     `steps.<id>.outcome`;
+#   - the job has `continue-on-error: true` as well, so an unexpected failure
+#     elsewhere (checkout, setup) cannot fail the workflow run either.
+# The last step always writes the outcome of each step to the job summary, so a
+# failure stays visible on the run page without coloring the run.
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Pinned with ci.yml: see the comment there for why and how to bump. Bump it
+# here too.
+env:
+  DUNE_VERSION: "3.25.0"
+
+jobs:
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 90
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Use OCaml
+        uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
+        with:
+          ocaml-compiler: 5.4.0
+
+      - name: Pin dune
+        run: |
+          opam pin add -y dune "$DUNE_VERSION"
+          opam pin add -y -n dune-configurator "$DUNE_VERSION"
+          opam pin add -y -n dune-build-info "$DUNE_VERSION"
+
+      # CPU-side tests, one package at a time from a `git archive` of HEAD,
+      # installed in dependency order: `dune build -p PKG` links the INSTALLED
+      # sarek, so each package is `dune install`ed before the next. sarek-metal
+      # is last. All four are attempted; the step fails if any did.
+      - name: Build and test spoc, sarek, sarek-opencl, sarek-metal
+        id: tests
+        continue-on-error: true
+        run: |
+          src="$RUNNER_TEMP/src"
+          ro_home="$RUNNER_TEMP/ro-home"
+          mkdir -p "$src" "$ro_home"
+          chmod 555 "$ro_home"
+          git archive HEAD | tar -x -C "$src"
+          cd "$src"
+          opam install -y --deps-only --with-test ./spoc.opam ./sarek.opam ./sarek-opencl.opam ./sarek-metal.opam
+          prefix=$(opam var prefix)
+          failed=""
+          for pkg in spoc sarek sarek-opencl sarek-metal; do
+            echo "::group::$pkg"
+            if env -u XDG_CACHE_HOME HOME="$ro_home" DUNE_CACHE=disabled \
+                 SAREK_DOMAIN_COUNT=255 SPOC_DISABLE_GPU=1 \
+                 dune build -p "$pkg" @install @runtest &&
+               dune install -p "$pkg" --prefix "$prefix" > /dev/null; then
+              echo "$pkg: ok"
+            else
+              failed="$failed $pkg"
+            fi
+            echo "::endgroup::"
+          done
+          echo "failed packages:${failed:- none}"
+          [ -z "$failed" ]
+
+      # Every package that exists on this platform, built from the checkout.
+      # The backends open their driver libraries lazily, so they need no SDK to
+      # build.
+      - name: Build every package
+        id: build_all
+        continue-on-error: true
+        run: |
+          opam install -y --deps-only --with-test ./spoc.opam ./sarek.opam ./sarek-cuda.opam ./sarek-hip.opam ./sarek-opencl.opam ./sarek-vulkan.opam ./sarek-metal.opam ./sarek-web.opam ./sarek-tools.opam
+          opam exec -- dune build @install
+
+      - name: Report
+        if: always()
+        env:
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+          BUILD_OUTCOME: ${{ steps.build_all.outcome }}
+        run: |
+          {
+            echo "### macOS arm64 (informational, never fails the run)"
+            echo "- spoc, sarek, sarek-opencl, sarek-metal tests: **${TESTS_OUTCOME:-skipped}**"
+            echo "- dune build @install (all packages): **${BUILD_OUTCOME:-skipped}**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TESTS_OUTCOME" = failure ] || [ "$BUILD_OUTCOME" = failure ]; then
+            echo "::warning::macOS cell failed (informational): tests=$TESTS_OUTCOME build=$BUILD_OUTCOME"
+          fi
