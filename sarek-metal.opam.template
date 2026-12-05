@@ -1,1 +1,2 @@
 available: os = "macos"
+x-maintenance-intent: ["(latest)"]
