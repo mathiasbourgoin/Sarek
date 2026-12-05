@@ -38,6 +38,7 @@ page (source: `gh-pages/docs/supported_api.md`). Releases are numbered by date (
 compatibility promise; the supported modules are the kernel language, `Sarek_stdlib`,
 `Spoc_core.Device`, `Vector` and `Transfer`, the `Sarek.Execute` launch entry points used in the
 guides, the backend `init ()` functions, and the package, library and environment-variable names.
+The `body_ir` field of `Sarek.Kirc_types`, which the quick start reads before `Execute.run_vectors`, is supported for that use only.
 Everything else is internal.
 
 - A change that breaks a supported module needs an entry in `CHANGES.md` that says what to change

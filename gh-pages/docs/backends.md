@@ -16,7 +16,7 @@ is present. Driver requirements are in [GPU Driver Setup](gpu_setup.html).
 
 | Backend | Framework name | Package | Target | Needs at run time |
 |---|---|---|---|---|
-| CUDA/PTX | `CUDA/PTX` | `sarek-cuda` | NVIDIA GPUs, and AMD GPUs through ZLUDA | NVIDIA driver |
+| CUDA/PTX | `CUDA/PTX` | `sarek-cuda` | NVIDIA GPUs, and AMD GPUs through ZLUDA | NVIDIA driver, or ZLUDA's CUDA driver for AMD |
 | CUDA/C | `CUDA/C` | `sarek-cuda` | NVIDIA GPUs, through NVRTC | NVIDIA driver and `libnvrtc` |
 | HIP | `HIP` | `sarek-hip` | AMD GPUs, through ROCm and hiprtc | ROCm runtime and hiprtc |
 | OpenCL | `OpenCL` | `sarek-opencl` | GPUs and CPUs of several vendors | OpenCL ICD loader and an implementation |

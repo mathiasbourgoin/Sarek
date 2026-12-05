@@ -42,8 +42,9 @@ OpenCL, Vulkan, Metal, Native, Interpreter (`Device.default_frameworks`). Pass
 `Runtime.init_device ()` and `Runtime.all_devices ()` use the same default; without a
 `?framework` argument they find HIP, Vulkan and Metal devices too. A backend is found only if the
 program has registered it (its `init ()` call): a program that registers and links the Native
-backend gets a Native CPU device on a machine with no GPU, and one that does not fails with "No
-GPU device available".
+backend gets a Native CPU device on a machine with no GPU and no OpenCL device. A program that
+registers only the Interpreter gets the Interpreter device. `init_device ()` fails with "No GPU
+device available" only when no registered backend exposes a device.
 
 `Device.best ()`, and so `Runtime.init_device ()`, returns the first CUDA device; if there is
 none, the first OpenCL device (a CPU runtime counts); if there is none, the first device
@@ -115,7 +116,8 @@ dune exec sarek/tests/e2e/test_vector_add.exe -- -d 2
 ```
 
 > Tip: when several frameworks expose the same GPU, the default device (see
-> [above](#which-device-is-the-default)) is the OpenCL view if there is no CUDA device. Use
+> [above](#which-device-is-the-default)) is the first OpenCL device if there is no CUDA device,
+> even when that device is a CPU runtime and not the GPU the other frameworks expose. Use
 > `--vulkan` or `-d <id>` to target a different framework for the same hardware.
 
 ## See also

@@ -14,7 +14,7 @@ machine that *runs* the program.
 
 | Backend (package) | Needed at run time | Notes |
 |---|---|---|
-| CUDA/PTX (`sarek-cuda`) | the NVIDIA driver (`libcuda.so.1`) | no NVRTC needed: Sarek emits PTX itself |
+| CUDA/PTX (`sarek-cuda`) | the NVIDIA driver (`libcuda.so.1`), or ZLUDA's `libcuda.so.1` for AMD GPUs | no NVRTC needed: Sarek emits PTX itself |
 | CUDA/C (`sarek-cuda`) | the NVIDIA driver and NVRTC (`libnvrtc`, from the CUDA toolkit) | registered by `Sarek_cuda.Cuda_c_plugin.init ()` |
 | HIP (`sarek-hip`) | the ROCm runtime (`libamdhip64.so`) and `libhiprtc.so` | see the [HIP backend README](https://github.com/mathiasbourgoin/Sarek/blob/main/sarek-hip/README.md) |
 | OpenCL (`sarek-opencl`) | an OpenCL ICD loader (`libOpenCL.so.1`) and at least one OpenCL implementation | CPU runtimes count |
@@ -50,9 +50,10 @@ CUDA toolkit and driver versions on a newer architecture (for example CUDA 13.1 
 575: use CUDA 12.9, or update the driver to 580+). Check with `nvidia-smi` (driver) and
 `nvcc --version` (toolkit), and see the [FAQ](faq.html#cuda-backend-questions).
 
-On a compute capability 9.0+ device, Sarek compiles for `compute_90` and lets the driver
-JIT-compile for the actual hardware (the NVRTC path in `Cuda_nvrtc.ml` prefers
-`compute_90` for newer architectures).
+On a compute capability 9.0+ device, CUDA/C (NVRTC) compiles for `compute_90` and lets the
+driver JIT-compile for the actual hardware (`Cuda_nvrtc.ml` prefers `compute_90` for newer
+architectures). The default CUDA/PTX path does not: it rewrites the PTX `.target` to the
+device's own SM, for example `sm_120` on compute capability 12.0 (`Cuda_ptx_isa.with_sm_target`).
 
 ## AMD GPUs
 
