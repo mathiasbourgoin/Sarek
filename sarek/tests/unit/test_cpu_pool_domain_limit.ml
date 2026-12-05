@@ -17,33 +17,33 @@ let requested = "1000"
 
 (* Sizes must not change where they fit: a request of 32 workers gets 32 under
    the default limit (a 32-thread host). Under [d=8] the pools share 5 domains
-   (8 minus the main domain, the reaper and a dispatcher), 2 each. *)
-let sets_domain_limit =
-  match Sys.getenv_opt "OCAMLRUNPARAM" with
-  | None -> false
-  | Some p ->
-      List.exists
-        (fun item -> String.length item > 0 && item.[0] = 'd')
-        (String.split_on_char ',' p)
-
+   (8 minus the main domain, the reaper and a dispatcher), 2 each. Dune runs
+   this with OCAMLRUNPARAM set to "" (the default limit) and to "d=8"; for any
+   other environment the expected size is derived from the limit the library
+   reads. The variables that would also change a size are cleared here. *)
 let () =
+  Unix.putenv "SAREK_CPU_POOL_MAX_DOMAINS" "" ;
   Unix.putenv "SAREK_DOMAIN_COUNT" "32" ;
+  let limit = Sarek_interp.Cpu_pool_lifecycle.domain_limit () in
   let got = Sarek_interp.Cpu_pool_lifecycle.domain_count ~default:4 () in
+  let derived = min 32 (max 1 ((limit - 3 + 3) / 4)) in
   let expected =
-    if not sets_domain_limit then Some 32
-    else if Sys.getenv_opt "OCAMLRUNPARAM" = Some "d=8" then Some 2
-    else None
+    match Sys.getenv_opt "OCAMLRUNPARAM" with
+    | Some "" -> 32
+    | Some "d=8" -> 2
+    | _ -> derived
   in
-  match expected with
-  | Some e when got <> e ->
-      Printf.eprintf
-        "FAIL: SAREK_DOMAIN_COUNT=32 gave %d workers, not %d\n"
-        got
-        e ;
-      exit 1
-  | _ -> ()
+  if got <> expected then begin
+    Printf.eprintf
+      "FAIL: SAREK_DOMAIN_COUNT=32 gave %d workers, not %d (limit %d)\n"
+      got
+      expected
+      limit ;
+    exit 1
+  end
 
 let () =
+  Unix.putenv "SAREK_CPU_POOL_MAX_DOMAINS" "" ;
   Unix.putenv "SAREK_DOMAIN_COUNT" requested ;
   match Cpu_pool_workload.touch_every_pool () with
   | () -> print_endline "OK: every pool created under SAREK_DOMAIN_COUNT=1000"
