@@ -95,8 +95,9 @@ acceptance as proof that every barrier is reached by all threads.</li>
 (<a href="https://github.com/mathiasbourgoin/Sarek/issues/573">#573</a>). On CUDA/PTX, a <code class="language-plaintext highlighter-rouge">for i = lo to
 bound</code> loop whose bound equals the largest <code class="language-plaintext highlighter-rouge">int32</code> never terminates, because the counter wraps
 before the loop test. A loop with constant bounds is safe only if the compiler expands it
-fully, which it does for at most 16 iterations (<code class="language-plaintext highlighter-rouge">Sarek_ir_ptx_unroll.ml</code>, <code class="language-plaintext highlighter-rouge">max_const_trip</code>);
-a constant loop with more iterations that ends at the largest <code class="language-plaintext highlighter-rouge">int32</code> still hangs.</li>
+fully, which it does only for at most 16 iterations of a small body that does not assign the
+loop variable (<code class="language-plaintext highlighter-rouge">Sarek_ir_ptx_unroll.ml</code>, <code class="language-plaintext highlighter-rouge">unroll_const</code>); any other loop that ends at the
+largest <code class="language-plaintext highlighter-rouge">int32</code> still hangs, as does a <code class="language-plaintext highlighter-rouge">downto</code> loop that ends at the smallest one.</li>
 </ul>
 
 <h2 id="backends">Backends</h2>
