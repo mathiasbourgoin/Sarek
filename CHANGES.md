@@ -71,6 +71,22 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- CPU pools (after 20261205): the worker pools never ask the OCaml runtime for more domains than
+  it allows. They were sized from the core count, so on a host with 128 cores or more (the
+  limit is 128 by default, `OCAMLRUNPARAM=d=N` changes it, and the main domain counts) the first
+  launch raised `Failure "failed to allocate domain"` from `Domain.spawn`, and pools alive
+  together each asked for the full count. The count is now bounded by the limit minus the main
+  domain and the reaper, shared between the pools that may be live together; if the runtime still
+  refuses a domain the pool keeps the workers it has.
+- OpenCL (after 20261205): a platform that has no device (Apple's OpenCL in a virtual machine
+  without a GPU, which answers `CL_INVALID_VALUE` where the specification says
+  `CL_DEVICE_NOT_FOUND`) reports zero devices instead of raising from device enumeration, and
+  `Opencl_api.is_available` is false there. Other errors from `clGetDeviceIDs` are still raised.
+- Tests (after 20261205), found by the opam-repository CI: the framework integration test uses a
+  private cache directory (it failed where `HOME` is read-only and `XDG_CACHE_HOME` is unset),
+  and the `spoc` declaration-order test runs without its SIGALRM deadline where the signal does
+  not exist (Windows).
+
 - Vulkan (after 20261205): the glslangValidator fallback (used when libshaderc is absent) no longer
   runs the tool through a shell. It ran `glslangValidator ... -e <entry point> -o <file> <file>`
   as one command line, so shell syntax in the entry point or in a temporary path would have
