@@ -23,10 +23,23 @@
 #                          create_process / open_process_args* / execv*: an
 #                          argv of ["sh"; "-c"; ...] is the same thing in a
 #                          different spelling.
+#   bare-call              a bare `system` or `open_process*` in a file that
+#                          opens Unix (`open Unix`, `let open Unix in`) or uses
+#                          the local open `Unix.( ... )`.
+#   module-alias           `module X = Unix` / `= Sys` (also UnixLabels,
+#                          Stdlib.), `include Unix`: a call through the alias
+#                          is invisible to the lexical rules, so the alias
+#                          itself is refused.
 #
-# SCOPE. Excluded: any path with a component named test, tests, test_*,
-# example, examples, bench, benchmarks or tools. Tests and tools may probe for
-# an external compiler with `command -v`; they are not shipped.
+# SCOPE, decided by scripts/no-shell-scope.py from the dune files: a file is
+# skipped only if it sits under a directory named test, tests, test_*,
+# example(s), bench, benchmarks or tools AND its own dune file declares no
+# shipped code (a library/executable/install stanza with public_name or
+# package). tools/ is therefore scanned: it holds the backend_init library and
+# the sarek-device-info executable of sarek-tools. Why derive it and not list
+# directories: a name-based exclusion skipped shipped code, and a directory
+# that changes role would stay wrong. Directories with other names are always
+# scanned, shipped or not (a private helper is linked into shipped code).
 #
 # ALLOWLIST. scripts/no-shell-allowlist.tsv, one row per (file, symbol), with a
 # reason. A row without a reason is exit 2. A row that matches nothing is exit 1
@@ -34,9 +47,10 @@
 # is allowed throughout its file.
 #
 # LIMITS, on purpose and stated: this is a lexical check. It reads comments and
-# string literals too, so a comment that names a forbidden call must be
-# rephrased (a false positive is fixed in the source, not exempted). It does
-# not see a shell reached through an alias (`module U = Unix`), through
+# string literals too, so a comment that names a forbidden call, or (in a file
+# that opens Unix) uses the word "system" before an identifier, must be
+# rephrased (a false positive is fixed in the source, not exempted). It does not
+# see a shell reached through a functor argument or a first-class module, through
 # `(system ...)` / `(run sh -c ...)` in a dune file, or through a C stub.
 #
 # Exit: 0 clean - 1 a forbidden use, or a stale allowlist row - 2 the check
@@ -54,12 +68,14 @@ fi
 ALLOWLIST="scripts/no-shell-allowlist.tsv"
 [ -f "$ALLOWLIST" ] || { echo "::error::$ALLOWLIST missing" >&2; exit 2; }
 
-EXCLUDED_DIRS='(^|/)(test|tests|test_[A-Za-z0-9_]*|examples?|bench|benchmarks|tools)/'
 SHELL_CALL='(^|[^A-Za-z0-9_.'"'"'])(Stdlib\.)?(Sys\.command|(Unix|UnixLabels)\.(system|open_process(_in|_out|_full)?))([^A-Za-z0-9_'"'"']|$)'
 EXEC_CALL='(create_process|open_process_args|execv)'
+OPENS_UNIX='(open[[:space:]]+(Unix|UnixLabels)\b|(^|[^A-Za-z0-9_.'"'"'])(Unix|UnixLabels)\.\()'
+BARE_CALL='(^|[^A-Za-z0-9_.'"'"'])(system([[:space:]]+[("A-Za-z_]|[[:space:]]*$)|open_process(_in|_out|_full)?([^A-Za-z0-9_'"'"']|$))'
+MODULE_ALIAS='(module[[:space:]]+[A-Z][A-Za-z0-9_]*[[:space:]]*=[[:space:]]*(Stdlib\.)?(Unix|UnixLabels|Sys)([^A-Za-z0-9_.'"'"']|$)|include[[:space:]]+(Stdlib\.)?(Unix|UnixLabels)([^A-Za-z0-9_.'"'"']|$))'
 SHELL_LITERAL='"(/usr/bin/|/bin/)?(ba|da|z|k)?sh"'
 
-files=$(git ls-files -z -- '*.ml' '*.mli' '*.mll' '*.mly' | tr '\0' '\n' | grep -vE "$EXCLUDED_DIRS")
+files=$(python3 -I scripts/no-shell-scope.py) || { echo "::error::scripts/no-shell-scope.py failed" >&2; exit 2; }
 [ -n "$files" ] || { echo "::error::no library .ml files found -- the scope is broken" >&2; exit 2; }
 
 # Findings as "file<TAB>line<TAB>symbol".
@@ -77,6 +93,14 @@ while IFS= read -r f; do
     esac
     printf '%s\t%s\t%s\n' "$f" "$line" "$sym"
   done >>"$findings"
+  grep -nE "$MODULE_ALIAS" "$f" 2>/dev/null | while IFS= read -r hit; do
+    printf '%s\t%s\t%s\n' "$f" "${hit%%:*}" "module-alias"
+  done >>"$findings"
+  if grep -qE "$OPENS_UNIX" "$f" 2>/dev/null; then
+    grep -nE "$BARE_CALL" "$f" | while IFS= read -r hit; do
+      printf '%s\t%s\t%s\n' "$f" "${hit%%:*}" "bare-call"
+    done >>"$findings"
+  fi
   if grep -qE "$EXEC_CALL" "$f" 2>/dev/null; then
     grep -nE "$SHELL_LITERAL" "$f" | while IFS= read -r hit; do
       printf '%s\t%s\t%s\n' "$f" "${hit%%:*}" "shell-literal"
