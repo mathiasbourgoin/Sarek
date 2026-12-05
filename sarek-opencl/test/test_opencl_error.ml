@@ -134,6 +134,18 @@ let test_error_equality () =
   let e4 = Opencl_error.unsupported_source_lang "CUDA" in
   Alcotest.(check bool) "Different errors are not equal" false (e3 = e4)
 
+(* The status of the counting clGetDeviceIDs call: "no device" is CL_DEVICE_NOT_FOUND
+   (-1) and, from Apple's OpenCL on a platform without a GPU, CL_INVALID_VALUE
+   (-30). Anything else is a real error and must still be raised. *)
+let test_count_status_means_no_device () =
+  let means = Opencl_api.Device.count_status_means_no_device in
+  Alcotest.(check bool) "CL_DEVICE_NOT_FOUND" true (means (-1l)) ;
+  Alcotest.(check bool) "CL_INVALID_VALUE" true (means (-30l)) ;
+  Alcotest.(check bool) "CL_SUCCESS" false (means 0l) ;
+  Alcotest.(check bool) "CL_INVALID_PLATFORM" false (means (-32l)) ;
+  Alcotest.(check bool) "CL_INVALID_DEVICE_TYPE" false (means (-31l)) ;
+  Alcotest.(check bool) "CL_OUT_OF_HOST_MEMORY" false (means (-6l))
+
 (** Test suite *)
 let () =
   Alcotest.run
@@ -152,5 +164,12 @@ let () =
           Alcotest.test_case "with_default" `Quick test_with_default;
           Alcotest.test_case "to_result" `Quick test_to_result;
           Alcotest.test_case "error_equality" `Quick test_error_equality;
+        ] );
+      ( "device_enumeration",
+        [
+          Alcotest.test_case
+            "count status means no device"
+            `Quick
+            test_count_status_means_no_device;
         ] );
     ]
