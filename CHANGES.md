@@ -77,9 +77,11 @@ The sections below list the changes month by month.
   been executed. The tool now gets its arguments as a list (`Unix.create_process`), and the
   temporary files are removed on every path, errors included. With device logging on, the
   debug copies of the GLSL and SPIR-V went to fixed paths in `/tmp` through `cp`; they now go
-  to fresh temporary files whose paths are logged. `glslang_available` no longer uses a shell
-  either. Test: `sarek-vulkan/test/test_vulkan_glslang_cli.ml`, which needs glslangValidator but
-  no GPU.
+  to fresh temporary files whose paths are logged (one new pair per compilation, where the old
+  paths were overwritten). A glslangValidator missing from `PATH` still raises the backend's
+  compilation error, as the shell's exit status 127 did. `glslang_available` no longer uses a
+  shell either. Test: `sarek-vulkan/test/test_vulkan_glslang_cli.ml`, which needs no GPU; its
+  compilation cases skip without glslangValidator.
 - `Runtime.init_device ()` and `Runtime.all_devices ()` enumerated only `["CUDA"; "OpenCL"]` when no
   `?framework` was given, so HIP, Vulkan and Metal devices (and the Native and Interpreter
   backends) were never found: on a Mac or a HIP-only machine `init_device ()` failed with "No GPU
