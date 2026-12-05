@@ -40,6 +40,9 @@
               <a href="/Sarek/docs/matrix.html">Matrix Units</a>
               <a href="/Sarek/docs/kernel_language.html">Kernel Language Notes</a>
               <a href="/Sarek/docs/environment.html">Environment Variables</a>
+              <a href="/Sarek/docs/supported_api.html">Supported API &amp; Stability</a>
+              <a href="/Sarek/docs/known_limitations.html">Known Limitations</a>
+              <a href="/Sarek/docs/gpu_setup.html">GPU Driver Setup</a>
               <a href="/Sarek/docs/build_guide.html">Build Guide</a>
               <a href="/Sarek/docs/faq.html">FAQ</a>
               <a href="/Sarek/docs/publications.html">Publications</a>
@@ -94,7 +97,7 @@
   </div>
   <div class="feature-item">
     <h3>Modern Architecture</h3>
-    <p>Optimized for OCaml 5 with support for <strong>CUDA</strong>, <strong>OpenCL</strong>, <strong>Vulkan</strong>, <strong>Metal</strong>, and parallel CPU execution via Domains.</p>
+    <p>Optimized for OCaml 5 with support for <strong>CUDA</strong>, <strong>HIP</strong>, <strong>OpenCL</strong>, <strong>Vulkan</strong>, <strong>Metal</strong>, and parallel CPU execution via Domains.</p>
   </div>
 </div>
 
@@ -113,13 +116,12 @@
 
 <h2 id="quick-start">Quick Start</h2>
 
-<p>Sarek is not yet in the official opam repository. Install from source:</p>
+<p>Sarek is a preview release of an API that is still moving: see <a href="docs/supported_api.html">Supported API and stability</a>. Install it with opam, plus the backend packages you need:</p>
 
-<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>git clone https://github.com/mathiasbourgoin/Sarek.git
-<span class="nb">cd </span>Sarek
-opam <span class="nb">install</span> <span class="nb">.</span> <span class="nt">--deps-only</span> <span class="nt">-y</span>
-dune build
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>opam <span class="nb">install </span>sarek sarek-opencl sarek-tools   <span class="c"># DSL and CPU backends, OpenCL, sarek-device-info</span>
 </code></pre></div></div>
+
+<p>No GPU SDK is needed to build: backends open their drivers when the program runs. To build from a clone instead, see <a href="docs/getting_started.html#from-source">Getting Started</a>.</p>
 
 <p>Check out the <a href="docs/getting_started.html">Getting Started</a> guide to write your first GPU kernel in minutes, browse the <a href="examples/">Examples</a> to see common patterns, or try the <a href="playground.html">Playground</a> to transpile kernels live in your browser.</p>
 
@@ -150,6 +152,9 @@ dune build
   <li><a href="docs/matrix.html">Matrix Units</a></li>
   <li><a href="docs/kernel_language.html">Kernel Language Notes</a></li>
   <li><a href="docs/environment.html">Environment Variables</a></li>
+  <li><a href="docs/supported_api.html">Supported API &amp; Stability</a></li>
+  <li><a href="docs/known_limitations.html">Known Limitations</a></li>
+  <li><a href="docs/gpu_setup.html">GPU Driver Setup</a></li>
   <li><a href="docs/history.html">Full Project History</a></li>
   <li><a href="docs/publications.html">Publications &amp; Talks</a></li>
   <li><a href="docs/faq.html">Frequently Asked Questions</a></li>

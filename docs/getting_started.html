@@ -40,6 +40,9 @@
               <a href="/Sarek/docs/matrix.html">Matrix Units</a>
               <a href="/Sarek/docs/kernel_language.html">Kernel Language Notes</a>
               <a href="/Sarek/docs/environment.html">Environment Variables</a>
+              <a href="/Sarek/docs/supported_api.html">Supported API &amp; Stability</a>
+              <a href="/Sarek/docs/known_limitations.html">Known Limitations</a>
+              <a href="/Sarek/docs/gpu_setup.html">GPU Driver Setup</a>
               <a href="/Sarek/docs/build_guide.html">Build Guide</a>
               <a href="/Sarek/docs/faq.html">FAQ</a>
               <a href="/Sarek/docs/publications.html">Publications</a>
@@ -58,44 +61,46 @@
       <div class="container">
         <h1 id="getting-started-with-sarek">Getting Started with Sarek</h1>
 
-<p>Sarek is a high-performance framework for GPGPU programming in OCaml. It allows you to write kernels directly in OCaml syntax and execute them on various backends including CUDA, OpenCL, Vulkan, and Metal.</p>
+<p>Sarek is a high-performance framework for GPGPU programming in OCaml. It allows you to write kernels directly in OCaml syntax and execute them on various backends including CUDA, HIP, OpenCL, Vulkan, and Metal.</p>
 
 <h2 id="installation">Installation</h2>
 
-<h3 id="prerequisites">Prerequisites</h3>
+<h3 id="with-opam">With opam</h3>
 
-<ul>
-  <li><strong>OCaml</strong>: 5.4.0+ (required for effects and domains support)</li>
-  <li><strong>Dune</strong>: 3.15+</li>
-  <li><strong>GPU Drivers</strong> (optional):
-    <ul>
-      <li><strong>CUDA</strong>: NVIDIA drivers + CUDA Toolkit</li>
-      <li><strong>OpenCL</strong>: OpenCL runtime (Intel NEO, ROCm, etc.)</li>
-      <li><strong>Vulkan</strong>: Vulkan SDK + glslangValidator</li>
-      <li><strong>Metal</strong>: macOS 10.13+ (included with Xcode)</li>
-    </ul>
-  </li>
-</ul>
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>opam <span class="nb">install </span>sarek                 <span class="c"># the DSL, the runtime and the CPU backends</span>
+opam <span class="nb">install </span>sarek-opencl          <span class="c"># add the backends you need</span>
+opam <span class="nb">install </span>sarek-tools           <span class="c"># sarek-device-info</span>
+</code></pre></div></div>
 
-<h3 id="installing-from-source">Installing from Source</h3>
+<p>The GPU backends are separate packages: <code class="language-plaintext highlighter-rouge">sarek-cuda</code> (CUDA/PTX and CUDA/C), <code class="language-plaintext highlighter-rouge">sarek-hip</code> (AMD,
+ROCm), <code class="language-plaintext highlighter-rouge">sarek-opencl</code>, <code class="language-plaintext highlighter-rouge">sarek-vulkan</code> and <code class="language-plaintext highlighter-rouge">sarek-metal</code>. <code class="language-plaintext highlighter-rouge">sarek-web</code>, optional, holds the
+browser WebGPU runtime (<code class="language-plaintext highlighter-rouge">sarek-web.webgpu_runtime</code>, built with js_of_ocaml). The Native
+(parallel CPU) and Interpreter backends are in <code class="language-plaintext highlighter-rouge">sarek</code> and need nothing else. See <a href="supported_api.html">Supported API and stability</a> for how
+the packages relate and how versions are numbered.</p>
 
-<p>Sarek is not yet in the official opam repository. Install from source:</p>
+<p>You need OCaml 5.4.0 or later and Dune 3.15 or later. A GPU SDK is not needed to build:
+the backends open their driver libraries when the program runs, and a backend whose driver is
+missing does not register. What each backend needs on the machine that runs the program is
+listed in <a href="gpu_setup.html">GPU Driver Setup</a>.</p>
+
+<h3 id="from-source">From source</h3>
 
 <div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c"># Clone the repository</span>
 git clone https://github.com/mathiasbourgoin/Sarek.git
 <span class="nb">cd </span>Sarek
 
 <span class="c"># Install dependencies</span>
-opam <span class="nb">install</span> <span class="nb">.</span> <span class="nt">--deps-only</span> <span class="nt">-y</span>
+opam <span class="nb">install</span> <span class="nb">.</span> <span class="nt">--deps-only</span> <span class="nt">--working-dir</span> <span class="nt">-y</span>
 
 <span class="c"># Build</span>
 dune build
 
 <span class="c"># Optional: install locally in your opam switch</span>
-opam <span class="nb">install</span> <span class="nb">.</span>
+opam <span class="nb">install</span> <span class="nb">.</span> <span class="nt">--working-dir</span>
 </code></pre></div></div>
 
-<p>GPU backends (CUDA, OpenCL, Vulkan, Metal) are automatically detected and enabled based on available drivers and SDKs on your system.</p>
+<p>The GPU backends (CUDA, HIP, OpenCL, Vulkan, Metal) are detected when the program runs, from the
+drivers on the machine.</p>
 
 <h2 id="your-first-kernel-vector-addition">Your First Kernel: Vector Addition</h2>
 
@@ -298,7 +303,9 @@ opam <span class="nb">install</span> <span class="nb">.</span>
   <li><strong><a href="../examples/">Examples</a></strong> - Learn through practical examples (vector add, matrix multiply, reduction, transpose, mandelbrot)</li>
   <li><strong><a href="concepts.html">Concepts</a></strong> - Understand Sarek’s design and programming model</li>
   <li><strong><a href="../benchmarks/">Benchmarks</a></strong> - See performance data across different GPUs and backends</li>
-  <li><strong><a href="backends.html">Backends</a></strong> - Learn about CUDA, OpenCL, Vulkan, Metal, and WebGPU/WGSL support</li>
+  <li><strong><a href="backends.html">Backends</a></strong> - Learn about CUDA, HIP, OpenCL, Vulkan, Metal, and WebGPU/WGSL support, and how each is tested</li>
+  <li><strong><a href="supported_api.html">Supported API and stability</a></strong> - Which modules you can rely on in this preview release</li>
+  <li><strong><a href="known_limitations.html">Known limitations</a></strong> - Open issues that can affect results</li>
   <li><strong><a href="../spoc_docs/index.html">API Documentation</a></strong> - Complete API reference</li>
   <li><strong><a href="../playground.html">Try it in the browser</a></strong> - Live kernel transpiler (no install needed)</li>
   <li><strong><a href="../learn/">Interactive Learn course</a></strong> - Run kernels on your GPU straight from the page</li>

@@ -1,0 +1,173 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="chrome=1">
+    <link rel="icon" href="/Sarek/favicon.ico" />
+    <script src="//ajax.googleapis.com/ajax/libs/jquery/2.0.0/jquery.min.js"></script>
+    <script src="/Sarek/javascripts/process-rel-links.js" type="text/javascript"></script>
+    <title>Known Limitations - Sarek</title>
+    
+    <link rel="stylesheet" href='/Sarek/stylesheets/modern.css'>
+    <link rel="stylesheet" href='/Sarek/stylesheets/pygment_trac.css'>
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  </head>
+  <body>
+
+    <!-- Top Navigation Bar -->
+    <nav class="navbar">
+      <div class="container">
+        <a href="/Sarek/" class="nav-brand">
+          <img src="/Sarek/pres_resources/logo_sarek.png" alt="Sarek Logo">
+          Sarek
+        </a>
+        <div class="nav-links">
+          <a href="/Sarek/">Home</a>
+          <a href="/Sarek/docs/getting_started.html">Getting Started</a>
+          <a href="/Sarek/benchmarks/">Benchmarks</a>
+          <a href="/Sarek/examples/">Examples</a>
+          <a href="/Sarek/playground.html">Playground</a>
+          <a href="/Sarek/learn/">Learn</a>
+          <div class="nav-dropdown">
+            <button type="button" class="dropdown-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="docs-menu">Docs ▾</button>
+            <div class="dropdown-menu" id="docs-menu">
+              <a href="/Sarek/docs/concepts.html">Concepts</a>
+              <a href="/Sarek/docs/architecture.html">Architecture</a>
+              <a href="/Sarek/docs/backends.html">Backends</a>
+              <a href="/Sarek/docs/device_selection.html">Device Selection</a>
+              <a href="/Sarek/docs/performance.html">Launch Window &amp; Fusion</a>
+              <a href="/Sarek/docs/memory.html">Memory &amp; Transfers</a>
+              <a href="/Sarek/docs/matrix.html">Matrix Units</a>
+              <a href="/Sarek/docs/kernel_language.html">Kernel Language Notes</a>
+              <a href="/Sarek/docs/environment.html">Environment Variables</a>
+              <a href="/Sarek/docs/supported_api.html">Supported API &amp; Stability</a>
+              <a href="/Sarek/docs/known_limitations.html">Known Limitations</a>
+              <a href="/Sarek/docs/gpu_setup.html">GPU Driver Setup</a>
+              <a href="/Sarek/docs/build_guide.html">Build Guide</a>
+              <a href="/Sarek/docs/faq.html">FAQ</a>
+              <a href="/Sarek/docs/publications.html">Publications</a>
+            </div>
+          </div>
+          <a href="/Sarek/spoc_docs/index.html">API</a>
+          <a href="https://github.com/mathiasbourgoin/Sarek">GitHub</a>
+          <button id="theme-toggle" title="Toggle Dark/Light Mode">
+            <span>🌙</span>
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <main class="main-content">
+      <div class="container">
+        <h1 id="known-limitations">Known Limitations</h1>
+
+<p>This page lists the open issues that can change what a program computes, or that a new user is
+likely to meet, as of 2026-12-04. Each item cites its GitHub issue; check the issue for its
+current state before relying on this page, and see the
+<a href="https://github.com/mathiasbourgoin/Sarek/issues">full list of open issues</a> for the rest. How
+each backend is tested is in the <a href="backends.html#how-each-backend-is-tested">backend matrix</a>.</p>
+
+<h2 id="kernel-language-and-numerics">Kernel language and numerics</h2>
+
+<ul>
+  <li><strong><code class="language-plaintext highlighter-rouge">let%shared</code> without a size</strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/450">#450</a>).
+<code class="language-plaintext highlighter-rouge">let%shared (tile : float32) = () in</code> takes its size from the block dimension. On OpenCL the
+generated <code class="language-plaintext highlighter-rouge">__local float tile[get_local_size(0)]</code> is not a constant size and is rejected by
+OpenCL C compilers; on WGSL the size is silently 256, which is wrong for a larger block. The
+forms with an explicit constant size (<code class="language-plaintext highlighter-rouge">let%shared (tile : float32) = 256l</code>) are not affected.</li>
+  <li><strong>Bare <code class="language-plaintext highlighter-rouge">float</code></strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/129">#129</a>). The issue
+reports that a bare <code class="language-plaintext highlighter-rouge">float</code> in kernel source does not have one meaning in every compiler
+stage (<code class="language-plaintext highlighter-rouge">float64</code> in the type checker, four bytes in runtime type registration), and that the
+memory space of an array type is ignored when types are unified.</li>
+  <li><strong>Float to <code class="language-plaintext highlighter-rouge">int32</code> conversion of infinity and NaN</strong>
+(<a href="https://github.com/mathiasbourgoin/Sarek/issues/531">#531</a>). The result is unspecified
+in OCaml (Interpreter), saturating on PTX, and undefined behaviour in the C-family
+backends (CUDA/C, OpenCL, HIP, Metal). The differential tests cover finite values only.</li>
+  <li><strong><code class="language-plaintext highlighter-rouge">Int32.abs</code> and <code class="language-plaintext highlighter-rouge">Int64.abs</code> on the minimum value</strong>
+(<a href="https://github.com/mathiasbourgoin/Sarek/issues/580">#580</a>). The Interpreter and Native
+wrap like OCaml. CUDA C and HIP print C <code class="language-plaintext highlighter-rouge">abs</code>/<code class="language-plaintext highlighter-rouge">llabs</code>, which is undefined for the minimum
+value; the Metal spelling has not been checked with a Metal compiler.</li>
+  <li><strong>Barrier divergence check</strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/582">#582</a>).
+The analysis that rejects a <code class="language-plaintext highlighter-rouge">block_barrier ()</code> under thread-dependent control flow can accept
+a kernel in which a helper’s parameter has the same name as the helper itself. Do not treat
+acceptance as proof that every barrier is reached by all threads.</li>
+  <li><strong>PTX <code class="language-plaintext highlighter-rouge">for</code> loop bounded by <code class="language-plaintext highlighter-rouge">max_int</code></strong>
+(<a href="https://github.com/mathiasbourgoin/Sarek/issues/573">#573</a>). On CUDA/PTX, a <code class="language-plaintext highlighter-rouge">for i = lo to
+bound</code> loop whose bound equals the largest <code class="language-plaintext highlighter-rouge">int32</code> never terminates, because the counter wraps
+before the loop test. A loop with constant bounds is safe only if the compiler expands it
+fully, which it does only for at most 16 iterations of a small body that does not assign the
+loop variable (<code class="language-plaintext highlighter-rouge">Sarek_ir_ptx_unroll.ml</code>, <code class="language-plaintext highlighter-rouge">unroll_const</code>); any other loop that ends at the
+largest <code class="language-plaintext highlighter-rouge">int32</code> still hangs, as does a <code class="language-plaintext highlighter-rouge">downto</code> loop that ends at the smallest one.</li>
+</ul>
+
+<h2 id="backends">Backends</h2>
+
+<ul>
+  <li><strong>Metal atomics</strong>
+(<a href="https://github.com/mathiasbourgoin/Sarek/issues/562">#562</a>,
+<a href="https://github.com/mathiasbourgoin/Sarek/issues/563">#563</a>,
+<a href="https://github.com/mathiasbourgoin/Sarek/issues/571">#571</a>,
+<a href="https://github.com/mathiasbourgoin/Sarek/issues/579">#579</a>). <code class="language-plaintext highlighter-rouge">atomic_add</code> and
+<code class="language-plaintext highlighter-rouge">atomic_add_int32</code> always cast to <code class="language-plaintext highlighter-rouge">threadgroup</code>, so they fail to compile on a global buffer;
+<code class="language-plaintext highlighter-rouge">atomic_inc_global_int32</code>, <code class="language-plaintext highlighter-rouge">atomic_and_int32</code>, <code class="language-plaintext highlighter-rouge">atomic_or_int32</code>, <code class="language-plaintext highlighter-rouge">atomic_xor_int32</code>,
+<code class="language-plaintext highlighter-rouge">atomic_exch_int32</code> and <code class="language-plaintext highlighter-rouge">atomic_cas_int32</code> are not lowered; and the other atomic emitters
+use a fixed signed 32-bit type whatever the operand is. Kernels that use these atomics
+cannot be generated for, or fail to compile on, Metal. <code class="language-plaintext highlighter-rouge">atomic_add_global_int32</code> is not
+affected by #562.</li>
+  <li><strong>Vulkan host-memory import</strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/503">#503</a>).
+On one RX 7900 XTX workstation (RADV, Linux 7.1.2), importing host pages with
+<code class="language-plaintext highlighter-rouge">Transfer.register_host</code> was followed by a kernel oops in <code class="language-plaintext highlighter-rouge">amdgpu_hmm_invalidate_gfx</code>. The
+import is therefore off unless <code class="language-plaintext highlighter-rouge">SPOC_VULKAN_HOST_IMPORT=1</code> is set and is refused on AMD
+drivers even then, unless a second, deliberately named variable is set. <code class="language-plaintext highlighter-rouge">alloc_pinned</code> does
+not import and is not affected. See <a href="environment.html">Environment variables</a>.</li>
+  <li><strong>Vulkan asynchronous launches</strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/504">#504</a>).
+On the same machine, the <code class="language-plaintext highlighter-rouge">test_vulkan_async</code> test produced GPU page faults and ring resets.
+The cause is unconfirmed and the issue is open. Launch batching (<code class="language-plaintext highlighter-rouge">SPOC_VULKAN_BATCH</code>, default
+32) is on; <code class="language-plaintext highlighter-rouge">SPOC_VULKAN_BATCH=1</code> submits and waits at every launch and is the fallback if you
+suspect it.</li>
+</ul>
+
+<h2 id="device-selection">Device selection</h2>
+
+<ul>
+  <li><strong><code class="language-plaintext highlighter-rouge">Device.best</code> ignores <code class="language-plaintext highlighter-rouge">is_gpu</code></strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/600">#600</a>).
+<code class="language-plaintext highlighter-rouge">Device.best ()</code> returns the first CUDA device, else the first OpenCL device even if it is a
+CPU runtime, else the first device enumerated. On a machine with a HIP or Vulkan GPU and a
+CPU-only OpenCL runtime (pocl, for example), <code class="language-plaintext highlighter-rouge">Device.best ()</code> and <code class="language-plaintext highlighter-rouge">Runtime.init_device ()</code>
+return the OpenCL CPU device. Select the device you want, for example with
+<code class="language-plaintext highlighter-rouge">Device.by_framework "HIP"</code>, or restrict the backends with <code class="language-plaintext highlighter-rouge">~frameworks</code>. WebGPU is not in the
+default backend list either; see the same issue.</li>
+</ul>
+
+<h2 id="disk-cache">Disk cache</h2>
+
+<p>OpenCL, HIP and Vulkan keep compiled kernels under <code class="language-plaintext highlighter-rouge">$XDG_CACHE_HOME/spoc</code> (or <code class="language-plaintext highlighter-rouge">~/.cache/spoc</code>).
+OpenCL and HIP entries are native code that the driver loads, so the directory is a trust
+boundary. Sarek creates it with mode 0700, uses it only if the current user owns it and group and
+others cannot write to it, and validates entry keys. Open hardening points
+(<a href="https://github.com/mathiasbourgoin/Sarek/issues/587">#587</a>): the parent directory is not
+checked, a symlink in the cache is followed, and the directory is checked before entries are
+opened, not at the moment they are opened. On a machine shared with other users, either run with
+<code class="language-plaintext highlighter-rouge">SAREK_DISK_CACHE=0</code>, which reads and writes no cache file, or keep <code class="language-plaintext highlighter-rouge">XDG_CACHE_HOME</code> under a
+directory only you control. The cache is never emptied
+(<a href="https://github.com/mathiasbourgoin/Sarek/issues/586">#586</a>); delete the <code class="language-plaintext highlighter-rouge">spoc</code> directory to
+clear it. The key, its limits and the variables are in
+<a href="environment.html#compile-cache">Environment variables</a>.</p>
+
+      </div>
+    </main>
+
+    <footer>
+      <div class="container">
+        <p>Sarek is maintained by <a href="https://github.com/mathiasbourgoin">mathiasbourgoin</a></p>
+        <p>Hosted on GitHub Pages</p>
+      </div>
+    </footer>
+
+    <script src="/Sarek/javascripts/scale.fix.js"></script>
+    <script src="/Sarek/javascripts/copy-code.js"></script>
+    <script src="/Sarek/javascripts/theme-toggle.js"></script>
+    <script src="/Sarek/javascripts/dropdown.js"></script>
+    <script src="/Sarek/javascripts/syntax-sarek.js"></script>
+  </body>
+</html>

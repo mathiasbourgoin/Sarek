@@ -40,6 +40,9 @@
               <a href="/Sarek/docs/matrix.html">Matrix Units</a>
               <a href="/Sarek/docs/kernel_language.html">Kernel Language Notes</a>
               <a href="/Sarek/docs/environment.html">Environment Variables</a>
+              <a href="/Sarek/docs/supported_api.html">Supported API &amp; Stability</a>
+              <a href="/Sarek/docs/known_limitations.html">Known Limitations</a>
+              <a href="/Sarek/docs/gpu_setup.html">GPU Driver Setup</a>
               <a href="/Sarek/docs/build_guide.html">Build Guide</a>
               <a href="/Sarek/docs/faq.html">FAQ</a>
               <a href="/Sarek/docs/publications.html">Publications</a>
@@ -64,15 +67,15 @@
 <p>No. While Sarek supports <strong>CUDA</strong> for NVIDIA hardware, it also supports <strong>OpenCL</strong> and <strong>Vulkan</strong>, which work on AMD GPUs, Intel Integrated Graphics, and even some FPGAs. If no GPU is available, Sarek can fall back to the <strong>Native CPU</strong> backend.</p>
 
 <h3 id="can-i-run-sarek-on-macos">Can I run Sarek on macOS?</h3>
-<p>Yes. Sarek has a dedicated <strong>Metal</strong> backend for Apple Silicon (M1/M2/M3) and Intel-based Macs. It also supports OpenCL on macOS.</p>
+<p>Yes. Sarek has a dedicated <strong>Metal</strong> backend (<code class="language-plaintext highlighter-rouge">sarek-metal</code>). It has been tested by hand on an Apple M4 only; Intel-based Macs are untested. See <a href="backends.html#how-each-backend-is-tested">Backends</a>.</p>
 
 <h3 id="does-sarek-work-on-windows">Does Sarek work on Windows?</h3>
-<p>Sarek has limited testing on Windows, but it should work via the OpenCL and Vulkan backends. Using <strong>WSL2</strong> is recommended for the best experience.</p>
+<p>Windows is not supported in this release: it is neither built nor tested in CI, and the runtime contains POSIX-only C code (POSIX threads). Under <strong>WSL2</strong> you get a Linux environment, but that setup has not been tested either.</p>
 
 <h2 id="technical-questions">Technical Questions</h2>
 
 <h3 id="what-is-the-overhead-of-using-ocaml-for-gpu-programming">What is the overhead of using OCaml for GPU programming?</h3>
-<p>Sarek uses a JIT compilation approach for GPU backends. The logic you write in OCaml is compiled into native GPU code (CUDA C, GLSL, etc.). Once the kernel is compiled and cached, the execution performance is comparable to hand-written C/CUDA code.</p>
+<p>Sarek uses a JIT compilation approach for GPU backends. The logic you write in OCaml is compiled into native GPU code (CUDA C, GLSL, etc.). Once the kernel is compiled and cached, it runs as native device code; Sarek adds no interpretation layer on the GPU backends. No comparison with hand-written C or CUDA is published.</p>
 
 <h3 id="does-the-ocaml-garbage-collector-interfere-with-the-gpu">Does the OCaml Garbage Collector interfere with the GPU?</h3>
 <p>No. The GPU has its own memory. Data is explicitly transferred between the OCaml heap and the GPU memory via <code class="language-plaintext highlighter-rouge">Vector</code> objects. The GC manages the OCaml “handle” to the GPU memory, but does not touch the data residing on the device.</p>
@@ -110,7 +113,8 @@ nvcc <span class="nt">--version</span>    <span class="c"># Shows CUDA toolkit v
     </ul>
   </li>
   <li><strong>Verify your setup</strong>:
-    <div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>dune <span class="nb">exec</span> <span class="nt">--</span> sarek-device-info
+    <div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>sarek-device-info      <span class="c"># needs the opam package sarek-tools</span>
+dune <span class="nb">exec</span> <span class="nt">--</span> sarek-device-info   <span class="c"># in a source checkout</span>
 </code></pre></div>    </div>
   </li>
 </ol>
@@ -120,10 +124,11 @@ nvcc <span class="nt">--version</span>    <span class="c"># Shows CUDA toolkit v
 
 <h3 id="how-do-i-list-available-cuda-devices">How do I list available CUDA devices?</h3>
 <p>Use the device info utility:</p>
-<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>dune <span class="nb">exec</span> <span class="nt">--</span> sarek-device-info
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>sarek-device-info                <span class="c"># needs the opam package sarek-tools</span>
+dune <span class="nb">exec</span> <span class="nt">--</span> sarek-device-info   <span class="c"># in a source checkout</span>
 </code></pre></div></div>
 
-<p>This shows all detected devices across all backends (CUDA, OpenCL, Vulkan, Metal, Native, Interpreter) with their capabilities.</p>
+<p>This shows all detected devices across all backends (CUDA, HIP, OpenCL, Vulkan, Metal, Native, Interpreter) with their capabilities.</p>
 
 <h2 id="troubleshooting">Troubleshooting</h2>
 
@@ -163,7 +168,7 @@ for tiny workloads.</p>
 <h3 id="no-devices-available--a-backend-doesnt-appear">“No devices available” / a backend doesn’t appear</h3>
 
 <ul>
-  <li>Run <code class="language-plaintext highlighter-rouge">dune exec -- sarek-device-info</code> to see what is actually detected.</li>
+  <li>Run <code class="language-plaintext highlighter-rouge">sarek-device-info</code> (opam package <code class="language-plaintext highlighter-rouge">sarek-tools</code>; <code class="language-plaintext highlighter-rouge">dune exec -- sarek-device-info</code> in a source checkout) to see what is actually detected.</li>
   <li>Check the backend’s loader is installed (OpenCL ICD, Vulkan loader, CUDA driver).</li>
   <li>Make sure you haven’t left a <code class="language-plaintext highlighter-rouge">SPOC_DISABLE_*</code> variable set (see
 <a href="device_selection.html">Device &amp; Backend Selection</a>).</li>
