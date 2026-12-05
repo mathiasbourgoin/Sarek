@@ -21,11 +21,13 @@
     [for i = 0 to n - 1l] therefore keep their generated source.
 
     {b Limit.} A bound of [Int32.max_int] ([Upto]) or [Int32.min_int] ([Downto])
-    is not supported on any backend: the loop variable would have to step past
-    the bound, which overflows [int32] (undefined behaviour in the C dialects,
-    wrap-around and an endless loop in PTX and in the interpreter, whose
-    [Int32.add] wraps). The loop start is hoisted too, ahead of the bound, when
-    it is not pure, so the order start-then-bound is kept. *)
+    cannot be stepped past: the loop variable would have to increment past the
+    bound, which overflows [int32] (undefined behaviour in the C dialects,
+    wrap-around and an endless loop in the runtime unroller). PTX and the
+    Interpreter stop when the counter reaches the bound, so they handle these
+    bounds; the C-family, GLSL and WGSL generators still emit the [i <= b; i++]
+    shape and can wrap (see #573). The loop start is hoisted too, ahead of the
+    bound, when it is not pure, so the order start-then-bound is kept. *)
 
 (** Applied to the kernel body and every helper body. Not applied to PTX, which
     evaluates the bound once already. *)

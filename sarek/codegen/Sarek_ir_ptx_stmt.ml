@@ -286,8 +286,8 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
       (* OCaml 'for i = a to b' is inclusive. A test-then-increment header lets
          the counter step from [b] to [b + 1]; with [Int32.max_int] that wraps
          to [min_int] and the signed guard never fires (#573). Emit the
-         zero-trip check once, then run the body and exit as soon as the
-         counter equals the bound, so it never steps past it. *)
+         zero-trip check once, then run the body and exit as soon as the counter
+         reaches or passes the bound, so it never steps past it. *)
       let r_start = emit_operand buf alloc env "for-loop lower bound" start_e in
       let r_stop_raw =
         emit_operand buf alloc env "for-loop upper bound" stop_e

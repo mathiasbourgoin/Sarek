@@ -422,15 +422,47 @@ let loop_init_index ptx counter =
   in
   go (numbered ptx)
 
+(* The last instruction before [before_i] that writes [reg], excluding
+   [ld.param] operand loads. *)
+let reaching_def ptx reg ~before_i =
+  List.fold_left
+    (fun found (i, l) ->
+      if i >= before_i then found
+      else
+        match fields (strip_semi l) with
+        | op, dst :: _
+          when String.equal dst reg
+               && not (String.length op >= 8 && String.sub op 0 8 = "ld.param")
+          ->
+            Some (i, l)
+        | _ -> found)
+    None
+    (numbered ptx)
+
+(* Does the value in [reg] as of [before_i] derive from [n_reg] through a chain
+   of [mov]s? This rejects a copy that runs before the register it reads holds
+   the bound, e.g. [mov stop, hi; mov hi, n]: at the copy, [hi]'s reaching def
+   is not a [mov] from the evaluated bound. *)
+let rec holds_bound ptx n_reg reg ~before_i depth =
+  if depth > 8 then false
+  else if String.equal reg n_reg then true
+  else
+    match reaching_def ptx reg ~before_i with
+    | Some (i, l) -> (
+        match fields (strip_semi l) with
+        | "mov.u32", [_; src] ->
+            holds_bound ptx n_reg src ~before_i:i (depth + 1)
+        | _ -> false)
+    | None -> false
+
 (* Shared by the alias and cast-alias witnesses: [n := _i - 1l] emits
    [sub.u32 tmp, _i, 1; mov.u32 n_reg, tmp]. The guard must read a bound
-   register that is independent of [n_reg] and fixed at loop entry. Rather
-   than follow [mov] chains (which would need reaching definitions and could be
-   fooled by a definition emitted after the copy), assert the bound register is
-   distinct from [n_reg], is written exactly once, and that write is a [mov]
-   before the loop starts. That accepts a direct copy or the multi-hop
-   [n_reg -> hi_reg -> stop] that #577 introduces, and rejects any later
-   definition. *)
+   register fixed at loop entry, copied from the evaluated bound before the body
+   can move it. Assert that the bound register is distinct from [n_reg], is
+   written exactly once, and that write is a [mov] before the loop starts; then
+   trace the copy's source through the [mov] chain to [n_reg]. This accepts the
+   multi-hop [n_reg -> hi_reg -> stop] that #577 introduces, and rejects a copy
+   that reads a register whose reaching definition is not the bound. *)
 let check_bound_copy label ptx =
   let counter =
     match find_self_op "add.u32" ptx with
@@ -462,7 +494,14 @@ let check_bound_copy label ptx =
   match writes with
   | [(def_i, l)] -> (
       match fields (strip_semi l) with
-      | "mov.u32", [_; _] ->
+      | "mov.u32", [_dst; src] ->
+          (* The copy must read the evaluated bound (here the mutable source's
+             register), not some other register that merely happens to be
+             defined once. *)
+          Alcotest.(check bool)
+            (label ^ ": the bound copy reads the evaluated-bound register")
+            true
+            (holds_bound ptx n_reg src ~before_i:def_i 0) ;
           let init_i = loop_init_index ptx counter in
           Alcotest.(check bool)
             (label ^ ": the bound is established before the loop starts")
