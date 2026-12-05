@@ -189,6 +189,15 @@ let test_device_only dev =
 
 (* ---------------------------------------------------------------- US-2 *)
 
+(* Byte [b] of int32 [x] as stored in host memory (native byte order): the
+   copy moves raw bytes, so the expected bytes are the host's own encoding,
+   whatever its endianness. The int32 values reach the device through
+   [copy_to_device], which moves the same raw bytes. *)
+let ne_byte x b =
+  let buf = Bytes.create 4 in
+  Bytes.set_int32_ne buf 0 x ;
+  Bytes.get buf b
+
 let test_ranged dev =
   let n = 1000 in
   let v = Transfer.create_device_only dev Vector.int32 n in
@@ -213,16 +222,7 @@ let test_ranged dev =
   Array.iteri
     (fun k x ->
       for b = 0 to 3 do
-        Bigarray.Array1.set
-          bytes
-          ((4 * k) + b)
-          (Char.chr
-             (Int32.to_int
-                (Int32.logand
-                   (Int32.shift_right_logical
-                      x
-                      (8 * if Sys.big_endian then 3 - b else b))
-                   0xffl)))
+        Bigarray.Array1.set bytes ((4 * k) + b) (ne_byte x b)
       done)
     vals ;
   Transfer.copy_bytes_to_device bytes ~dst:v ~dst_byte_offset:(8 + (4 * 100)) ;
@@ -465,15 +465,6 @@ let test_device_synchronize_keeps_later_work dev =
   Transfer.destroy_stream s
 
 (* ------------------------------------- byte-level read-back (bytes-d2h) *)
-
-(* Byte [b] of int32 [x] as stored in host memory (native byte order): the
-   copy moves raw bytes, so the expected bytes are the host's own encoding,
-   whatever its endianness. The int32 values reach the device through
-   [copy_to_device], which moves the same raw bytes. *)
-let ne_byte x b =
-  let buf = Bytes.create 4 in
-  Bytes.set_int32_ne buf 0 x ;
-  Bytes.get buf b
 
 let char_ba n = Bigarray.Array1.create Bigarray.char Bigarray.c_layout n
 

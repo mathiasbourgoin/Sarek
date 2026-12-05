@@ -24,7 +24,7 @@ can serve. This moves the operation, and its inverse, into the stdlib.
 | Which paths are "the stdlib Int32"? | `["Int32"]`, `["Sarek_stdlib"; "Int32"]`, `["Sarek_stdlib_meta"; "Int32"]` — the paths the existing stdlib surface already uses for Float32. |
 | Pure registry entry? | None. Its values are callee names for `emit_call`; templates containing `%s` are deliberately absent (test_intrinsic_surface `is_plain_call`). |
 | What is compared bit-exactly? | int32 outputs (roundtrip, encode). A float32 output read by the host is widened to double, so decode is compared through `Int32.bits_of_float` of the host value, NaN rows by NaN-ness only. |
-| NaN semantics? | Devices move bits through a register. Native/Interpreter carry float32 as an OCaml double: quiet-NaN payloads survive, a signalling NaN is quieted (bit 22) — OCaml's own behaviour. |
+| NaN semantics? | Devices move bits through a register. Native/Interpreter carry float32 as an OCaml double and use the host CPU's own f32 <-> f64 conversions, so NaN handling is the host's. On x86-64 and arm64, quiet-NaN payloads survive and a signalling NaN is quieted (bit 22). On a host that canonicalizes NaNs (RISC-V), every NaN comes back as 0x7fc00000. The e2e test probes the host at run time and accepts the canonical NaN only there. |
 
 ## User Stories
 
@@ -45,7 +45,7 @@ As a kernel author, I want `Int32.bits_of_float` so that I can store a float32 a
 **Acceptance Scenarios**:
 1. **Given** b.(i) = -1.0, **When** encode runs, **Then** c.(i) = 0xbf800000.
 2. **Given** any non-NaN pattern x, **When** roundtrip runs, **Then** c.(i) = x on every device.
-3. **Given** x = 0x7f800001 (sNaN), **When** roundtrip runs, **Then** devices return x and Native/Interpreter return 0x7fc00001 (OCaml).
+3. **Given** x = 0x7f800001 (sNaN), **When** roundtrip runs, **Then** devices return x and Native/Interpreter return the host's conversion of x: 0x7fc00001 on x86-64 and arm64, 0x7fc00000 on a host that canonicalizes NaNs (RISC-V).
 
 ### US-3: Special values (Priority: P1)
 As a kernel author, I want ±0, ±inf, denormals, max finite and NaN to survive so that packed data is not corrupted.
@@ -119,7 +119,7 @@ As a maintainer, I want the per-backend spellings pinned and compiled by the gat
 
 - EC-1 [US-1]: 0x80000000 → -0.0 with sign.
 - EC-2 [US-3]: 0x00000001, 0x007fffff, 0x807fffff → exact on devices that ran (measured).
-- EC-3 [US-3]: 0x7f800001 sNaN → devices: identity (measured); Native/Interpreter: 0x7fc00001.
+- EC-3 [US-3]: 0x7f800001 sNaN → devices: identity (measured); Native/Interpreter: the host's conversion (0x7fc00001 on x86-64/arm64, 0x7fc00000 on RISC-V).
 - EC-4 [US-4]: `Bits.float_of_bits` on PTX → unsupported, as before.
 - EC-5 [US-3]: WGSL bitcast of a literal non-finite pattern → may be refused by shader creation (const-eval); documented, not tested at runtime (no WebGPU device).
 
