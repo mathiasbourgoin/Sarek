@@ -1122,7 +1122,14 @@ let is_available () =
   else
     (* A platform without a device (a macOS virtual machine) is as good as no
        OpenCL: callers skip on [false], and [Device.get 0] would raise. *)
-    try Device.count () > 0 with _ -> false
+    try
+      Array.exists
+        (fun platform ->
+          (* A platform whose query fails has no device for this purpose. *)
+          try Array.length (Device.get_devices platform cl_device_type_all) > 0
+          with _ -> false)
+        (Platform.get_all ())
+    with _ -> false
 
 (* String helper *)
 module String = struct

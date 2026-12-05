@@ -16,19 +16,32 @@
 let requested = "1000"
 
 (* Sizes must not change where they fit: a request of 32 workers gets 32 under
-   the default limit (a 32-thread host), and never more than the runtime leaves
-   under a small one. *)
+   the default limit (a 32-thread host). Under [d=8] the pools share 5 domains
+   (8 minus the main domain, the reaper and a dispatcher), 2 each. *)
+let sets_domain_limit =
+  match Sys.getenv_opt "OCAMLRUNPARAM" with
+  | None -> false
+  | Some p ->
+      List.exists
+        (fun item -> String.length item > 0 && item.[0] = 'd')
+        (String.split_on_char ',' p)
+
 let () =
   Unix.putenv "SAREK_DOMAIN_COUNT" "32" ;
   let got = Sarek_interp.Cpu_pool_lifecycle.domain_count ~default:4 () in
-  let limit_is_default =
-    Sys.getenv_opt "OCAMLRUNPARAM" = None
-    && Sys.getenv_opt "CAMLRUNPARAM" = None
+  let expected =
+    if not sets_domain_limit then Some 32
+    else if Sys.getenv_opt "OCAMLRUNPARAM" = Some "d=8" then Some 2
+    else None
   in
-  if limit_is_default && got <> 32 then begin
-    Printf.eprintf "FAIL: SAREK_DOMAIN_COUNT=32 gave %d workers\n" got ;
-    exit 1
-  end
+  match expected with
+  | Some e when got <> e ->
+      Printf.eprintf
+        "FAIL: SAREK_DOMAIN_COUNT=32 gave %d workers, not %d\n"
+        got
+        e ;
+      exit 1
+  | _ -> ()
 
 let () =
   Unix.putenv "SAREK_DOMAIN_COUNT" requested ;

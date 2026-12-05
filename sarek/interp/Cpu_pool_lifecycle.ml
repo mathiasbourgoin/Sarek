@@ -53,54 +53,89 @@ let capped n =
    counts against it. *)
 let default_domain_limit = 128
 
+(* The runtime's own reading of OCAMLRUNPARAM (runtime/startup_aux.c): items
+   are separated by commas, an item is a letter then [=] or [:] then a number
+   with an optional [k] (x 1024), [M] (x 1024^2) or [G] (x 1024^3) suffix, the
+   last item for a letter wins, and an item that does not parse is ignored. *)
 let parse_domain_limit params =
-  List.find_map
-    (fun item ->
-      match String.split_on_char '=' (String.trim item) with
-      | ["d"; v] -> (
-          match int_of_string_opt (String.trim v) with
-          | Some n when n > 0 -> Some n
-          | _ -> None)
-      | _ -> None)
+  let scale = function
+    | 'k' -> Some 1024
+    | 'M' -> Some (1024 * 1024)
+    | 'G' -> Some (1024 * 1024 * 1024)
+    | _ -> None
+  in
+  let number item =
+    let n = String.length item in
+    let digits = ref 0 in
+    while
+      2 + !digits < n && item.[2 + !digits] >= '0' && item.[2 + !digits] <= '9'
+    do
+      incr digits
+    done ;
+    if !digits = 0 || (item.[1] <> '=' && item.[1] <> ':') then None
+    else
+      let value = int_of_string_opt (String.sub item 2 !digits) in
+      let rest = n - 2 - !digits in
+      match value with
+      | Some v when rest = 0 -> Some v
+      | Some v when rest = 1 ->
+          Option.map (fun m -> v * m) (scale item.[2 + !digits])
+      | _ -> None
+  in
+  List.fold_left
+    (fun last item ->
+      let item = String.trim item in
+      if String.length item >= 2 && item.[0] = 'd' then
+        match number item with Some n when n > 0 -> Some n | _ -> last
+      else last)
+    None
     (String.split_on_char ',' params)
 
 (* The stdlib has no query for the limit; [Domain.recommended_domain_count]
-   stops at it but is smaller on a host with fewer cores. *)
+   stops at it but is smaller on a host with fewer cores. The runtime reads
+   CAMLRUNPARAM only when OCAMLRUNPARAM is unset. *)
 let domain_limit () =
-  let from name = Option.bind (Sys.getenv_opt name) parse_domain_limit in
-  match from "OCAMLRUNPARAM" with
+  let params =
+    match Sys.getenv_opt "OCAMLRUNPARAM" with
+    | Some p -> Some p
+    | None -> Sys.getenv_opt "CAMLRUNPARAM"
+  in
+  match Option.bind params parse_domain_limit with
   | Some n -> n
-  | None -> (
-      match from "CAMLRUNPARAM" with
-      | Some n -> n
-      | None -> default_domain_limit)
+  | None -> default_domain_limit
 
 (* Domains the pools cannot use: the main domain, the reaper and one fission
    dispatcher (a single domain, spawned outside the pool budget). *)
 let reserved_domains = 3
 
-(* Pools that may be live together (block, thread, parallel, fission), each
-   given an equal share of the budget so that the first one created cannot
-   leave the others none. *)
+(* The pools sized by [domain_count] are the block, thread and parallel pools;
+   a fourth share is left for the workers of other clients and for fission
+   dispatchers beyond the reserved one (one domain per queue id, spawned
+   outside this budget). Each pool gets an equal share so that the first one
+   created cannot leave the others none. *)
 let pool_shares = 4
 
 (* Workers of the pools in this module's hands (not the client's own domains:
    a client that spawns domains too relies on the spawn-failure path). *)
 let live_workers = Atomic.make 0
 
-let pool_budget () =
-  let usable = domain_limit () - reserved_domains in
-  let share = (usable + pool_shares - 1) / pool_shares in
-  max 1 (min share (usable - Atomic.get live_workers))
+let usable_domains () = domain_limit () - reserved_domains
 
-let domain_count ?(spare = 0) ~default () =
-  let wanted =
-    match env_positive_int "SAREK_DOMAIN_COUNT" with
-    | Some n -> n
-    | None ->
-        (try Domain.recommended_domain_count () with _ -> default) - spare
-  in
-  min (capped wanted) (pool_budget ())
+let static_share () = (usable_domains () + pool_shares - 1) / pool_shares
+
+let pool_budget () =
+  max 1 (min (static_share ()) (usable_domains () - Atomic.get live_workers))
+
+let wanted_count ?(spare = 0) ~default () =
+  match env_positive_int "SAREK_DOMAIN_COUNT" with
+  | Some n -> n
+  | None -> (try Domain.recommended_domain_count () with _ -> default) - spare
+
+let domain_count ?spare ~default () =
+  min (capped (wanted_count ?spare ~default ())) (pool_budget ())
+
+let chunk_count ~default () =
+  max 1 (min (capped (wanted_count ~default ())) (static_share ()))
 
 let spawn_workers n worker ~abort =
   let spawned = ref [] in

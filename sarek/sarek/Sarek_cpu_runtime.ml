@@ -108,7 +108,7 @@ let simple_state_of ~block:(bx, by, bz) ~grid:(gx, gy, gz) =
     ranges on the shared block pool. *)
 let run_parallel_simple ~block:(bx, by, bz) ~grid:(gx, gy, gz)
     (kernel : thread_state -> shared_mem -> 'a -> unit) (args : 'a) : unit =
-  let chunks = Sarek_cpu_runtime_pools.Lifecycle.domain_count ~default:4 () in
+  let chunks = Sarek_cpu_runtime_pools.Lifecycle.chunk_count ~default:4 () in
   let total_threads = gx * gy * gz * (bx * by * bz) in
   let per_chunk = (total_threads + chunks - 1) / chunks in
   let state_of = simple_state_of ~block:(bx, by, bz) ~grid:(gx, gy, gz) in
