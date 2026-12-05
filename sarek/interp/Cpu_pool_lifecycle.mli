@@ -46,6 +46,10 @@ val capped : int -> int
     of 125, so a 32-core host keeps 32 workers). At least 1. *)
 val domain_count : ?spare:int -> default:int -> unit -> int
 
+(** The domain limit of the runtime as {!domain_count} reads it: [OCAMLRUNPARAM]
+    (else [CAMLRUNPARAM]) item [d=N], else 128. *)
+val domain_limit : unit -> int
+
 (** Number of work chunks to cut a launch into on the block pool: like
     {!domain_count} but independent of how many workers are live now, so the
     chunking of a launch does not depend on other pools. *)

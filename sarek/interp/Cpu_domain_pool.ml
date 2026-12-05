@@ -57,6 +57,11 @@ let worker pool =
   in
   loop ()
 
+(* The runtime had no domain left for even one worker. Raised by [create], so
+   the slot caches no pool: tasks submitted to a pool without workers would
+   only pile up in [ready]. *)
+exception No_workers
+
 let create num_domains =
   let pool =
     {
@@ -77,6 +82,7 @@ let create num_domains =
       num_domains
       (fun _ -> worker pool)
       ~abort:stop ;
+  if num_domains > 0 && Array.length pool.domains = 0 then raise No_workers ;
   pool
 
 (** Make the workers exit once the queue is empty, and join them. *)
@@ -146,11 +152,30 @@ let slot =
     ~create:(fun () -> create (Cpu_pool_lifecycle.domain_count ~default:4 ()))
     ~retire:shutdown
 
+(* Without a worker the launch runs on the calling domain, every task, then
+   the first error is re-raised, as the pool does. The next launch tries to
+   create a pool again. *)
+let run_inline n f =
+  let first_error = ref None in
+  for i = 0 to n - 1 do
+    try f i
+    with exn ->
+      if Option.is_none !first_error then
+        first_error := Some (exn, Printexc.get_raw_backtrace ())
+  done ;
+  match !first_error with
+  | Some (exn, bt) -> Printexc.raise_with_backtrace exn bt
+  | None -> ()
+
 let run n (f : int -> unit) =
   if n > 0 then
-    Cpu_pool_lifecycle.with_pool slot (fun pool ->
-        let g = group () in
-        for i = 0 to n - 1 do
-          submit pool g (fun () -> f i)
-        done ;
-        wait pool g)
+    match
+      Cpu_pool_lifecycle.with_pool slot (fun pool ->
+          let g = group () in
+          for i = 0 to n - 1 do
+            submit pool g (fun () -> f i)
+          done ;
+          wait pool g)
+    with
+    | () -> ()
+    | exception No_workers -> run_inline n f

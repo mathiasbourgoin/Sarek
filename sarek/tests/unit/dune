@@ -572,12 +572,14 @@
   bench_cpu_pool_idle_gc
   test_cpu_pool_idle
   test_cpu_pool_domain_limit
-  test_cpu_pool_partial)
+  test_cpu_pool_partial
+  test_cpu_pool_saturated)
  (modules
   bench_cpu_pool_idle_gc
   test_cpu_pool_idle
   test_cpu_pool_domain_limit
   test_cpu_pool_partial
+  test_cpu_pool_saturated
   cpu_pool_workload)
  (libraries sarek sarek.interp spoc.ir unix))
 
@@ -607,7 +609,10 @@
  (alias runtest)
  (package sarek)
  (action
-  (run %{dep:test_cpu_pool_domain_limit.exe})))
+  (setenv
+   OCAMLRUNPARAM
+   ""
+   (run %{dep:test_cpu_pool_domain_limit.exe}))))
 
 (rule
  (alias runtest)
@@ -629,6 +634,18 @@
    OCAMLRUNPARAM
    d=8
    (run %{dep:test_cpu_pool_partial.exe}))))
+
+; With every domain taken the block pool is not created and launches run on
+; the calling domain.
+
+(rule
+ (alias runtest)
+ (package sarek)
+ (action
+  (setenv
+   OCAMLRUNPARAM
+   d=8
+   (run %{dep:test_cpu_pool_saturated.exe}))))
 
 ; The backends on which epilogue fusion is on by default (FR-104).
 
