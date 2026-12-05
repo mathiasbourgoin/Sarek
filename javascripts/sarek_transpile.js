@@ -319800,7 +319800,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 18468 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 18502 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_c_types:[F(3),F(1),F(1)*,F(1)*,F(1)*,F(3),F(2),F(2),F(2),F(1),F(1)*,F(1)*,F(1)*,F(2)*,F(2),F(3),F(3),F(1)*,F(2),F(1),F(3),F(2),F(2),F(4),F(1),F(3),F(2),F(4)]
 (function
   (globalThis){
@@ -320262,7 +320262,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 18931 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 18965 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_c_index:[F(2),F(2)*,F(2),F(5),F(4),F(3),F(3),F(4),F(3),F(4)]
 (function
   (globalThis){
@@ -320569,7 +320569,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 19239 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 19273 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_c_arith:[F(2),F(2),F(3),F(1),F(1)*,F(1)*,F(2),F(2),F(4),N,N,N,F(4),F(6),F(6),F(5)]
 (function
   (globalThis){
@@ -321012,7 +321012,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 19683 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 19717 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_opencl:[N,F(3),N,N,F(1),F(2),F(1),N,F(1),F(1)*,F(1),F(1),F(3),F(3),F(3),F(1),F(1)*,F(1)*,F(3),F(4),F(6),F(8),F(2),F(4),F(2),F(2),F(3),F(3),F(1),F(1),F(1),F(1),F(2),F(2),F(2),F(2),F(2),F(2),F(1),F(3),F(1),F(1)]
 (function
   (globalThis){
@@ -322771,7 +322771,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 21443 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 21477 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_metal_coopmat:[N,F(2),N,N,F(1),F(1),F(1)*,F(1)*,F(3),F(1),F(2),F(1),F(1)*,F(1),F(1)*,F(3),F(2)]
 (function
   (globalThis){
@@ -323158,7 +323158,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 21831 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 21865 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_metal:[N,F(3),F(2),F(1),F(1),F(1)*,F(1),F(1),F(1),F(3),F(3),F(3),F(1),F(1)*,F(4),F(1)*,F(3),F(1)*,F(6),F(7),F(7),F(4),F(1)*,F(1)*,F(6),F(3),F(2),F(4),F(3),F(1),F(1),N,F(1),F(3),F(1)]
 (function
   (globalThis){
@@ -324755,7 +324755,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 23429 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 23463 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_int_range:[N,F(1)*,F(2),F(3),F(2)*]
 (function
   (globalThis){
@@ -324877,7 +324877,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 23552 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 23586 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_glsl:[N,F(3),F(1),N,N,F(1),F(1),F(1),F(1),F(1),F(1),F(1)*,N,F(4),F(3),F(1),F(1)*,F(5),F(4),F(1)*,F(3),F(2),F(1)*,F(6),F(6),F(6),F(1),F(1),F(1)*,F(1),F(1)*,N,F(2),F(2),F(4),F(3),F(5),F(1),F(9),F(4),F(2),F(1),F(3),F(3),F(2),F(1),F(1),F(1),F(3),F(3),F(1),F(1),F(4),F(1),F(1),F(2),F(2),F(4),F(3)]
 (function
   (globalThis){
@@ -327415,7 +327415,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 26091 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 26125 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_f16_narrowing:[F(1),F(1),N,F(2),F(2),F(2)]
 (function
   (globalThis){
@@ -328062,7 +328062,7 @@ h=a.jsoo_runtime,i6="Ppxlib_ast__Location_error",i7=218,i8=436,sv=539,i5="Matchi
   }
   (globalThis));
 
-//# 26739 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
+//# 26773 "../../codegen/.sarek_codegen.objs/jsoo/effects=disabled/sarek_codegen.cma.js"
 //# shape: Sarek_codegen__Sarek_ir_cuda:[N,F(3),F(1),F(1),F(3),F(2),F(2),F(2),F(1),F(1),F(1),F(1),F(3),F(3),F(3),F(1),F(1)*,F(1)*,F(3),F(4),F(5),F(6),F(6),F(2),F(4),F(3),N,N,N,N,F(1),F(1),F(3),F(1)]
 (function
   (globalThis){
