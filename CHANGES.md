@@ -12,14 +12,14 @@ First opam release since `20210823`. Sarek writes GPU kernels in OCaml syntax wi
 
 ### Breaking changes against 20210823
 
-- The camlp4 syntax extension is gone; kernels use the PPX. `spoc_ppx` has no successor.
-- OCaml 5.4.0 or later is required, and Windows is not supported.
+- The camlp4 syntax extension is gone; kernels use the PPX. `spoc_ppx` is not continued: a kernel written in CUDA, OpenCL, HIP or Metal source is launched with `Sarek.Execute.run_source`.
+- OCaml 5.4.0 or later is required. Windows is not supported (the runtime has POSIX-only C code), although `spoc` and `sarek-web`, which do not depend on it, are not marked unavailable there.
 - The runtime and its API are new (`Spoc_core.Device`, `Spoc_core.Vector`, `Sarek.Execute`); programs written against `20210823` need porting.
 - The packages are split as above; a program installs `sarek` and the backend packages it uses.
 
 ### What was tested
 
-CI runs one Linux cell (OCaml 5.4.0) with no GPU. It executes the Native, Interpreter and OpenCL (Intel oneAPI CPU runtime) backends. It validates the generated code for CUDA/PTX (`ptxas`), CUDA/C (NVRTC), Vulkan (`glslangValidator`) and WGSL (`naga`), and builds HIP and Metal without running kernels. The GPU backends were run by hand on the hardware listed in the README's backend table. The packages also build with OCaml 5.5.2.
+CI runs one Linux cell (OCaml 5.4.0) with no GPU. It executes the Native, Interpreter and OpenCL (Intel oneAPI CPU runtime) backends. It validates the generated code for CUDA/PTX (`ptxas`), CUDA/C (NVRTC), Vulkan (`glslangValidator`) and WGSL (`naga`), and builds HIP and Metal without running kernels. The GPU backends were run by hand on the machines listed in the "Run by hand on" column of the README's backend table (an RX 7900 XTX for OpenCL, HIP, Vulkan and CUDA through ZLUDA, a GTX 1070 for CUDA, an Apple M4 for Metal). The packages also build with OCaml 5.5.2.
 
 The sections below list the changes month by month.
 
