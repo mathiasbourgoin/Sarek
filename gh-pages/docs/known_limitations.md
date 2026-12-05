@@ -38,8 +38,9 @@ each backend is tested is in the [backend matrix](backends.html#how-each-backend
   ([#573](https://github.com/mathiasbourgoin/Sarek/issues/573)). On CUDA/PTX, a `for i = lo to
   bound` loop whose bound equals the largest `int32` never terminates, because the counter wraps
   before the loop test. A loop with constant bounds is safe only if the compiler expands it
-  fully, which it does for at most 16 iterations (`Sarek_ir_ptx_unroll.ml`, `max_const_trip`);
-  a constant loop with more iterations that ends at the largest `int32` still hangs.
+  fully, which it does only for at most 16 iterations of a small body that does not assign the
+  loop variable (`Sarek_ir_ptx_unroll.ml`, `unroll_const`); any other loop that ends at the
+  largest `int32` still hangs, as does a `downto` loop that ends at the smallest one.
 
 ## Backends
 
