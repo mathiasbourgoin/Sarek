@@ -71,6 +71,15 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- Three tests assumed the host they were written on. They now pass on opam-repository's macOS,
+  RISC-V and s390x runners:
+  - `sarek/plugins/test/install_consumer.t` ignores the macOS linker's harmless duplicate
+    `-lpthread` warning.
+  - `test_int32_bitcasts` accepts the canonical NaN on the Native and Interpreter backends when
+    the host CPU drops NaN payloads, as RISC-V does. That is a property of the host's own float
+    conversions, which those backends use; it is probed at run time.
+  - The device-buffer suite builds the raw bytes of its ranged-copy check in host byte order,
+    so the check also holds on big-endian hosts.
 - A runtime `for` bound of `Int32.max_int` (`min_int` for `downto`) made the loop spin forever: the
   counter was incremented unconditionally, wrapped, and the signed bound test then never fired. The
   PTX emitter now checks the zero-trip case once and exits as soon as the counter reaches or passes
