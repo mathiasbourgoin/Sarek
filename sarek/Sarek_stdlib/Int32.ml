@@ -160,9 +160,11 @@ let%sarek_intrinsic (max : int32 -> int32 -> int32) =
  * bitcast that yields NaN or inf at shader creation.
  *
  * NaN caveat (host side only): Native and the Interpreter carry a float32 as an
- * OCaml double, so [float_of_bits] widens to double. Quiet-NaN payloads survive
- * the f32 -> f64 -> f32 round trip; a signalling NaN is quieted by that
- * widening (bit 22 set), as it is by any host read of a float32 vector.
+ * OCaml double, so [float_of_bits] widens to double with the host CPU's own
+ * conversion. On x86-64 and arm64 quiet-NaN payloads survive the
+ * f32 -> f64 -> f32 round trip and a signalling NaN is quieted (bit 22 set), as
+ * it is by any host read of a float32 vector; a host that canonicalizes NaNs
+ * (RISC-V) returns 0x7fc00000 for every NaN.
  *
  * Spelling: the C-family backends read the template below; MSL has neither
  * CUDA's [__int_as_float] nor OpenCL C's [as_float], so Metal gets its own
