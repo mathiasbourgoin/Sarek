@@ -72,6 +72,10 @@ jobs:
         id: tests
         continue-on-error: true
         run: |
+          # The switch may be local to the checkout: pin it before changing
+          # directory to the archive.
+          OPAMSWITCH=$(opam switch show)
+          export OPAMSWITCH
           src="$RUNNER_TEMP/src"
           ro_home="$RUNNER_TEMP/ro-home"
           mkdir -p "$src" "$ro_home"
