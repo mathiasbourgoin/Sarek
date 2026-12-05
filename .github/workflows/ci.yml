@@ -294,6 +294,8 @@ jobs:
           ./scripts/check-cited-paths-exist.test.sh
           ./scripts/check-readme-repo-links.test.sh
           ./scripts/check-workflow-steps.test.sh
+          # Red path of the no-shell lint below: a Sys.command in a library file.
+          ./scripts/check-no-shell.test.sh
           # Its sibling, for the environment half of the same class. Same reason
           # for a .test.sh over a prove-red-spec block (git rev-parse), and its
           # first red case is likewise the real defect: `run: dune build
@@ -734,6 +736,13 @@ jobs:
 
       - name: Check the tvar id space has one allocator
         run: ./scripts/check-tvar-id-allocator.sh
+
+      # Library code must not start a shell (Sys.command, Unix.system,
+      # Unix.open_process*): a cheap stand-in for the scan opam-repository runs
+      # on submitted packages. Host-side, no toolchain: it reads `git ls-files`.
+      # Exceptions live in scripts/no-shell-allowlist.tsv with a reason each.
+      - name: Library code starts no shell
+        run: ./scripts/check-no-shell.sh
 
       # Two documentation gates, both host-side (no toolchain). They exist
       # because the things they check are invisible to the build: a badge is an
