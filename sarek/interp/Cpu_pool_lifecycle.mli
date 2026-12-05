@@ -42,7 +42,8 @@ val capped : int -> int
     leaves to the pools. OCaml allows 128 domains by default
     ([OCAMLRUNPARAM=d=N] changes it; the main domain and the reaper count), so
     on a host with more cores the count is below the core count, and the pools
-    that may be live together each get a quarter of the budget. At least 1. *)
+    that may be live together each get a quarter of the budget, rounded up (32
+    of 125, so a 32-core host keeps 32 workers). At least 1. *)
 val domain_count : ?spare:int -> default:int -> unit -> int
 
 (** [spawn_workers n worker ~abort] spawns up to [n] domains running [worker 0]

@@ -75,8 +75,9 @@ let domain_limit () =
       | Some n -> n
       | None -> default_domain_limit)
 
-(* Domains the pools cannot use: the main domain and the reaper. *)
-let reserved_domains = 2
+(* Domains the pools cannot use: the main domain, the reaper and one fission
+   dispatcher (a single domain, spawned outside the pool budget). *)
+let reserved_domains = 3
 
 (* Pools that may be live together (block, thread, parallel, fission), each
    given an equal share of the budget so that the first one created cannot
@@ -89,7 +90,8 @@ let live_workers = Atomic.make 0
 
 let pool_budget () =
   let usable = domain_limit () - reserved_domains in
-  max 1 (min (usable / pool_shares) (usable - Atomic.get live_workers))
+  let share = (usable + pool_shares - 1) / pool_shares in
+  max 1 (min share (usable - Atomic.get live_workers))
 
 let domain_count ?(spare = 0) ~default () =
   let wanted =
