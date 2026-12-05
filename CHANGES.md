@@ -71,6 +71,19 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- A runtime `for` bound of `Int32.max_int` (`min_int` for `downto`) made the loop spin forever: the
+  counter was incremented unconditionally, wrapped, and the signed bound test then never fired. The
+  PTX emitter now checks the zero-trip case once and exits as soon as the counter reaches or passes
+  the bound, so it never steps past it (and a hand-built body that assigns the counter stops on
+  overshoot), and copies the bound into a register of its own so a body write cannot move it; the
+  Interpreter had the same wrap and is fixed the same way. Tests:
+  `sarek/tests/unit/test_ptx_for_max.ml` (Interpreter oracle at both bounds and for mutable and
+  aliased bounds, and PTX checks for the bound guard and the bound copy). This covers the PTX
+  emitter's own loop: a body that reads global memory is unrolled at run time and still runs the old
+  loop shape, so #573 stays open for the unroller. The CUDA C, OpenCL C, Metal, GLSL and WGSL
+  generators still emit `i <= max` with `++`, so their runtime `max_int` bound remains out of
+  contract.
+
 - CPU pools: the worker pools never ask the OCaml runtime for more domains than
   it allows. They were sized from the core count, so on a host with 128 cores or more (the
   limit is 128 by default, `OCAMLRUNPARAM=d=N` changes it, and the main domain counts) the first
@@ -206,19 +219,6 @@ The sections below list the changes month by month.
 ## 2026-11
 
 ### Fixed
-
-- A runtime `for` bound of `Int32.max_int` (`min_int` for `downto`) made the loop spin forever: the
-  counter was incremented unconditionally, wrapped, and the signed bound test then never fired. The
-  PTX emitter now checks the zero-trip case once and exits as soon as the counter reaches or passes
-  the bound, so it never steps past it (and a hand-built body that assigns the counter stops on
-  overshoot), and copies the bound into a register of its own so a body write cannot move it; the
-  Interpreter had the same wrap and is fixed the same way. Tests:
-  `sarek/tests/unit/test_ptx_for_max.ml` (Interpreter oracle at both bounds and for mutable and
-  aliased bounds, and PTX checks for the bound guard and the bound copy). This covers the PTX
-  emitter's own loop: a body that reads global memory is unrolled at run time and still runs the old
-  loop shape, so #573 stays open for the unroller. The CUDA C, OpenCL C, Metal, GLSL and WGSL
-  generators still emit `i <= max` with `++`, so their runtime `max_int` bound remains out of
-  contract.
 
 - Signed integer `+`, `-`, `*`, unary `-` and `lsl` on `int32`/`int64` were printed as the plain C
   operators by the CUDA C (also HIP), OpenCL C and Metal generators, where overflow on a signed type
