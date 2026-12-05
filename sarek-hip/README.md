@@ -24,7 +24,8 @@ In your own project, add `sarek-hip.plugin` to `libraries` and call `Sarek_hip.H
 ## Check what is detected
 
 ```bash
-sarek-device-info
+sarek-device-info                # needs the opam package sarek-tools
+dune exec -- sarek-device-info   # in a source checkout
 ```
 
 lists every device with its backend. On the development machine (RX 7900 XTX, Ryzen 9 7950X) HIP reports two devices (excerpt: each entry also shows memory, thread limits and features):

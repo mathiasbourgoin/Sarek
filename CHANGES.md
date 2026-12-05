@@ -51,9 +51,10 @@
   backends) were never found: on a Mac or a HIP-only machine `init_device ()` failed with "No GPU
   device available" although `Device.init ()` listed the device (#518). They now pass no list, so
   `Device.init` applies its own default, the new `Device.default_frameworks`. The choice is still
-  `Device.best` and the error is unchanged; as `Device.best` already falls back to Native, a
-  machine with no GPU now gets a Native CPU device from `init_device ()` instead of the failure,
-  provided the program has registered the Native backend.
+  `Device.best` and the error is unchanged. `Device.best` prefers CUDA, then OpenCL (a CPU runtime
+  counts), then the first device enumerated, so a machine with no CUDA or OpenCL device now gets a
+  Native CPU device from `init_device ()` instead of the failure, provided the program has
+  registered the Native backend.
   `all_devices ()` now returns every default backend in `Device.default_frameworks` order,
   Native and Interpreter included, so its global device ids differ from the old CUDA+OpenCL list.
   Not changed: `Device.best` still ignores `is_gpu`. Test:

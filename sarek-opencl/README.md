@@ -790,9 +790,11 @@ dune build   # builds every package; backends without a driver are skipped at ru
 
 ```bash
 # Check if OpenCL devices are visible
-clinfo  # If installed
-# or
-_build/default/sarek/tests/e2e/test_vector_add.exe  # Should list OpenCL devices
+clinfo  # optional, from your distribution
+# Sarek's own device list, after `opam install sarek-tools`
+sarek-device-info
+# In a clone, after `dune build`
+dune exec -- sarek-device-info
 ```
 
 ## Design Principles
