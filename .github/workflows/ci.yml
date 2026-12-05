@@ -15,8 +15,8 @@ permissions:
 # (ocaml/dune#14373) broke a cram test on a PR that touched neither (#552).
 # dune-configurator and dune-build-info ship in the same release as dune and
 # are pinned with it. The version is part of the opam cache key, so a bump
-# starts from a cold switch. To bump: change DUNE_VERSION here, in docs.yml and
-# in deploy-pr-preview.yml, in one PR, and fix what the new dune breaks there.
+# starts from a cold switch. To bump: change DUNE_VERSION here, in docs.yml,
+# opam-conditions.yml and deploy-pr-preview.yml, in one PR, and fix what the new dune breaks there.
 env:
   DUNE_VERSION: "3.25.0"
 
