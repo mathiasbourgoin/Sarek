@@ -19,7 +19,7 @@ First opam release since `20210823`. Sarek writes GPU kernels in OCaml syntax wi
 
 ### What was tested
 
-CI runs one Linux cell (OCaml 5.4.0) with no GPU. It executes the Native, Interpreter and OpenCL (Intel oneAPI CPU runtime) backends. It validates the generated code for CUDA/PTX (`ptxas`), CUDA/C (NVRTC), Vulkan (`glslangValidator`) and WGSL (`naga`), and builds HIP and Metal without running kernels. The GPU backends were run by hand on the machines listed in the "Run by hand on" column of the README's backend table (an RX 7900 XTX for OpenCL, HIP, Vulkan and CUDA through ZLUDA, a GTX 1070 for CUDA, an Apple M4 for Metal). The packages also build with OCaml 5.5.2.
+CI runs one Linux cell (OCaml 5.4.0) with no GPU. It executes the Native, Interpreter and OpenCL (Intel oneAPI CPU runtime) backends. It validates the generated code for CUDA/PTX (`ptxas`), CUDA/C (NVRTC), Vulkan (`glslangValidator`) and WGSL (`naga`), and builds HIP and Metal without running kernels. The GPU backends were run by hand on the machines listed in the "Run by hand on" column of the README's backend table (an RX 7900 XTX for OpenCL, HIP, Vulkan and CUDA/PTX through ZLUDA, the integrated GPU of a Ryzen 9 7950X for HIP, a GTX 1070 for CUDA/PTX, an Apple M4 for Metal; no CUDA/C run is recorded). The packages also build with OCaml 5.5.2.
 
 The sections below list the changes month by month.
 
