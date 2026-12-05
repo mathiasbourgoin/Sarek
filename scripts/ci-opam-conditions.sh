@@ -63,6 +63,13 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "run it inside the gi
 repo_root=$(git rev-parse --show-toplevel) || die "cannot find the repository root"
 command -v dune >/dev/null 2>&1 || die "dune is not on PATH (run it under 'opam exec --')"
 
+# The switch may be local to the checkout (setup-ocaml creates one there), so
+# pin it before the script moves to the archive directory.
+if command -v opam >/dev/null 2>&1; then
+  OPAMSWITCH=${OPAMSWITCH:-$(opam switch show 2>/dev/null || true)}
+  [ -z "$OPAMSWITCH" ] || export OPAMSWITCH
+fi
+
 scratch=${TMPDIR:-/tmp}
 archive_dir=${CI_ARCHIVE_DIR:-}
 if [ -z "$archive_dir" ]; then
