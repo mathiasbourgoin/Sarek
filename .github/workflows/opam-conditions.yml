@@ -27,6 +27,11 @@ permissions:
 env:
   DUNE_VERSION: "3.25.0"
 
+# A new push to a PR makes the previous run of that PR useless.
+concurrency:
+  group: opam-conditions-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   opam-conditions:
     runs-on: ubuntu-latest
@@ -39,8 +44,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # setup-ocaml caches the switch (compiler and installed dependencies)
-      # between runs; the cache is keyed on the compiler and the opam files.
+      # setup-ocaml caches the whole opam root (compiler, pinned dune and the
+      # dependencies installed by the step below) when the job ends, keyed on
+      # the compiler, the platform and a hash of the opam files. That already
+      # covers the dependency install, so there is no actions/cache step of our
+      # own (ci.yml has one only because its opam root lives in the workspace,
+      # inside a container).
       - name: Use OCaml
         uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
         with:
@@ -52,9 +61,13 @@ jobs:
           opam pin add -y -n dune-configurator "$DUNE_VERSION"
           opam pin add -y -n dune-build-info "$DUNE_VERSION"
 
+      # HOME is read-only only for each `dune build`, as in opam's sandbox; the
+      # dune cache is disabled for those builds because it would live under that
+      # HOME and could not be created. See the script for the details.
+      #
       # No package is skipped for a missing SDK: the backends open their
       # driver libraries with dlopen at run time and need nothing to build, and
       # their tests skip without a device. sarek-metal needs macOS and is
       # built by the macOS workflow.
       - name: Build and test each package from an archive
-        run: ./scripts/ci-opam-conditions.sh
+        run: opam exec -- ./scripts/ci-opam-conditions.sh

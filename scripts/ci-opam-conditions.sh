@@ -32,11 +32,16 @@
 # Environment:
 #   CI_ARCHIVE_DIR   where the archive is unpacked (default: a fresh mktemp -d
 #                    under $TMPDIR). It must not exist or must be empty.
-#   CI_PREFIX        install prefix for the intermediate `dune install`
-#                    (default: the current opam switch prefix). The script puts
-#                    $CI_PREFIX/lib on OCAMLPATH.
-#   CI_SKIP_DEPS=1   do not run `opam install --deps-only` (local dry runs in a
-#                    switch that already holds the dependencies).
+#   CI_TOUCH_SWITCH=1  opt in to modifying the current opam switch. In CI
+#                    (GITHUB_ACTIONS set) this is implied. Outside CI the
+#                    default is to leave the switch alone: the intermediate
+#                    `dune install`s go to a throwaway prefix and the
+#                    dependencies are NOT installed (the switch must already
+#                    hold them).
+#   CI_PREFIX        install prefix for the intermediate `dune install`,
+#                    overriding the above. The script puts $CI_PREFIX/lib on
+#                    OCAMLPATH.
+#   CI_SKIP_DEPS=1   do not run `opam install --deps-only`, even in CI.
 #   CI_JOBS          dune -j value (default 4)
 #
 # Exit: 0 every package built and passed; 1 a package failed (all packages are
@@ -68,10 +73,17 @@ if [ -n "$(ls -A "$archive_dir" 2>/dev/null)" ]; then
 fi
 mkdir -p "$archive_dir"
 
+touch_switch=0
+if [ -n "${GITHUB_ACTIONS:-}" ] || [ "${CI_TOUCH_SWITCH:-0}" = 1 ]; then
+  touch_switch=1
+fi
 if [ -n "${CI_PREFIX:-}" ]; then
   prefix=$CI_PREFIX
+elif [ "$touch_switch" = 1 ]; then
+  prefix=$(opam var prefix 2>/dev/null) || die "'opam var prefix' failed"
 else
-  prefix=$(opam var prefix 2>/dev/null) || die "CI_PREFIX unset and 'opam var prefix' failed"
+  prefix=$(mktemp -d "$scratch/sarek-install-prefix.XXXXXX") || die "mktemp failed"
+  echo "== not in CI: installing intermediate packages into $prefix (CI_TOUCH_SWITCH=1 to use the switch)"
 fi
 export OCAMLPATH="$prefix/lib${OCAMLPATH:+:$OCAMLPATH}"
 jobs=${CI_JOBS:-4}
@@ -89,7 +101,7 @@ cd "$archive_dir" || die "cannot enter $archive_dir"
 # archive's own opam files. The packages of this tree are pinned in the same
 # command, so the solver finds spoc.dev, sarek.dev... and installs only what
 # they need.
-if [ "${CI_SKIP_DEPS:-0}" != 1 ]; then
+if [ "$touch_switch" = 1 ] && [ "${CI_SKIP_DEPS:-0}" != 1 ]; then
   echo "== opam install --deps-only --with-test"
   opam_files=()
   for pkg in "${PACKAGES[@]}"; do
@@ -101,8 +113,13 @@ fi
 
 # 3. The conditions of opam's sandbox. HOME is an empty directory without write
 # permission; XDG_CACHE_HOME is unset; no GPU is visible; the requested CPU
-# pool size is above OCaml's domain limit. The dune cache is disabled because
-# it could not be created there and its absence must not be the test.
+# pool size is above OCaml's domain limit. HOME is read-only only around the
+# `dune build` (and not around opam, the archive or `dune install`), as in
+# opam, whose build step runs in that sandbox while its own bookkeeping does
+# not. The dune cache is disabled because it would live under that HOME or
+# XDG_CACHE_HOME: it cannot be created there, and dune's reaction to that must
+# not decide whether a package passes. Code under test that writes below HOME
+# is what this setup is meant to catch.
 ro_home=$(mktemp -d "$scratch/sarek-ro-home.XXXXXX") || die "mktemp failed"
 chmod 555 "$ro_home"
 
