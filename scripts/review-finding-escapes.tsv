@@ -45,3 +45,4 @@ bdb5fb9725800377fa8be42f	doc correction: faq.md now gives dune exec -- sarek-dev
 328f13034ea0ecf1831cec58	doc correction: known_limitations.md now limits the constant-bound exemption to fully expanded loops (at most 16 iterations), in the newcomer docs PR (#610); no code path to test	Claude (docs newcomer)
 b5be47ddf24472f9ba0d2ecd	doc correction: sarek-hip/README.md keeps dune exec -- sarek-device-info for a checkout and names sarek-tools, in the newcomer docs PR (#610); no code path to test	Claude (docs newcomer)
 c5f0c4b37db59e630a9c65db	doc correction: sarek-opencl/README.md verification now names sarek-tools and marks the dune exec form for a clone, in the newcomer docs PR (#610); no code path to test	Claude (docs newcomer)
+3396ad995dfe20ecf44c876e	refuted: the "Run by hand on" column CHANGES.md cites comes from the README table #610 added; #610 merged first	Claude (release 20261205)
