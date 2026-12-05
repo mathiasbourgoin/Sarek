@@ -51,7 +51,8 @@ module ThreadPool = struct
   }
 
   type t = {
-    num_workers : int;
+    mutable num_workers : int;
+        (* Workers actually started, at most the number asked for *)
     mutable workers : unit Domain.t array; (* Mutable to allow in-place init *)
     (* Work distribution *)
     work : work_item option Atomic.t array; (* One slot per worker *)
@@ -315,6 +316,16 @@ module ThreadPool = struct
         pool.shutdown <- true ;
         Condition.broadcast pool.work_ready)
 
+  (** A pool whose runtime refused every worker (the process is at OCaml's
+      domain limit) cannot run a launch: fail the creation. With some workers
+      started, the pool runs with those. *)
+  let start_failed_check pool =
+    pool.num_workers <- Array.length pool.workers ;
+    if pool.num_workers = 0 then begin
+      stop pool ;
+      failwith "no domain available for the CPU worker pool"
+    end
+
   (** Create thread pool with N workers *)
   let create num_workers =
     let pool =
@@ -337,6 +348,7 @@ module ThreadPool = struct
     pool.workers <-
       Lifecycle.spawn_workers num_workers (worker_fn pool) ~abort:(fun () ->
           stop pool) ;
+    start_failed_check pool ;
     pool
 
   (** Submit kernel to thread pool and wait for completion. Distribution
@@ -470,7 +482,8 @@ module ParallelPool = struct
   let default_chunk_size = 256
 
   type t = {
-    num_workers : int;
+    mutable num_workers : int;
+        (* Workers actually started, at most the number asked for *)
     mutable workers : unit Domain.t array;
     (* Shared work counter - workers atomically fetch-and-add to claim chunks *)
     next_chunk : int Atomic.t;
@@ -570,6 +583,16 @@ module ParallelPool = struct
         pool.shutdown <- true ;
         Condition.broadcast pool.work_ready)
 
+  (** A pool whose runtime refused every worker (the process is at OCaml's
+      domain limit) cannot run a launch: fail the creation. With some workers
+      started, the pool runs with those. *)
+  let start_failed_check pool =
+    pool.num_workers <- Array.length pool.workers ;
+    if pool.num_workers = 0 then begin
+      stop pool ;
+      failwith "no domain available for the CPU worker pool"
+    end
+
   (** Create a parallel pool with the given number of workers *)
   let create num_workers =
     let pool =
@@ -595,6 +618,7 @@ module ParallelPool = struct
     pool.workers <-
       Lifecycle.spawn_workers num_workers (worker_fn pool) ~abort:(fun () ->
           stop pool) ;
+    start_failed_check pool ;
     pool
 
   (** Run a parallel_for over the range 0 to total (exclusive) with custom chunk

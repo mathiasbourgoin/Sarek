@@ -568,8 +568,12 @@
 ; runtest; see its header for usage).
 
 (executables
- (names bench_cpu_pool_idle_gc test_cpu_pool_idle)
- (modules bench_cpu_pool_idle_gc test_cpu_pool_idle cpu_pool_workload)
+ (names bench_cpu_pool_idle_gc test_cpu_pool_idle test_cpu_pool_domain_limit)
+ (modules
+  bench_cpu_pool_idle_gc
+  test_cpu_pool_idle
+  test_cpu_pool_domain_limit
+  cpu_pool_workload)
  (libraries sarek sarek.interp spoc.ir unix))
 
 ; A launch on the shared CPU block pool from inside one of its tasks completes
@@ -589,6 +593,25 @@
  (package sarek)
  (action
   (run %{dep:test_cpu_pool_idle.exe})))
+
+; The pools never ask for more domains than the runtime allows: far more
+; workers requested than the default limit (128), and than a small one
+; (OCAMLRUNPARAM d=8), where the pools must also share what is left.
+
+(rule
+ (alias runtest)
+ (package sarek)
+ (action
+  (run %{dep:test_cpu_pool_domain_limit.exe})))
+
+(rule
+ (alias runtest)
+ (package sarek)
+ (action
+  (setenv
+   OCAMLRUNPARAM
+   d=8
+   (run %{dep:test_cpu_pool_domain_limit.exe}))))
 
 ; The backends on which epilogue fusion is on by default (FR-104).
 

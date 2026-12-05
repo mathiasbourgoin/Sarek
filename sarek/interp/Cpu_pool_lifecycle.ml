@@ -47,6 +47,50 @@ let capped n =
   in
   max 1 (match cap with Some c -> min c n | None -> n)
 
+(** {1 Domain budget} *)
+
+(* OCaml's default for [max_domains] (OCAMLRUNPARAM [d]); the main domain
+   counts against it. *)
+let default_domain_limit = 128
+
+let parse_domain_limit params =
+  List.find_map
+    (fun item ->
+      match String.split_on_char '=' (String.trim item) with
+      | ["d"; v] -> (
+          match int_of_string_opt (String.trim v) with
+          | Some n when n > 0 -> Some n
+          | _ -> None)
+      | _ -> None)
+    (String.split_on_char ',' params)
+
+(* The stdlib has no query for the limit; [Domain.recommended_domain_count]
+   stops at it but is smaller on a host with fewer cores. *)
+let domain_limit () =
+  let from name = Option.bind (Sys.getenv_opt name) parse_domain_limit in
+  match from "OCAMLRUNPARAM" with
+  | Some n -> n
+  | None -> (
+      match from "CAMLRUNPARAM" with
+      | Some n -> n
+      | None -> default_domain_limit)
+
+(* Domains the pools cannot use: the main domain and the reaper. *)
+let reserved_domains = 2
+
+(* Pools that may be live together (block, thread, parallel, fission), each
+   given an equal share of the budget so that the first one created cannot
+   leave the others none. *)
+let pool_shares = 4
+
+(* Workers of the pools in this module's hands (not the client's own domains:
+   a client that spawns domains too relies on the spawn-failure path). *)
+let live_workers = Atomic.make 0
+
+let pool_budget () =
+  let usable = domain_limit () - reserved_domains in
+  max 1 (min (usable / pool_shares) (usable - Atomic.get live_workers))
+
 let domain_count ?(spare = 0) ~default () =
   let wanted =
     match env_positive_int "SAREK_DOMAIN_COUNT" with
@@ -54,21 +98,35 @@ let domain_count ?(spare = 0) ~default () =
     | None ->
         (try Domain.recommended_domain_count () with _ -> default) - spare
   in
-  capped wanted
+  min (capped wanted) (pool_budget ())
 
 let spawn_workers n worker ~abort =
   let spawned = ref [] in
-  match
-    for i = 0 to n - 1 do
-      spawned := Domain.spawn (fun () -> worker i) :: !spawned
-    done
-  with
-  | () -> Array.of_list (List.rev !spawned)
-  | exception exn ->
-      let bt = Printexc.get_raw_backtrace () in
-      abort () ;
-      List.iter Domain.join !spawned ;
-      Printexc.raise_with_backtrace exn bt
+  let spawn i =
+    Atomic.incr live_workers ;
+    match
+      Domain.spawn (fun () ->
+          Fun.protect
+            ~finally:(fun () -> Atomic.decr live_workers)
+            (fun () -> worker i))
+    with
+    | d ->
+        spawned := d :: !spawned ;
+        true
+    | exception Failure _ ->
+        (* The runtime is at its domain limit: keep what is running. *)
+        Atomic.decr live_workers ;
+        false
+    | exception exn ->
+        Atomic.decr live_workers ;
+        let bt = Printexc.get_raw_backtrace () in
+        abort () ;
+        List.iter Domain.join !spawned ;
+        Printexc.raise_with_backtrace exn bt
+  in
+  let rec loop i = if i < n && spawn i then loop (i + 1) in
+  loop 0 ;
+  Array.of_list (List.rev !spawned)
 
 (** {1 Registry and reaper} *)
 
