@@ -128,7 +128,8 @@ module Vulkan = struct
         max_registers_per_block = 65536;
         clock_rate_khz = 1000000;
         multiprocessor_count = 1;
-        is_cpu = false;
+        (* deviceType = CPU: lavapipe, SwiftShader (#628). *)
+        is_cpu = dev.Vulkan_api.Device.is_cpu;
       }
 
     let set_current dev =

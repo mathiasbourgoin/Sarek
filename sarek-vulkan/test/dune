@@ -246,6 +246,12 @@
  (libraries sarek_vulkan spoc.ir alcotest))
 
 (test
+ (name test_vulkan_device_type)
+ (package sarek-vulkan)
+ (modules test_vulkan_device_type)
+ (libraries sarek_vulkan alcotest))
+
+(test
  (name test_vulkan_glslang_cli)
  (package sarek-vulkan)
  (modules test_vulkan_glslang_cli)

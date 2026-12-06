@@ -93,6 +93,10 @@ The sections below list the changes month by month.
   there is nothing to enumerate. `Runtime.init_device` still fails with "No GPU device
   available" when no backend exposes any device; the message is kept because callers may match
   on it, although CPU backends count as devices. Test: `sarek/core/test/test_device_best.ml`.
+  Vulkan devices set `is_cpu` from `VkPhysicalDeviceProperties.deviceType`
+  (`VK_PHYSICAL_DEVICE_TYPE_CPU`) instead of a constant `false`, so lavapipe and SwiftShader are
+  no longer counted as GPUs and do not beat pocl or Native on CPU-only hosts (#628). Test:
+  `sarek-vulkan/test/test_vulkan_device_type.ml`.
 
 - Three tests assumed the host they were written on. They now pass on opam-repository's macOS,
   RISC-V and s390x runners:
