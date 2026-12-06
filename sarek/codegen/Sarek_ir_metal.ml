@@ -46,25 +46,18 @@ let array_info_of_var ?init (v : var) =
   in
   Option.map (fun info -> (v.var_name, info)) info
 
+let bind_array_info arrays ?init (v : var) =
+  let arrays = List.remove_assoc v.var_name arrays in
+  match array_info_of_var ?init v with
+  | Some info -> info :: arrays
+  | None -> arrays
+
 let array_infos_of_decl = function
   | DParam (v, Some info) -> [(v.var_name, info)]
   | DParam (v, None) | DLocal (v, None) -> Option.to_list (array_info_of_var v)
   | DLocal (v, Some init) -> Option.to_list (array_info_of_var ~init v)
   | DShared (name, elt, _) ->
       [(name, {arr_elttype = elt; arr_memspace = Shared})]
-
-let rec array_infos_in_stmt = function
-  | SSeq stmts -> List.concat_map array_infos_in_stmt stmts
-  | SIf (_, yes, None) -> array_infos_in_stmt yes
-  | SIf (_, yes, Some no) -> array_infos_in_stmt yes @ array_infos_in_stmt no
-  | SWhile (_, body) | SFor (_, _, _, _, body) | SPragma (_, body) | SBlock body
-    ->
-      array_infos_in_stmt body
-  | SMatch (_, cases) ->
-      List.concat_map (fun (_, body) -> array_infos_in_stmt body) cases
-  | SLet (v, init, body) | SLetMut (v, init, body) ->
-      Option.to_list (array_info_of_var ~init v) @ array_infos_in_stmt body
-  | _ -> []
 
 let array_info_for_expr arrays expr =
   let rec find = function
@@ -77,6 +70,12 @@ let array_info_for_expr arrays expr =
     | EIf (_, then_e, else_e) -> (
         match (find then_e, find else_e) with
         | Some a, Some b when a = b -> Some a
+        | _ -> None)
+    | EMatch (_, cases) -> (
+        match List.map (fun (_, body) -> find body) cases with
+        | Some info :: rest
+          when List.for_all (fun item -> item = Some info) rest ->
+            Some info
         | _ -> None)
     | _ -> None
   in
@@ -111,11 +110,10 @@ let state ?records (k : kernel) : state =
   {
     variants = k.kern_variants;
     arith = Sarek_ir_c_arith.env_of_kernel ?records k;
-    (* Body bindings first, so a local array takes precedence over a
-       same-named parameter or declaration. *)
+    (* Kernel declarations establish the outer scope. Statement-local array
+       bindings are added while emitting their lexical SLet/SLetMut bodies. *)
     arrays =
-      List.rev (array_infos_in_stmt k.kern_body)
-      @ List.concat_map array_infos_of_decl k.kern_locals
+      List.concat_map array_infos_of_decl k.kern_locals
       @ List.concat_map array_infos_of_decl k.kern_params;
     has_atomic_cas =
       List.exists
@@ -924,6 +922,16 @@ let rec gen_stmt st buf indent = function
   | SLet (v, EArrayCreate (elem_ty, size, mem), body) ->
       let ms = match mem with Shared -> "threadgroup" | _ -> "" in
       gen_array_decl st buf indent v.var_name elem_ty size ms ;
+      let st =
+        {
+          st with
+          arrays =
+            bind_array_info
+              st.arrays
+              ~init:(EArrayCreate (elem_ty, size, mem))
+              v;
+        }
+      in
       gen_stmt st buf indent body
   | SLet (v, e, body) ->
       gen_var_decl
@@ -934,10 +942,18 @@ let rec gen_stmt st buf indent = function
         v.var_name
         v.var_type
         e ;
-      gen_stmt st buf indent body
+      gen_stmt
+        {st with arrays = bind_array_info st.arrays ~init:e v}
+        buf
+        indent
+        body
   | SLetMut (v, e, body) ->
       gen_var_decl st buf indent v.var_name v.var_type e ;
-      gen_stmt st buf indent body
+      gen_stmt
+        {st with arrays = bind_array_info st.arrays ~init:e v}
+        buf
+        indent
+        body
   | SPragma (hints, body) ->
       (* Metal uses #pragma for hints *)
       Buffer.add_string buf indent ;
@@ -1166,10 +1182,7 @@ let gen_helper_func st buf (hf : helper_func) =
     {
       st with
       arith = C_arith.for_helper st.arith hf;
-      arrays =
-        List.rev (array_infos_in_stmt hf.hf_body)
-        @ List.filter_map array_info_of_var hf.hf_params
-        @ st.arrays;
+      arrays = List.filter_map array_info_of_var hf.hf_params @ st.arrays;
     }
   in
   (* In Metal, helper functions don't need any special decoration *)
