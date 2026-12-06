@@ -51,8 +51,8 @@ import re, sys
 
 test_path, backends = sys.argv[1], sys.argv[2:]
 
-covered = set(re.findall(r'^\s*\("([^"]+)",\s*\d+,\s*\[',
-                         open(test_path, encoding="utf-8").read(), re.M))
+covered = set(re.findall(r'\(\s*"([^"]+)"\s*,\s*\d+\s*,\s*\[',
+                         open(test_path, encoding="utf-8").read(), re.S))
 if not covered:
     print("::error::no rows parsed out of %s. Either the matrix is empty or its "
           "shape changed and this check is now reading nothing." % test_path)

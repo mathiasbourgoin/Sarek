@@ -180,6 +180,60 @@ let test_atomics () =
     true
     (Str.string_match (Str.regexp ".*atomic_fetch_add_explicit.*") result 0)
 
+let test_atomic_match_array_metadata () =
+  let global = make_var "global" (TVec TInt32) in
+  let shared = make_var "shared" (TArray (TInt32, Shared)) in
+  let match_of branches =
+    EMatch (EConst (CInt32 0l), List.map (fun expr -> (PWild, expr)) branches)
+  in
+  let global_info = {arr_elttype = TInt32; arr_memspace = Global} in
+  let shared_info = {arr_elttype = TInt32; arr_memspace = Shared} in
+  Alcotest.(check bool)
+    "matching array-valued cases preserve their address space"
+    true
+    (Sarek_ir_metal.array_info_for_expr [] (match_of [EVar global; EVar global])
+    = Some global_info) ;
+  Alcotest.(check bool)
+    "different case address spaces remain unresolved"
+    true
+    (Sarek_ir_metal.array_info_for_expr [] (match_of [EVar global; EVar shared])
+    = None) ;
+  Alcotest.(check bool)
+    "shared arrays retain their metadata"
+    true
+    (Sarek_ir_metal.array_info_for_expr [] (EVar shared) = Some shared_info)
+
+let test_sibling_array_bindings_keep_scope () =
+  let zero = EConst (CInt32 0l) in
+  let one = EConst (CInt32 1l) in
+  let array_binding memspace =
+    let arr = make_var "arr" (TArray (TInt32, memspace)) in
+    SBlock
+      (SLet
+         ( arr,
+           EArrayCreate (TInt32, EConst (CInt32 4l), memspace),
+           SExpr
+             (EIntrinsic ([], "atomic_add", [EArrayRead ("arr", zero); one])) ))
+  in
+  let body = SSeq [array_binding Local; array_binding Shared] in
+  let buf = Buffer.create 128 in
+  match
+    try
+      Sarek_ir_metal.gen_stmt st buf "" body ;
+      Ok ()
+    with Sarek_backend_error.Backend_error.Backend_error _ as e ->
+      Error (Printexc.to_string e)
+  with
+  | Ok () -> Alcotest.fail "an atomic targeting a Local array must be refused"
+  | Error msg ->
+      Alcotest.(check bool)
+        "the refusal identifies unsupported Local atomic storage"
+        true
+        (try
+           ignore (Str.search_forward (Str.regexp_string "Local arrays") msg 0) ;
+           true
+         with Not_found -> false)
+
 let test_type_mapping () =
   Alcotest.(check string)
     "int32 maps to int"
@@ -409,7 +463,18 @@ let () =
       ( "thread",
         [Alcotest.test_case "thread intrinsics" `Quick test_thread_intrinsics]
       );
-      ("atomics", [Alcotest.test_case "atomic operations" `Quick test_atomics]);
+      ( "atomics",
+        [
+          Alcotest.test_case "atomic operations" `Quick test_atomics;
+          Alcotest.test_case
+            "match array metadata"
+            `Quick
+            test_atomic_match_array_metadata;
+          Alcotest.test_case
+            "sibling array binding scope"
+            `Quick
+            test_sibling_array_bindings_keep_scope;
+        ] );
       ("types", [Alcotest.test_case "type mapping" `Quick test_type_mapping]);
       ( "capability",
         [
