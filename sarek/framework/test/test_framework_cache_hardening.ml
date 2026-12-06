@@ -181,6 +181,15 @@ let test_special_entry_refused () =
   Unix.mkdir (Filename.concat dir "subdir") 0o700 ;
   check_get "directory entry refused" None "subdir"
 
+(* Mode 000 does not stop root (CI containers): there only the absence of an
+   exception is checked, the miss is asserted for ordinary users. *)
+let check_denied msg key =
+  if Unix.geteuid () = 0 then begin
+    Printf.printf "note: running as root, %s: only checking no exception\n" msg ;
+    ignore (Framework_cache.get ~key)
+  end
+  else check_get msg None key
+
 let test_no_unix_error_escapes () =
   let root = fresh_root () in
   Framework_cache.put ~key:"k" ~data:"x" ;
@@ -191,11 +200,11 @@ let test_no_unix_error_escapes () =
       Unix.chmod dir 0o700)
     (fun () ->
       Unix.chmod dir 0o000 ;
-      check_get "unreadable cache dir" None "k" ;
+      check_denied "unreadable cache dir" "k" ;
       Framework_cache.put ~key:"k2" ~data:"y" ;
       Unix.chmod dir 0o700 ;
       Unix.chmod root 0o000 ;
-      check_get "unreadable parent" None "k" ;
+      check_denied "unreadable parent" "k" ;
       Framework_cache.put ~key:"k3" ~data:"z") ;
   let blocker = Filename.concat root "blocker" in
   write_file blocker ~perm:0o600 "" ;
