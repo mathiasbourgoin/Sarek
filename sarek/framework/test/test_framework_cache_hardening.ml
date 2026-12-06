@@ -161,6 +161,14 @@ let test_swapped_entry_refused () =
     "other owner refused"
     true
     (Framework_cache.entry_problem ~uid:(uid + 1) sa <> None) ;
+  Alcotest.(check (option string))
+    "same inode accepted"
+    None
+    (Framework_cache.opened_entry_problem ~uid ~before:sa sa) ;
+  Alcotest.(check (option string))
+    "different inode refused"
+    (Some "replaced while being opened")
+    (Framework_cache.opened_entry_problem ~uid ~before:sa sb) ;
   match Framework_cache.read_entry ~uid a with
   | Framework_cache.Found "a" -> ()
   | _ -> Alcotest.fail "regular entry should be found"

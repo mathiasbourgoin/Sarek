@@ -121,6 +121,14 @@ let warn_untrusted fmt =
   if Atomic.compare_and_set untrusted_warned false true then warnf fmt
   else Printf.ifprintf stderr fmt
 
+let io_warned = Atomic.make false
+
+(** Like {!warn_untrusted}, for read and write errors: at most one per process
+    (the [errors] counter still counts each). *)
+let warn_io fmt =
+  if Atomic.compare_and_set io_warned false true then warnf fmt
+  else Printf.ifprintf stderr fmt
+
 (** Why [st], the [lstat] of the cache directory, is not acceptable: it must be
     a real directory (not a symlink), owned by [uid], not writable by group or
     others. *)
@@ -160,13 +168,18 @@ let entry_problem ~uid st =
 let same_file a b =
   a.Unix.st_dev = b.Unix.st_dev && a.Unix.st_ino = b.Unix.st_ino
 
-(** The problem with [dir] as a cache directory, if any. May raise
+(** The problem with [dir] as a cache directory, if any, as the directory that
+    failed (the cache directory or its parent) and why. May raise
     [Unix.Unix_error]. *)
 let directory_problem dir =
   let uid = Unix.getuid () in
   match dir_problem ~uid (Unix.lstat dir) with
-  | Some _ as problem -> problem
-  | None -> parent_problem ~uid (Unix.stat (Filename.dirname dir))
+  | Some problem -> Some (dir, problem)
+  | None -> (
+      let parent = Filename.dirname dir in
+      match parent_problem ~uid (Unix.stat parent) with
+      | Some problem -> Some (parent, problem)
+      | None -> None)
 
 (** The directory entries may be read from and written to, or [None] when it
     cannot be trusted. Cached OpenCL and HIP entries are native device binaries
@@ -200,12 +213,14 @@ let trusted_dir () =
           (Printexc.to_string e) ;
         None
     | dir, None -> Some dir
-    | dir, Some problem ->
+    | _, Some (failed, problem) ->
         stats.errors <- stats.errors + 1 ;
         warn_untrusted
-          "cache directory %s is not trusted (%s): disk cache disabled"
-          dir
-          problem ;
+          "%s is not trusted (%s): disk cache disabled. Fix its owner or \
+           permissions (for example: chmod go-w %s) or set SAREK_DISK_CACHE=0"
+          failed
+          problem
+          (Filename.quote failed) ;
         None
 
 (** On-disk key schema version. Bump this whenever the key inputs change so
@@ -301,6 +316,15 @@ let check_key ~operation key =
          })
   end
 
+(** The problem with the opened entry [after], given the [lstat] [before] the
+    open, if any: the {!entry_problem} rules again on what was really opened,
+    and the same device and inode as before the open. *)
+let opened_entry_problem ~uid ~before after =
+  match entry_problem ~uid after with
+  | Some _ as problem -> problem
+  | None when not (same_file before after) -> Some "replaced while being opened"
+  | None -> None
+
 (** Outcome of {!read_entry}. *)
 type read_outcome =
   | Found of string
@@ -331,11 +355,8 @@ let read_entry ~uid filename =
           Fun.protect
             ~finally:(fun () -> Unix.close fd)
             (fun () ->
-              let after = Unix.fstat fd in
-              match entry_problem ~uid after with
+              match opened_entry_problem ~uid ~before (Unix.fstat fd) with
               | Some problem -> Refused problem
-              | None when not (same_file before after) ->
-                  Refused "replaced while being opened"
               | None ->
                   Found (In_channel.input_all (Unix.in_channel_of_descr fd))))
 
@@ -367,7 +388,7 @@ let get ~key =
             None
         | exception e ->
             stats.errors <- stats.errors + 1 ;
-            warnf "Cache read error for key %s: %s" key (Printexc.to_string e) ;
+            warn_io "Cache read error for key %s: %s" key (Printexc.to_string e) ;
             None)
 
 (** Create a new file in [dir] for an entry being written: exclusive creation
@@ -432,4 +453,4 @@ let put ~key ~data =
           debugf "Cache put: %s (%d bytes)" key (String.length data)
         with e ->
           stats.errors <- stats.errors + 1 ;
-          warnf "Cache write error for key %s: %s" key (Printexc.to_string e))
+          warn_io "Cache write error for key %s: %s" key (Printexc.to_string e))
