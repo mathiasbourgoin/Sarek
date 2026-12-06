@@ -1,0 +1,86 @@
+open Sarek_ir_types
+
+let var ?(mutable_ = false) var_id var_name =
+  {var_name; var_id; var_type = TInt32; var_mutable = mutable_}
+
+let i32 n = EConst (CInt32 n)
+
+let loop v body = SFor (v, i32 0l, i32 3l, Upto, body)
+
+let test_rejects_loop_counter_assignment () =
+  let i = var 1 "i" in
+  let stmt = loop i (SAssign (LVar i, i32 2l)) in
+  Alcotest.(check bool)
+    "loop counter assignment is rejected"
+    true
+    (match Sarek_ir_validate.validate_stmt stmt with
+    | Error (Assigned_loop_variable {name = "i"; id = 1}) -> true
+    | Ok () | Error _ -> false)
+
+let test_allows_shadowing_mutable_binding () =
+  let i = var 1 "i" in
+  (* Hand-built test IR often leaves var_id at its default value, so exercise
+     lexical shadowing even when the IDs collide. *)
+  let shadow = var ~mutable_:true 1 "i" in
+  let stmt = loop i (SLetMut (shadow, i32 0l, SAssign (LVar shadow, i32 1l))) in
+  Alcotest.(check bool)
+    "a distinct shadowing binding remains assignable"
+    true
+    (Sarek_ir_validate.validate_stmt stmt = Ok ())
+
+let test_rejects_outer_counter_assignment_in_nested_loop () =
+  let i = var 1 "i" in
+  let j = var 2 "j" in
+  let stmt = loop i (loop j (SAssign (LVar i, i32 2l))) in
+  Alcotest.(check bool)
+    "nested loop cannot assign to outer counter"
+    true
+    (match Sarek_ir_validate.validate_stmt stmt with
+    | Error (Assigned_loop_variable {name = "i"; id = 1}) -> true
+    | Ok () | Error _ -> false)
+
+let test_validates_helper_bodies () =
+  let i = var 1 "i" in
+  let kernel =
+    {
+      kern_name = "helper_loop";
+      kern_params = [];
+      kern_locals = [];
+      kern_body = SEmpty;
+      kern_types = [];
+      kern_variants = [];
+      kern_funcs =
+        [
+          {
+            hf_name = "helper";
+            hf_params = [];
+            hf_ret_type = TUnit;
+            hf_body = loop i (SAssign (LVar i, i32 2l));
+          };
+        ];
+      kern_native_fn = None;
+      kern_launch_bounds = None;
+    }
+  in
+  Alcotest.(check bool)
+    "helper loop counter assignment is rejected"
+    true
+    (match Sarek_ir_validate.validate_kernel kernel with
+    | Error (Assigned_loop_variable {name = "i"; id = 1}) -> true
+    | Ok () | Error _ -> false)
+
+let () =
+  Alcotest.run "Sarek_ir_validate"
+    [
+      ( "loop-counter immutability",
+        [
+          Alcotest.test_case "reject assignment" `Quick
+            test_rejects_loop_counter_assignment;
+          Alcotest.test_case "allow distinct shadow" `Quick
+            test_allows_shadowing_mutable_binding;
+          Alcotest.test_case "nested outer assignment" `Quick
+            test_rejects_outer_counter_assignment_in_nested_loop;
+          Alcotest.test_case "validate helper body" `Quick
+            test_validates_helper_bodies;
+        ] );
+    ]

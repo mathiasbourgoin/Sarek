@@ -2229,6 +2229,7 @@ let gen_variant_def buf v =
 *)
 let generate_with_types ?block ?(log : string -> unit = fun _ -> ())
     ~(types : (string * (string * elttype) list) list) (k : kernel) : string =
+  Sarek_ir_validate.validate_kernel_exn k ;
   reject_float16_kernel k ;
   Sarek_ir_codegen.reject_int8_misuse
     ~raise_:(fun reason ->

@@ -36,7 +36,8 @@
   Sarek_matrix_scheme
   Sarek_matrix_rewrite
   Sarek_matrix_direct
-  Sarek_pure_registry)
+  Sarek_pure_registry
+  Sarek_ir_validate)
  (preprocess no_preprocessing)
  (instrumentation
   (backend bisect_ppx)))
