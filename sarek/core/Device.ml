@@ -40,7 +40,13 @@ let resolve_framework fw_name =
 (** Framework families enumerated by {!init} when no list is given, in
     enumeration (and therefore global id) order. Names that no linked backend
     registered are skipped. [Runtime.init_device] and [Runtime.all_devices] use
-    the same default by not passing a list. *)
+    the same default by not passing a list.
+
+    WebGPU is deliberately absent (#600): its native backend is an inert stub
+    whose [is_available ()] is always false, so it never registers and listing
+    it would change nothing. The browser runtime ([sarek-web]) does not go
+    through this registry. Add "WebGPU" after "Metal" once a native WebGPU
+    backend with real devices exists, and teach [is_gpu] about it. *)
 let default_frameworks =
   ["CUDA"; "HIP"; "OpenCL"; "Vulkan"; "Metal"; "Native"; "Interpreter"]
 
@@ -144,13 +150,46 @@ let with_fp64 () =
 let is_cuda_framework framework =
   framework = "CUDA" || String.starts_with ~prefix:"CUDA/" framework
 
-(** Get the best device (first CUDA, then OpenCL, then Native) *)
-let best () =
-  match Array.find_opt (fun d -> is_cuda_framework d.framework) (all ()) with
+(** {2 Type Predicates} *)
+
+let is_cuda d = is_cuda_framework d.framework
+
+let is_opencl d = d.framework = "OpenCL"
+
+let is_native d = d.framework = "Native"
+
+let is_cpu d = d.capabilities.is_cpu || is_native d
+
+let is_gpu d =
+  (is_cuda d || is_opencl d || d.framework = "Vulkan" || d.framework = "HIP"
+ || d.framework = "Metal")
+  && not (is_cpu d)
+
+(** Pick among [devices] the first CUDA device, else the first OpenCL device,
+    else the first device in the array. *)
+let pick_by_framework_order devices =
+  match Array.find_opt (fun d -> is_cuda_framework d.framework) devices with
   | Some d -> Some d
-  | None ->
-      let opencl = by_framework "OpenCL" in
-      if Array.length opencl > 0 then Some opencl.(0) else first ()
+  | None -> (
+      match Array.find_opt (fun d -> d.framework = "OpenCL") devices with
+      | Some d -> Some d
+      | None -> if Array.length devices > 0 then Some devices.(0) else None)
+
+(** The best of [devices]: among the GPUs ([is_gpu]), the first CUDA device,
+    else the first OpenCL device, else the first GPU in array order; when there
+    is no GPU, the same rule over every device (a CPU OpenCL runtime, then the
+    first device). A CPU OpenCL runtime (pocl, for example) therefore never
+    hides a HIP, Vulkan or Metal GPU (#600). [None] on an empty array. *)
+let best_of devices =
+  match
+    pick_by_framework_order
+      (Array.of_list (List.filter is_gpu (Array.to_list devices)))
+  with
+  | Some d -> Some d
+  | None -> pick_by_framework_order devices
+
+(** Get the best device: see {!best_of}. *)
+let best () = best_of (all ())
 
 (** Reset initialization state (for testing).
 
@@ -192,21 +231,6 @@ let to_string d =
 let print_all () = all () |> Array.iter (fun d -> print_endline (to_string d))
 
 (** {1 Phase 4: Extended Device Queries} *)
-
-(** {2 Type Predicates} *)
-
-let is_cuda d = is_cuda_framework d.framework
-
-let is_opencl d = d.framework = "OpenCL"
-
-let is_native d = d.framework = "Native"
-
-let is_cpu d = d.capabilities.is_cpu || is_native d
-
-let is_gpu d =
-  (is_cuda d || is_opencl d || d.framework = "Vulkan" || d.framework = "HIP"
- || d.framework = "Metal")
-  && not (is_cpu d)
 
 (** {2 Capability Queries} *)
 

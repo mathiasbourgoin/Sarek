@@ -91,7 +91,8 @@ let () =
     Printf.printf "Usage:\n" ;
     Printf.printf "  • Device.get N returns device N (0-%d)\n" (count - 1) ;
     Printf.printf
-      "  • Device.best () selects best device (CUDA > OpenCL > Native)\n" ;
+      "  • Device.best () selects best device (a GPU first: CUDA > OpenCL > \
+       others)\n" ;
     Printf.printf "  • Device.by_framework \"CUDA\" filters by backend\n" ;
     Printf.printf "  • Run 'make benchmarks' to test all devices\n" ;
     Printf.printf "  • Run 'dune runtest' to verify functionality\n" ;

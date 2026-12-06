@@ -34,9 +34,12 @@ let to_framework_dims (d : dims) = d
     Interpreter) is discovered, so a HIP-only or Metal machine works. Devices
     are enumerated once per process ({!Device.init} returns the cached list
     afterwards, whatever [?framework] says; {!Device.reset} clears it). The
-    choice is {!Device.best}: first CUDA, then OpenCL, then the first device
-    enumerated. Fails with [Failure "No GPU device available"] when no backend
-    exposes a device; a CPU backend (Native, Interpreter) counts as a device, as
+    choice is {!Device.best}: a GPU first (CUDA, then OpenCL, then the first
+    other GPU), and only without any GPU a CPU device (a CPU OpenCL runtime,
+    then the first device enumerated). Fails with
+    [Failure "No GPU device available"] when no backend exposes a device at all.
+    The message predates the CPU fallback and is kept verbatim because callers
+    may match on it; a CPU backend (Native, Interpreter) counts as a device, as
     it does for {!Device.best}. *)
 let init_device ?framework () =
   let _ = Device.init ?frameworks:(Option.map (fun f -> [f]) framework) () in

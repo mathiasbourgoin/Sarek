@@ -72,3 +72,11 @@
  (package sarek)
  (modules test_runtime_default_discovery)
  (libraries spoc_core sarek_native))
+
+; #600: Device.best_of prefers GPUs over CPU devices (pure, stub devices).
+
+(test
+ (name test_device_best)
+ (package sarek)
+ (modules test_device_best)
+ (libraries spoc_core))

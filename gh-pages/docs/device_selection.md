@@ -46,12 +46,15 @@ backend gets a Native CPU device on a machine with no GPU and no OpenCL device. 
 registers only the Interpreter gets the Interpreter device. `init_device ()` fails with "No GPU
 device available" only when no registered backend exposes a device.
 
-`Device.best ()`, and so `Runtime.init_device ()`, returns the first CUDA device; if there is
-none, the first OpenCL device (a CPU runtime counts); if there is none, the first device
-enumerated. It does not look at whether a device is a GPU, so on a machine with a HIP or Vulkan
-GPU and a CPU-only OpenCL runtime it returns the OpenCL CPU device
-([#600](https://github.com/mathiasbourgoin/Sarek/issues/600)). To get a particular backend,
-pick it yourself, for example `Device.by_framework "HIP"`.
+`Device.best ()`, and so `Runtime.init_device ()`, prefers a GPU (`Device.is_gpu`): the first CUDA
+device; if there is none, the first OpenCL GPU; if there is none, the first other GPU in
+enumeration order. Only when there is no GPU does it fall back to a CPU device: the first OpenCL
+device (a CPU runtime counts), else the first device enumerated. A CPU-only OpenCL runtime
+(pocl, for example) therefore no longer hides a HIP, Vulkan or Metal GPU
+([#600](https://github.com/mathiasbourgoin/Sarek/issues/600)). With an OpenCL GPU and a HIP GPU
+the OpenCL one wins; to get a particular backend, pick it yourself, for example
+`Device.by_framework "HIP"`. WebGPU is not in the default list: its native backend is a stub
+that never registers.
 
 ## Disable backends with environment variables
 

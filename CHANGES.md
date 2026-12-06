@@ -82,6 +82,18 @@ The sections below list the changes month by month.
   exclusively created, mode 0o600 temporary file, then renamed. `Unix_error` no longer escapes
   `trusted_dir`, `get` or `put`; `get_cache_dir` raises `Framework_error`. Entries written by
   an older version with a group-writable mode (umask 002) are refused and rewritten.
+- `Device.best ()`, and so `Runtime.init_device ()`, ignored `is_gpu`: it took the first CUDA
+  device, else the first OpenCL device even if it was a CPU runtime. On a machine with a HIP,
+  Vulkan or Metal GPU and a CPU-only OpenCL runtime (pocl, for example) it returned the CPU
+  device (#600). It now prefers a GPU (`Device.is_gpu`): the first CUDA device, else the first
+  OpenCL GPU, else the first other GPU in enumeration order; only when there is no GPU does it
+  fall back to the old rule (a CPU OpenCL runtime, then the first device). The rule is exposed
+  as `Device.best_of : Device.t array -> Device.t option`. WebGPU is not added to
+  `Device.default_frameworks`: its native backend is an inert stub that never registers, so
+  there is nothing to enumerate. `Runtime.init_device` still fails with "No GPU device
+  available" when no backend exposes any device; the message is kept because callers may match
+  on it, although CPU backends count as devices. Test: `sarek/core/test/test_device_best.ml`.
+
 - Three tests assumed the host they were written on. They now pass on opam-repository's macOS,
   RISC-V and s390x runners:
   - `sarek/plugins/test/install_consumer.t` ignores the macOS linker's harmless duplicate
@@ -142,8 +154,7 @@ The sections below list the changes month by month.
   Native backend.
   `all_devices ()` now returns every default backend in `Device.default_frameworks` order,
   Native and Interpreter included, so its global device ids differ from the old CUDA+OpenCL list.
-  Not changed: `Device.best` still ignores `is_gpu`. Test:
-  `sarek/core/test/test_runtime_default_discovery.ml` (Native only, no GPU).
+  Test: `sarek/core/test/test_runtime_default_discovery.ml` (Native only, no GPU).
 
 - Release packaging: `spoc` and `sarek` no longer depend on `bisect_ppx` (`with-test`), whose newest
   opam release needs `ppxlib < 0.36` while Sarek needs `ppxlib >= 0.37` and `ocaml >= 5.4`, so

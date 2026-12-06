@@ -69,13 +69,11 @@ each backend is tested is in the [backend matrix](backends.html#how-each-backend
 
 ## Device selection
 
-- **`Device.best` ignores `is_gpu`** ([#600](https://github.com/mathiasbourgoin/Sarek/issues/600)).
-  `Device.best ()` returns the first CUDA device, else the first OpenCL device even if it is a
-  CPU runtime, else the first device enumerated. On a machine with a HIP or Vulkan GPU and a
-  CPU-only OpenCL runtime (pocl, for example), `Device.best ()` and `Runtime.init_device ()`
-  return the OpenCL CPU device. Select the device you want, for example with
-  `Device.by_framework "HIP"`, or restrict the backends with `~frameworks`. WebGPU is not in the
-  default backend list either; see the same issue.
+- **WebGPU is not in the default backend list** ([#600](https://github.com/mathiasbourgoin/Sarek/issues/600)).
+  The native WebGPU backend is an inert stub that never registers, so `Device.init ()` and
+  `Runtime.init_device ()` never return a WebGPU device. The browser runtime of `sarek-web` does
+  not use the device registry. `Runtime.init_device ()` still fails with "No GPU device
+  available" when no backend exposes any device, CPU backends included.
 
 ## Disk cache
 
