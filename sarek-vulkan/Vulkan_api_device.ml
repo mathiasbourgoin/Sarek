@@ -90,6 +90,10 @@ type t = {
           {b Guaranteed positive}: it is [fallback_subgroup_size] rather than
           the driver's zero when the query came back unwritten, so a consumer
           may divide by it. {!subgroup_size_probed} says which it is. *)
+  is_cpu : bool;
+      (** [VkPhysicalDeviceProperties.deviceType] is
+          [VK_PHYSICAL_DEVICE_TYPE_CPU] (lavapipe, SwiftShader): a software
+          rasteriser, not a GPU. See {!is_cpu_device_type}. *)
   subgroup_size_probed : bool;
       (** Whether {!subgroup_size} is a measurement rather than the fallback.
           Both local devices are probed; a [false] here is a test failure, not a
@@ -510,6 +514,11 @@ type extended_properties = {
     [test_vulkan_coopmat_capability] asserts that every local device is PROBED —
     the fallback going live here is a test failure, not a quiet degradation. *)
 let fallback_subgroup_size = 32
+
+(** [VK_PHYSICAL_DEVICE_TYPE_CPU] is 4 ([VkPhysicalDeviceType]); the others are
+    OTHER 0, INTEGRATED_GPU 1, DISCRETE_GPU 2, VIRTUAL_GPU 3. Pure, so the
+    mapping is tested without a device (#628). *)
+let is_cpu_device_type device_type = device_type = 4
 
 (** Whether a device can run the warp shuffles lowered to
     [GL_KHR_shader_subgroup_shuffle]: [supportedOperations] has BASIC (0x1) and
@@ -1252,6 +1261,9 @@ let get idx =
           supports_int8 = want_int8;
           storage_buffer_8bit = want_storage8;
           vulkan_memory_model = want_memory_model;
+          is_cpu =
+            is_cpu_device_type
+              (Unsigned.UInt32.to_int (getf props phys_props_deviceType));
           driver_id = props2.ep_driver_id;
           driver_name = props2.ep_driver_name;
           driver_info = props2.ep_driver_info;
