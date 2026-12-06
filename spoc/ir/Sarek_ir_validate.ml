@@ -18,7 +18,10 @@ let rec assigned_var = function
 let validate_stmt stmt =
   (* Some hand-built IR uses the default ID for several different variables,
      so retain the name alongside the primary ID. *)
-  let shadows name active =
+  let shadows_binding binding active =
+    List.filter (fun active_binding -> active_binding <> binding) active
+  in
+  let shadows_name name active =
     List.filter (fun (_, active_name) -> active_name <> name) active
   in
   let rec check active = function
@@ -38,21 +41,23 @@ let validate_stmt stmt =
     | SBlock body ->
         check active body
     | SFor (v, _, _, _, body) ->
-        check ((v.var_id, v.var_name) :: shadows v.var_name active) body
+        let binding = (v.var_id, v.var_name) in
+        check (binding :: shadows_binding binding active) body
     | SMatch (_, cases) ->
         first_error
           (List.map
              (fun (pattern, body) ->
                let active =
                  match pattern with
-                 | PConstr (_, names) -> List.fold_right shadows names active
+                 | PConstr (_, names) ->
+                     List.fold_right shadows_name names active
                  | PWild -> active
                in
                check active body)
              cases)
     | SLet (v, _, body)
     | SLetMut (v, _, body) ->
-        check (shadows v.var_name active) body
+        check (shadows_binding (v.var_id, v.var_name) active) body
     | SReturn _
     | SExpr _
     | SBarrier
