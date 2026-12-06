@@ -1372,6 +1372,7 @@ let reject_warp_in_helpers (k : kernel) : unit =
     that would have distinguished them, [SNative], now refuses outright. *)
 let generate_with_types ?block
     ~(types : (string * (string * elttype) list) list) (k : kernel) : string =
+  Sarek_ir_validate.validate_kernel_exn k ;
   reject_float64_kernel k ;
   Sarek_ir_codegen.reject_int8_misuse
     ~raise_:(fun reason ->

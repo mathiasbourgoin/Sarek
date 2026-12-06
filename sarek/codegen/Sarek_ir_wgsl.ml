@@ -1636,6 +1636,7 @@ let reject_int8_kernel (k : kernel) : unit =
     pre-backlog-185 behaviour exactly. *)
 let generate_with_types ?block ?(log : string -> unit = fun _ -> ())
     ~(types : (string * (string * elttype) list) list) (k : kernel) : string =
+  Sarek_ir_validate.validate_kernel_exn k ;
   reject_float16_kernel k ;
   reject_coopmat_kernel k ;
   reject_int8_kernel k ;

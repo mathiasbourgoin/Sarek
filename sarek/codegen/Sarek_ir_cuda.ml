@@ -1161,6 +1161,7 @@ let cuda_header_for (k : kernel) =
     that would have distinguished them, [SNative], now refuses outright. *)
 let generate_with_types ?block
     ~(types : (string * (string * elttype) list) list) (k : kernel) : string =
+  Sarek_ir_validate.validate_kernel_exn k ;
   Sarek_ir_codegen.reject_int8_misuse
     ~raise_:(fun reason ->
       Codegen_error.raise_error

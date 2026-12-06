@@ -1363,7 +1363,7 @@ and lower_stmt (state : state) (te : texpr) : Ir.stmt =
           lower_stmt state then_,
           Option.map (lower_stmt state) else_opt )
   | TEFor (var, id, lo, hi, dir, body) ->
-      let v = make_var var id (TPrim TInt32) true in
+      let v = make_var var id (TPrim TInt32) false in
       let ir_dir = match dir with Upto -> Ir.Upto | Downto -> Ir.Downto in
       Ir.SFor
         ( v,
