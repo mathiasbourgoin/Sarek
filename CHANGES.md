@@ -71,6 +71,17 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- Security: the on-disk kernel cache (`$XDG_CACHE_HOME/spoc`, which holds native code that OpenCL
+  and HIP drivers load) is hardened (#587). The cache is refused, with one warning on stderr, and
+  the kernel is compiled as if `SAREK_DISK_CACHE=0` when the `spoc` directory is a symlink, is not
+  owned by the user or is writable by group or others, or when its parent is owned by another user
+  (root excepted) or is writable by group or others without the sticky bit. An entry is read only if
+  `lstat` shows a regular file owned by the user and not writable by group or others, and the
+  opened descriptor is checked again (`fstat`: same device and inode, same rules), so a symlink or
+  a file swapped in between check and open is refused. New entries are written to an
+  exclusively created, mode 0o600 temporary file, then renamed. `Unix_error` no longer escapes
+  `trusted_dir`, `get` or `put`; `get_cache_dir` raises `Framework_error`. Entries written by
+  an older version with a group-writable mode (umask 002) are refused and rewritten.
 - Three tests assumed the host they were written on. They now pass on opam-repository's macOS,
   RISC-V and s390x runners:
   - `sarek/plugins/test/install_consumer.t` ignores the macOS linker's harmless duplicate

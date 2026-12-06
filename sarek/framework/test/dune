@@ -55,3 +55,11 @@
  (libraries spoc_framework_registry spoc.framework alcotest)
  (instrumentation
   (backend bisect_ppx)))
+
+(test
+ (name test_framework_cache_hardening)
+ (package sarek)
+ (modules test_framework_cache_hardening)
+ (libraries spoc_framework_registry spoc.framework alcotest unix)
+ (instrumentation
+  (backend bisect_ppx)))
