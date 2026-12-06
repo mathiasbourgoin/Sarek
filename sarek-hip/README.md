@@ -19,7 +19,7 @@ dune build sarek-hip
 
 In your own project, add `sarek-hip.plugin` to `libraries` and call `Sarek_hip.Hip_plugin.init ()` before `Device.init`. The complete stanza and the other backends' `init` calls are in [Getting Started](../gh-pages/docs/getting_started.md#using-sarek-in-a-dune-project). To restrict a program to HIP, pass `~frameworks:["HIP"]` to the first `Device.init`.
 
-`Device.best ()` prefers CUDA, then OpenCL, then the first device found (`Device.ml:143-149`). On a machine with both OpenCL and HIP, select the HIP device yourself, for example by filtering `Device.init ()` on `framework = "HIP"`.
+`Device.best ()` prefers a GPU: the first CUDA device, else the first OpenCL GPU, else the first other GPU (a HIP GPU next to a CPU-only OpenCL runtime wins). On a machine with both an OpenCL GPU and a HIP GPU it returns the OpenCL one; to get HIP, filter `Device.init ()` on `framework = "HIP"` or use `Device.by_framework "HIP"`.
 
 ## Check what is detected
 
