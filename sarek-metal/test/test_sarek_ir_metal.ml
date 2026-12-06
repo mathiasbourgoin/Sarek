@@ -11,7 +11,12 @@ open Sarek_metal
 open Sarek_ir_types
 
 let st : Sarek_ir_metal.state =
-  {variants = []; arith = Sarek_codegen.Sarek_ir_c_arith.empty ()}
+  {
+    variants = [];
+    arith = Sarek_codegen.Sarek_ir_c_arith.empty ();
+    arrays = [];
+    has_atomic_cas = false;
+  }
 
 let make_var name ty =
   {var_id = 0; var_name = name; var_type = ty; var_mutable = false}
@@ -161,7 +166,7 @@ let test_thread_intrinsics () =
 
 let test_atomics () =
   let buf = Buffer.create 128 in
-  let addr = make_var "counter" TInt32 in
+  let addr = make_var "counter" (TArray (TInt32, Shared)) in
   let value = EConst (CInt32 1l) in
   Sarek_ir_metal.Dispatch.gen_intrinsic
     (Sarek_ir_metal.metal_backend st)
