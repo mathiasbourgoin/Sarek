@@ -402,7 +402,10 @@ let make_ptx_header ?(sm_target = "sm_86") ?(ptx_version = "8.0") () =
       to before. *)
 let generate ?(sm_target = "sm_86") ?(soa_params = []) ?block (k : kernel) :
     string =
-  Sarek_ir_validate.validate_kernel_exn k ;
+  Sarek_ir_codegen.reject_loop_counter_assignments
+    ~raise_:unsupported
+    ~backend:"PTX"
+    k ;
   Sarek_ir_codegen.reject_int8_misuse ~raise_:unsupported ~backend:"PTX" k ;
   Sarek_ir_ptx_coopmat.check_kernel ~sm_target ?block k ;
   (* An 8-bit local scalar becomes a 32-bit register holding the narrowed value

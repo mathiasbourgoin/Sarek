@@ -1,95 +1,96 @@
-
 open Sarek_ir_types
 
 type error =
-  | Assigned_loop_variable of { name : string; id : int }
-
-let error_message = function
-  | Assigned_loop_variable {name; _} ->
-      Printf.sprintf
-        "cannot assign to immutable loop variable '%s'"
-        name
+  | Assigned_loop_variable of {name : string; id : int; context : string}
 
 let rec assigned_var = function
   | LVar v -> Some v
   | LRecordField (root, _) -> assigned_var root
   | LArrayElem _ | LArrayElemExpr _ -> None
 
-let validate_stmt stmt =
-  (* Some hand-built IR uses the default ID for several different variables,
-     so retain the name alongside the primary ID. *)
-  let shadows_binding binding active =
-    List.filter (fun active_binding -> active_binding <> binding) active
+let validate_stmt ?(context = "statement") stmt =
+  let resolves_to v (id, name, _) =
+    name = v.var_name && (v.var_id = 0 || id = 0 || id = v.var_id)
   in
-  let shadows_name name active =
-    List.filter (fun (_, active_name) -> active_name <> name) active
-  in
-  let rec check active = function
+  let rec check bindings = function
     | SAssign (lv, _) -> (
         match assigned_var lv with
-        | Some v when List.mem (v.var_id, v.var_name) active ->
-            Some (Assigned_loop_variable {name = v.var_name; id = v.var_id})
-        | _ -> None)
-    | SSeq stmts ->
-        first_error (List.map (check active) stmts)
+        | Some v -> (
+            match List.find_opt (resolves_to v) bindings with
+            | Some (_, _, true) ->
+                Some
+                  (Assigned_loop_variable
+                     {name = v.var_name; id = v.var_id; context})
+            | Some (_, _, false) -> None
+            | None
+              when List.exists
+                     (fun (_, name, is_loop) -> name = v.var_name && is_loop)
+                     bindings ->
+                (* A reference with an unmatched ID would otherwise fall back
+                   to the source name in some emitters, which can resolve to an
+                   active loop counter. Refuse that ambiguous write as well. *)
+                Some
+                  (Assigned_loop_variable
+                     {name = v.var_name; id = v.var_id; context})
+            | None -> None)
+        | None -> None)
+    | SSeq stmts -> first_error (List.map (check bindings) stmts)
     | SIf (_, then_stmt, else_stmt) ->
         first_error
-          (check active then_stmt
-           :: Option.to_list (Option.map (check active) else_stmt))
-    | SWhile (_, body)
-    | SPragma (_, body)
-    | SBlock body ->
-        check active body
+          (check bindings then_stmt
+          :: Option.to_list (Option.map (check bindings) else_stmt))
+    | SWhile (_, body) | SPragma (_, body) | SBlock body -> check bindings body
     | SFor (v, _, _, _, body) ->
-        let binding = (v.var_id, v.var_name) in
-        check (binding :: shadows_binding binding active) body
+        check ((v.var_id, v.var_name, true) :: bindings) body
     | SMatch (_, cases) ->
         first_error
           (List.map
              (fun (pattern, body) ->
-               let active =
+               let bindings =
                  match pattern with
                  | PConstr (_, names) ->
-                     List.fold_right shadows_name names active
-                 | PWild -> active
+                     List.fold_right
+                       (fun name bindings -> (0, name, false) :: bindings)
+                       names
+                       bindings
+                 | PWild -> bindings
                in
-               check active body)
+               check bindings body)
              cases)
-    | SLet (v, _, body)
-    | SLetMut (v, _, body) ->
-        check (shadows_binding (v.var_id, v.var_name) active) body
-    | SReturn _
-    | SExpr _
-    | SBarrier
-    | SWarpBarrier
-    | SMemFence
-    | SCoopmat _
-    | SEmpty
-    | SNative _ ->
+    | SLet (v, _, body) | SLetMut (v, _, body) ->
+        check ((v.var_id, v.var_name, false) :: bindings) body
+    | SReturn _ | SExpr _ | SBarrier | SWarpBarrier | SMemFence | SCoopmat _
+    | SEmpty | SNative _ ->
         None
   and first_error = function
     | [] -> None
     | Some error :: _ -> Some error
     | None :: rest -> first_error rest
   in
-  match check [] stmt with
-  | None -> Ok ()
-  | Some error -> Error error
+  match check [] stmt with None -> Ok () | Some error -> Error error
 
 let validate_kernel kernel =
-  match validate_stmt kernel.kern_body with
+  match validate_stmt ~context:"kernel body" kernel.kern_body with
   | Error _ as error -> error
   | Ok () ->
       let rec check_helpers = function
         | [] -> Ok ()
         | helper :: rest -> (
-            match validate_stmt helper.hf_body with
+            match
+              validate_stmt
+                ~context:(Printf.sprintf "helper '%s'" helper.hf_name)
+                helper.hf_body
+            with
             | Error _ as error -> error
             | Ok () -> check_helpers rest)
       in
       check_helpers kernel.kern_funcs
 
-let validate_kernel_exn kernel =
-  match validate_kernel kernel with
-  | Ok () -> ()
-  | Error error -> invalid_arg (error_message error)
+let error_message ~kernel_name = function
+  | Assigned_loop_variable {name; id; context} ->
+      Printf.sprintf
+        "kernel '%s' (%s): assignment to immutable loop variable '%s' (id %d)"
+        kernel_name
+        context
+        name
+        id

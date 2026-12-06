@@ -14,7 +14,18 @@ let test_rejects_loop_counter_assignment () =
     "loop counter assignment is rejected"
     true
     (match Sarek_ir_validate.validate_stmt stmt with
-    | Error (Assigned_loop_variable {name = "i"; id = 1}) -> true
+    | Error (Assigned_loop_variable {name = "i"; id = 1; _}) -> true
+    | Ok () | Error _ -> false)
+
+let test_rejects_same_name_unmatched_id () =
+  let i = var 1 "i" in
+  let mismatched_reference = var 9 "i" in
+  let stmt = loop i (SAssign (LVar mismatched_reference, i32 2l)) in
+  Alcotest.(check bool)
+    "same-name assignment with an unmatched ID is rejected"
+    true
+    (match Sarek_ir_validate.validate_stmt stmt with
+    | Error (Assigned_loop_variable {name = "i"; id = 9; _}) -> true
     | Ok () | Error _ -> false)
 
 let test_allows_shadowing_mutable_binding () =
@@ -47,7 +58,7 @@ let test_rejects_outer_counter_assignment_in_nested_loop () =
     "nested loop cannot assign to outer counter"
     true
     (match Sarek_ir_validate.validate_stmt stmt with
-    | Error (Assigned_loop_variable {name = "i"; id = 1}) -> true
+    | Error (Assigned_loop_variable {name = "i"; id = 1; _}) -> true
     | Ok () | Error _ -> false)
 
 let test_rejects_outer_counter_assignment_through_same_name_let () =
@@ -58,8 +69,41 @@ let test_rejects_outer_counter_assignment_through_same_name_let () =
     "same-name let with a different ID does not hide the outer counter"
     true
     (match Sarek_ir_validate.validate_stmt stmt with
-    | Error (Assigned_loop_variable {name = "i"; id = 1}) -> true
+    | Error (Assigned_loop_variable {name = "i"; id = 1; _}) -> true
     | Ok () | Error _ -> false)
+
+let test_rejects_assignment_under_if_and_while () =
+  let i = var 1 "i" in
+  let assign = SAssign (LVar i, i32 2l) in
+  let stmt =
+    loop
+      i
+      (SIf
+         ( EConst (CBool true),
+           SWhile (EConst (CBool false), assign),
+           Some assign ))
+  in
+  Alcotest.(check bool)
+    "assignments under if and while remain visible"
+    true
+    (match Sarek_ir_validate.validate_stmt stmt with
+    | Error (Assigned_loop_variable {name = "i"; id = 1; _}) -> true
+    | Ok () | Error _ -> false)
+
+let test_match_pattern_shadows_loop_name () =
+  let i = var 1 "i" in
+  let pattern_var = var 2 "i" in
+  let stmt =
+    loop
+      i
+      (SMatch
+         ( i32 0l,
+           [(PConstr ("Some", ["i"]), SAssign (LVar pattern_var, i32 2l))] ))
+  in
+  Alcotest.(check bool)
+    "pattern binding shadows the loop counter name"
+    true
+    (Sarek_ir_validate.validate_stmt stmt = Ok ())
 
 let test_validates_helper_bodies () =
   let i = var 1 "i" in
@@ -88,25 +132,50 @@ let test_validates_helper_bodies () =
     "helper loop counter assignment is rejected"
     true
     (match Sarek_ir_validate.validate_kernel kernel with
-    | Error (Assigned_loop_variable {name = "i"; id = 1}) -> true
+    | Error (Assigned_loop_variable {name = "i"; id = 1; _}) -> true
     | Ok () | Error _ -> false)
 
 let () =
-  Alcotest.run "Sarek_ir_validate"
+  Alcotest.run
+    "Sarek_ir_validate"
     [
       ( "loop-counter immutability",
         [
-          Alcotest.test_case "reject assignment" `Quick
+          Alcotest.test_case
+            "reject assignment"
+            `Quick
             test_rejects_loop_counter_assignment;
-          Alcotest.test_case "allow distinct shadow" `Quick
+          Alcotest.test_case
+            "reject same-name unmatched ID"
+            `Quick
+            test_rejects_same_name_unmatched_id;
+          Alcotest.test_case
+            "allow distinct shadow"
+            `Quick
             test_allows_shadowing_mutable_binding;
-          Alcotest.test_case "allow different-ID shadow write" `Quick
+          Alcotest.test_case
+            "allow different-ID shadow write"
+            `Quick
             test_allows_different_id_shadow_assignment;
-          Alcotest.test_case "nested outer assignment" `Quick
+          Alcotest.test_case
+            "nested outer assignment"
+            `Quick
             test_rejects_outer_counter_assignment_in_nested_loop;
-          Alcotest.test_case "same-name let preserves outer identity" `Quick
+          Alcotest.test_case
+            "same-name let preserves outer identity"
+            `Quick
             test_rejects_outer_counter_assignment_through_same_name_let;
-          Alcotest.test_case "validate helper body" `Quick
+          Alcotest.test_case
+            "assignments under if and while"
+            `Quick
+            test_rejects_assignment_under_if_and_while;
+          Alcotest.test_case
+            "match pattern shadowing"
+            `Quick
+            test_match_pattern_shadows_loop_name;
+          Alcotest.test_case
+            "validate helper body"
+            `Quick
             test_validates_helper_bodies;
         ] );
     ]
