@@ -820,6 +820,128 @@ let mixed_shared_plain_atomic_kernel () =
     [DShared ("sh", TInt32, Some (EConst (CInt32 16l)))]
     body
 
+let make_atomic_global_fetch_kernel ~name ~intrinsic_name =
+  let ctrl = make_var "ctrl" (TVec TInt32) in
+  let out = make_var "out" (TVec TInt32) in
+  let idx = make_var "idx" TInt32 in
+  let before = make_var "before" TInt32 in
+  let old = make_var "old" TInt32 in
+  let c0 = EConst (CInt32 0l) in
+  let c1 = EConst (CInt32 1l) in
+  let c2 = EConst (CInt32 2l) in
+  let atomic = EIntrinsic ([], intrinsic_name, [EVar ctrl; c0; c1]) in
+  let body =
+    SLet
+      ( idx,
+        EIntrinsic ([], "global_thread_id", []),
+        SLet
+          ( before,
+            EArrayRead ("ctrl", c1),
+            SLet
+              ( old,
+                atomic,
+                SSeq
+                  [
+                    SAssign (LArrayElem ("ctrl", c2), EVar before);
+                    SAssign (LArrayElem ("out", EVar idx), EVar old);
+                  ] ) ) )
+  in
+  empty_kernel
+    name
+    [
+      DParam (ctrl, Some {arr_elttype = TInt32; arr_memspace = Global});
+      DParam (out, Some {arr_elttype = TInt32; arr_memspace = Global});
+    ]
+    []
+    body
+
+let make_atomic_shared_fetch_kernel ~name ~intrinsic_name =
+  let out = make_var "out" (TVec TInt32) in
+  let sh = make_var "sh" (TArray (TInt32, Shared)) in
+  let idx = make_var "idx" TInt32 in
+  let before = make_var "before" TInt32 in
+  let old = make_var "old" TInt32 in
+  let c1 = EConst (CInt32 1l) in
+  let c2 = EConst (CInt32 2l) in
+  let atomic = EIntrinsic ([], intrinsic_name, [EVar sh; EVar idx; c1]) in
+  let body =
+    SLet
+      ( idx,
+        EIntrinsic ([], "global_thread_id", []),
+        SLet
+          ( before,
+            EArrayRead ("sh", c1),
+            SLet
+              ( old,
+                atomic,
+                SSeq
+                  [
+                    SAssign (LArrayElem ("sh", c2), EVar before);
+                    SAssign (LArrayElem ("out", EVar idx), EVar old);
+                  ] ) ) )
+  in
+  empty_kernel
+    name
+    [DParam (out, Some {arr_elttype = TInt32; arr_memspace = Global})]
+    [DShared ("sh", TInt32, Some (EConst (CInt32 16l)))]
+    body
+
+let make_atomic_global_cas_kernel () =
+  let ctrl = make_var "ctrl" (TVec TInt32) in
+  let out = make_var "out" (TVec TInt32) in
+  let idx = make_var "idx" TInt32 in
+  let old = make_var "old" TInt32 in
+  let zero = EConst (CInt32 0l) in
+  let compare = EConst (CInt32 7l) in
+  let replacement = EConst (CInt32 9l) in
+  let cas =
+    EIntrinsic
+      ([], "atomic_cas_global_int32", [EVar ctrl; zero; compare; replacement])
+  in
+  let body =
+    SLet
+      ( idx,
+        EIntrinsic ([], "global_thread_id", []),
+        SLet (old, cas, SAssign (LArrayElem ("out", EVar idx), EVar old)) )
+  in
+  empty_kernel
+    "atomic_cas_global_metal"
+    [
+      DParam (ctrl, Some {arr_elttype = TInt32; arr_memspace = Global});
+      DParam (out, Some {arr_elttype = TInt32; arr_memspace = Global});
+    ]
+    []
+    body
+
+let make_atomic_shared_cas_kernel () =
+  let sh = make_var "sh" (TArray (TInt32, Shared)) in
+  let out = make_var "out" (TVec TInt32) in
+  let idx = make_var "idx" TInt32 in
+  let old = make_var "old" TInt32 in
+  let zero = EConst (CInt32 0l) in
+  let compare = EConst (CInt32 7l) in
+  let replacement = EConst (CInt32 9l) in
+  let cas =
+    EIntrinsic ([], "atomic_cas_int32", [EVar sh; zero; compare; replacement])
+  in
+  let body =
+    SLet
+      ( idx,
+        EIntrinsic ([], "global_thread_id", []),
+        SLet (old, cas, SAssign (LArrayElem ("out", EVar idx), EVar old)) )
+  in
+  empty_kernel
+    "atomic_cas_shared_metal"
+    [DParam (out, Some {arr_elttype = TInt32; arr_memspace = Global})]
+    [DShared ("sh", TInt32, Some (EConst (CInt32 16l)))]
+    body
+
+let atomic_cas_kernels () =
+  [
+    ("atomic_cas_global_metal", make_atomic_global_cas_kernel ());
+    ("atomic_cas_shared_metal", make_atomic_shared_cas_kernel ());
+  ]
+
 (** {1 Backend Adapter Type} *)
 
 type backend = {
@@ -2437,6 +2559,42 @@ let () =
     \  out[idx] = t1;\n\
      }\n\n"
 
+let atomic_fetch_kernels () =
+  [
+    ( "atomic_and_global_metal",
+      make_atomic_global_fetch_kernel
+        ~name:"atomic_and_global_metal"
+        ~intrinsic_name:"atomic_and_global_int32" );
+    ( "atomic_and_shared_metal",
+      make_atomic_shared_fetch_kernel
+        ~name:"atomic_and_shared_metal"
+        ~intrinsic_name:"atomic_and_int32" );
+    ( "atomic_or_global_metal",
+      make_atomic_global_fetch_kernel
+        ~name:"atomic_or_global_metal"
+        ~intrinsic_name:"atomic_or_global_int32" );
+    ( "atomic_or_shared_metal",
+      make_atomic_shared_fetch_kernel
+        ~name:"atomic_or_shared_metal"
+        ~intrinsic_name:"atomic_or_int32" );
+    ( "atomic_xor_global_metal",
+      make_atomic_global_fetch_kernel
+        ~name:"atomic_xor_global_metal"
+        ~intrinsic_name:"atomic_xor_global_int32" );
+    ( "atomic_xor_shared_metal",
+      make_atomic_shared_fetch_kernel
+        ~name:"atomic_xor_shared_metal"
+        ~intrinsic_name:"atomic_xor_int32" );
+    ( "atomic_exch_global_metal",
+      make_atomic_global_fetch_kernel
+        ~name:"atomic_exch_global_metal"
+        ~intrinsic_name:"atomic_exch_global_int32" );
+    ( "atomic_exch_shared_metal",
+      make_atomic_shared_fetch_kernel
+        ~name:"atomic_exch_shared_metal"
+        ~intrinsic_name:"atomic_exch_int32" );
+  ]
+
 let metal_only_kernels () =
   [
     ("float32_cbrt_path", float32_cbrt_path_kernel ());
@@ -2452,6 +2610,7 @@ let metal_only_kernels () =
     ("atomic_max_shared_metal", atomic_max_shared_metal_kernel ());
     ("mixed_shared_plain_atomic", mixed_shared_plain_atomic_kernel ());
   ]
+  @ atomic_fetch_kernels () @ atomic_cas_kernels ()
 
 let metal_only_tests () =
   List.map
@@ -3176,6 +3335,292 @@ let metal_contraction_pragma_coverage () =
         Alcotest.fail
           "no metal golden kernels were found, so the contraction-pragma check \
            above asserted nothing")
+
+let () =
+  register_golden
+    "metal"
+    "atomic_and_global_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+kernel void atomic_and_global_metal(device int* ctrl [[buffer(0)]], constant int &sarek_ctrl_length [[buffer(1)]], device int* out [[buffer(2)]], constant int &sarek_out_length [[buffer(3)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  int idx = ((int)__metal_gid.x);
+  int before = ctrl[1];
+  int old = atomic_fetch_and_explicit((volatile device atomic_int*)&ctrl[0], 1, memory_order_relaxed);
+  ctrl[2] = before;
+  out[idx] = old;
+}
+
+|metal} ;
+  register_golden
+    "metal"
+    "atomic_and_shared_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+kernel void atomic_and_shared_metal(device int* out [[buffer(0)]], constant int &sarek_out_length [[buffer(1)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  threadgroup int sh[16];
+  int idx = ((int)__metal_gid.x);
+  int before = sh[1];
+  int old = atomic_fetch_and_explicit((volatile threadgroup atomic_int*)&sh[idx], 1, memory_order_relaxed);
+  sh[2] = before;
+  out[idx] = old;
+}
+
+|metal} ;
+  register_golden
+    "metal"
+    "atomic_or_global_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+kernel void atomic_or_global_metal(device int* ctrl [[buffer(0)]], constant int &sarek_ctrl_length [[buffer(1)]], device int* out [[buffer(2)]], constant int &sarek_out_length [[buffer(3)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  int idx = ((int)__metal_gid.x);
+  int before = ctrl[1];
+  int old = atomic_fetch_or_explicit((volatile device atomic_int*)&ctrl[0], 1, memory_order_relaxed);
+  ctrl[2] = before;
+  out[idx] = old;
+}
+
+|metal} ;
+  register_golden
+    "metal"
+    "atomic_or_shared_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+kernel void atomic_or_shared_metal(device int* out [[buffer(0)]], constant int &sarek_out_length [[buffer(1)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  threadgroup int sh[16];
+  int idx = ((int)__metal_gid.x);
+  int before = sh[1];
+  int old = atomic_fetch_or_explicit((volatile threadgroup atomic_int*)&sh[idx], 1, memory_order_relaxed);
+  sh[2] = before;
+  out[idx] = old;
+}
+
+|metal} ;
+  register_golden
+    "metal"
+    "atomic_xor_global_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+kernel void atomic_xor_global_metal(device int* ctrl [[buffer(0)]], constant int &sarek_ctrl_length [[buffer(1)]], device int* out [[buffer(2)]], constant int &sarek_out_length [[buffer(3)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  int idx = ((int)__metal_gid.x);
+  int before = ctrl[1];
+  int old = atomic_fetch_xor_explicit((volatile device atomic_int*)&ctrl[0], 1, memory_order_relaxed);
+  ctrl[2] = before;
+  out[idx] = old;
+}
+
+|metal} ;
+  register_golden
+    "metal"
+    "atomic_xor_shared_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+kernel void atomic_xor_shared_metal(device int* out [[buffer(0)]], constant int &sarek_out_length [[buffer(1)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  threadgroup int sh[16];
+  int idx = ((int)__metal_gid.x);
+  int before = sh[1];
+  int old = atomic_fetch_xor_explicit((volatile threadgroup atomic_int*)&sh[idx], 1, memory_order_relaxed);
+  sh[2] = before;
+  out[idx] = old;
+}
+
+|metal} ;
+  register_golden
+    "metal"
+    "atomic_exch_global_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+kernel void atomic_exch_global_metal(device int* ctrl [[buffer(0)]], constant int &sarek_ctrl_length [[buffer(1)]], device int* out [[buffer(2)]], constant int &sarek_out_length [[buffer(3)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  int idx = ((int)__metal_gid.x);
+  int before = ctrl[1];
+  int old = atomic_exchange_explicit((volatile device atomic_int*)&ctrl[0], 1, memory_order_relaxed);
+  ctrl[2] = before;
+  out[idx] = old;
+}
+
+|metal} ;
+  register_golden
+    "metal"
+    "atomic_exch_shared_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+kernel void atomic_exch_shared_metal(device int* out [[buffer(0)]], constant int &sarek_out_length [[buffer(1)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  threadgroup int sh[16];
+  int idx = ((int)__metal_gid.x);
+  int before = sh[1];
+  int old = atomic_exchange_explicit((volatile threadgroup atomic_int*)&sh[idx], 1, memory_order_relaxed);
+  sh[2] = before;
+  out[idx] = old;
+}
+
+|metal} ;
+
+  register_golden
+    "metal"
+    "atomic_cas_global_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+
+inline int sarek_atomic_cas_device(
+volatile device atomic_int* address,
+int compare,
+int replacement) {
+  int expected = compare;
+  while (!atomic_compare_exchange_weak_explicit(
+  address,
+  &expected,
+  replacement,
+  memory_order_relaxed,
+  memory_order_relaxed)) {
+    if (expected != compare) {
+      break;
+    }
+  }
+  return expected;
+}
+
+inline int sarek_atomic_cas_threadgroup(
+volatile threadgroup atomic_int* address,
+int compare,
+int replacement) {
+  int expected = compare;
+  while (!atomic_compare_exchange_weak_explicit(
+  address,
+  &expected,
+  replacement,
+  memory_order_relaxed,
+  memory_order_relaxed)) {
+    if (expected != compare) {
+      break;
+    }
+  }
+  return expected;
+}
+kernel void atomic_cas_global_metal(device int* ctrl [[buffer(0)]], constant int &sarek_ctrl_length [[buffer(1)]], device int* out [[buffer(2)]], constant int &sarek_out_length [[buffer(3)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  int idx = ((int)__metal_gid.x);
+  int old = sarek_atomic_cas_device((volatile device atomic_int*)&ctrl[0], 7, 9);
+  out[idx] = old;
+}
+
+|metal} ;
+  register_golden
+    "metal"
+    "atomic_cas_shared_metal"
+    {metal|#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+
+
+inline int sarek_atomic_cas_device(
+volatile device atomic_int* address,
+int compare,
+int replacement) {
+  int expected = compare;
+  while (!atomic_compare_exchange_weak_explicit(
+  address,
+  &expected,
+  replacement,
+  memory_order_relaxed,
+  memory_order_relaxed)) {
+    if (expected != compare) {
+      break;
+    }
+  }
+  return expected;
+}
+
+inline int sarek_atomic_cas_threadgroup(
+volatile threadgroup atomic_int* address,
+int compare,
+int replacement) {
+  int expected = compare;
+  while (!atomic_compare_exchange_weak_explicit(
+  address,
+  &expected,
+  replacement,
+  memory_order_relaxed,
+  memory_order_relaxed)) {
+    if (expected != compare) {
+      break;
+    }
+  }
+  return expected;
+}
+kernel void atomic_cas_shared_metal(device int* out [[buffer(0)]], constant int &sarek_out_length [[buffer(1)]],
+uint3 __metal_gid [[thread_position_in_grid]],
+uint3 __metal_tid [[thread_position_in_threadgroup]],
+uint3 __metal_bid [[threadgroup_position_in_grid]],
+uint3 __metal_tpg [[threads_per_threadgroup]],
+uint3 __metal_num_groups [[threadgroups_per_grid]]) {
+  threadgroup int sh[16];
+  int idx = ((int)__metal_gid.x);
+  int old = sarek_atomic_cas_threadgroup((volatile threadgroup atomic_int*)&sh[0], 7, 9);
+  out[idx] = old;
+}
+
+|metal}
 
 let () =
   Alcotest.run

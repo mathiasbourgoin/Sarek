@@ -32,6 +32,52 @@ module C_arith = Sarek_ir_c_arith
 let bad_arity n e g =
   Codegen_error.raise_error (Codegen_error.invalid_arg_count n e g)
 
+let array_info_of_type = function
+  | TVec elt -> Some {arr_elttype = elt; arr_memspace = Global}
+  | TArray (elt, memspace) -> Some {arr_elttype = elt; arr_memspace = memspace}
+  | _ -> None
+
+let array_info_of_var ?init (v : var) =
+  let info =
+    match init with
+    | Some (EArrayCreate (elt, _, memspace)) ->
+        Some {arr_elttype = elt; arr_memspace = memspace}
+    | _ -> array_info_of_type v.var_type
+  in
+  Option.map (fun info -> (v.var_name, info)) info
+
+let array_infos_of_decl = function
+  | DParam (v, Some info) -> [(v.var_name, info)]
+  | DParam (v, None) | DLocal (v, None) -> Option.to_list (array_info_of_var v)
+  | DLocal (v, Some init) -> Option.to_list (array_info_of_var ~init v)
+  | DShared (name, elt, _) ->
+      [(name, {arr_elttype = elt; arr_memspace = Shared})]
+
+let rec array_infos_in_stmt = function
+  | SSeq stmts -> List.concat_map array_infos_in_stmt stmts
+  | SIf (_, yes, None) -> array_infos_in_stmt yes
+  | SIf (_, yes, Some no) -> array_infos_in_stmt yes @ array_infos_in_stmt no
+  | SWhile (_, body) | SFor (_, _, _, _, body) | SPragma (_, body) | SBlock body
+    ->
+      array_infos_in_stmt body
+  | SMatch (_, cases) ->
+      List.concat_map (fun (_, body) -> array_infos_in_stmt body) cases
+  | SLet (v, init, body) | SLetMut (v, init, body) ->
+      Option.to_list (array_info_of_var ~init v) @ array_infos_in_stmt body
+  | _ -> []
+
+let array_info_for_expr arrays expr =
+  let rec find = function
+    | EVar v -> (
+        match List.assoc_opt v.var_name arrays with
+        | Some info -> Some info
+        | None -> array_info_of_type v.var_type)
+    | EArrayRead (name, _) -> List.assoc_opt name arrays
+    | EArrayReadExpr (base, _) -> find base
+    | _ -> None
+  in
+  find expr
+
 (** Everything one run of {!generate_with_types} needs to know that is not
     reachable from the IR node it is currently emitting. It is a VALUE threaded
     through the emit functions, not module state, and that is the whole point of
@@ -44,16 +90,16 @@ let bad_arity n e g =
     be re-derived at each use site; it is carried here because that is where the
     ref it replaces was read from.
 
-    It is the ONLY field. A mid-refactor draft also carried the framework tag,
-    threaded in as [?framework] so a caller could pick the registry spelling;
-    that was dropped once it was clear every caller passed this backend its own
-    name. The record survives the shrink deliberately — a one-field record is
-    the honest shape for "one run's state", and the next thing that needs
-    threading has somewhere to go. *)
+    It carries the kernel's variant metadata, arithmetic environment, array
+    address-space metadata, and whether the kernel needs the CAS helper. A
+    mid-refactor draft also carried the framework tag, threaded in as
+    [?framework] so a caller could pick the registry spelling; that was dropped
+    once it was clear every caller passed this backend its own name. *)
 type state = {
   variants : (string * (string * elttype list) list) list;
   arith : Sarek_ir_c_arith.env;
-      (** operand types for wrapping signed arithmetic (Sarek_ir_c_arith) *)
+  arrays : (string * array_info) list;
+  has_atomic_cas : bool;
 }
 
 (** The state for emitting [k]. *)
@@ -61,7 +107,47 @@ let state ?records (k : kernel) : state =
   {
     variants = k.kern_variants;
     arith = Sarek_ir_c_arith.env_of_kernel ?records k;
+    (* Body bindings first, so a local array takes precedence over a
+       same-named parameter or declaration. *)
+    arrays =
+      List.rev (array_infos_in_stmt k.kern_body)
+      @ List.concat_map array_infos_of_decl k.kern_locals
+      @ List.concat_map array_infos_of_decl k.kern_params;
+    has_atomic_cas =
+      List.exists
+        (fun name -> Sarek_ir_analysis.kernel_uses_intrinsic name k)
+        ["atomic_cas"; "atomic_cas_int32"; "atomic_cas_global_int32"];
   }
+
+(** Resolve the array being atomically accessed. The 2-argument primitive passes
+    an [EArrayRead] as its first operand; the 3- and 4-argument forms pass the
+    array and index separately. Address space comes from the IR type or the
+    declaration metadata, never from the intrinsic's name. *)
+let metal_atomic_prefix st opname args =
+  let info =
+    match args with
+    | array :: _ -> array_info_for_expr st.arrays array
+    | [] -> None
+  in
+  match info with
+  | None ->
+      Codegen_error.raise_error
+        (Codegen_error.unsupported_construct
+           opname
+           "cannot determine the atomic array's element type and memory space")
+  | Some {arr_elttype; _} when arr_elttype <> TInt32 ->
+      Codegen_error.raise_error
+        (Codegen_error.unsupported_construct
+           opname
+           "Metal currently supports atomic operations only on int32 arrays")
+  | Some {arr_memspace = Global; _} -> "(volatile device atomic_int*)&"
+  | Some {arr_memspace = Shared; _} -> "(volatile threadgroup atomic_int*)&"
+  | Some {arr_memspace = Local; _} ->
+      Codegen_error.raise_error
+        (Codegen_error.unsupported_construct
+           opname
+           "Metal atomics require device or threadgroup memory; Local arrays \
+            are not supported")
 
 (** {1 Type Mapping} *)
 
@@ -465,6 +551,48 @@ and gen_metal_polyfill st buf name args =
            (Printf.sprintf "%s (wrong arity for Metal polyfill)" name))
 
 and metal_backend st =
+  let emit_atomic buf ~callee ~opname ~suffix ~expected ~allow_array args =
+    let prefix = metal_atomic_prefix st opname args in
+    Dispatch.emit_atomic
+      ~gen_expr:(gen_expr st)
+      ~invalid_arg_count:bad_arity
+      buf
+      ~callee
+      ~prefix
+      ~suffix
+      ~opname
+      ~expected
+      ~allow_array
+      args
+  in
+  let emit_atomic_cas buf ~opname args =
+    match args with
+    | [array; index; compare; replacement] ->
+        let prefix = metal_atomic_prefix st opname args in
+        let helper =
+          match prefix with
+          | "(volatile device atomic_int*)&" -> "sarek_atomic_cas_device"
+          | "(volatile threadgroup atomic_int*)&" ->
+              "sarek_atomic_cas_threadgroup"
+          | _ ->
+              Codegen_error.raise_error
+                (Codegen_error.unsupported_construct
+                   opname
+                   "unsupported address space for Metal compare-and-exchange")
+        in
+        Buffer.add_string buf helper ;
+        Buffer.add_char buf '(' ;
+        Buffer.add_string buf prefix ;
+        gen_expr st buf array ;
+        Buffer.add_char buf '[' ;
+        gen_index st buf index ;
+        Buffer.add_string buf "], " ;
+        gen_expr st buf compare ;
+        Buffer.add_string buf ", " ;
+        gen_expr st buf replacement ;
+        Buffer.add_char buf ')'
+    | _ -> bad_arity opname 4 (List.length args)
+  in
   {
     Dispatch.framework = (fun () -> "Metal");
     gen_expr = gen_expr st;
@@ -508,126 +636,69 @@ and metal_backend st =
                 Buffer.add_string
                   buf
                   "threadgroup_barrier(mem_flags::mem_threadgroup)")
-        | "atomic_add" | "atomic_add_int32" ->
+        (* The two-argument forms take an indexed element (EArrayRead), while
+           the _int32 forms take (array, index, value). In both cases the
+           address space and element width are resolved from the operand. *)
+        | "atomic_add" | "atomic_sub" | "atomic_min" | "atomic_max"
+        | "atomic_and" | "atomic_or" | "atomic_xor" | "atomic_exch" ->
+            let callee =
+              match name with
+              | "atomic_add" -> "atomic_fetch_add_explicit"
+              | "atomic_sub" -> "atomic_fetch_sub_explicit"
+              | "atomic_min" -> "atomic_fetch_min_explicit"
+              | "atomic_max" -> "atomic_fetch_max_explicit"
+              | "atomic_and" -> "atomic_fetch_and_explicit"
+              | "atomic_or" -> "atomic_fetch_or_explicit"
+              | "atomic_xor" -> "atomic_fetch_xor_explicit"
+              | "atomic_exch" -> "atomic_exchange_explicit"
+              | _ -> assert false
+            in
             Some
               (fun buf args ->
-                Dispatch.emit_atomic
-                  ~gen_expr:(gen_expr st)
-                  ~invalid_arg_count:bad_arity
+                emit_atomic
                   buf
-                  ~callee:"atomic_fetch_add_explicit"
-                  ~prefix:"(volatile threadgroup atomic_int*)&"
+                  ~callee
+                  ~opname:name
                   ~suffix:", memory_order_relaxed)"
-                  ~opname:"atomic_add"
+                  ~expected:2
+                  ~allow_array:(String.equal name "atomic_add")
+                  args)
+        | "atomic_add_int32" | "atomic_add_global_int32" | "atomic_sub_int32"
+        | "atomic_min_int32" | "atomic_max_int32" | "atomic_and_int32"
+        | "atomic_and_global_int32" | "atomic_or_int32"
+        | "atomic_or_global_int32" | "atomic_xor_int32"
+        | "atomic_xor_global_int32" | "atomic_exch_int32"
+        | "atomic_exch_global_int32" | "atomic_xchg_global_int32" ->
+            let callee =
+              match name with
+              | "atomic_add_int32" | "atomic_add_global_int32" ->
+                  "atomic_fetch_add_explicit"
+              | "atomic_sub_int32" -> "atomic_fetch_sub_explicit"
+              | "atomic_min_int32" -> "atomic_fetch_min_explicit"
+              | "atomic_max_int32" -> "atomic_fetch_max_explicit"
+              | "atomic_and_int32" | "atomic_and_global_int32" ->
+                  "atomic_fetch_and_explicit"
+              | "atomic_or_int32" | "atomic_or_global_int32" ->
+                  "atomic_fetch_or_explicit"
+              | "atomic_xor_int32" | "atomic_xor_global_int32" ->
+                  "atomic_fetch_xor_explicit"
+              | "atomic_exch_int32" | "atomic_exch_global_int32"
+              | "atomic_xchg_global_int32" ->
+                  "atomic_exchange_explicit"
+              | _ -> assert false
+            in
+            Some
+              (fun buf args ->
+                emit_atomic
+                  buf
+                  ~callee
+                  ~opname:name
+                  ~suffix:", memory_order_relaxed)"
                   ~expected:2
                   ~allow_array:true
                   args)
-        | "atomic_add_global_int32" ->
-            Some
-              (fun buf args ->
-                Dispatch.emit_atomic
-                  ~gen_expr:(gen_expr st)
-                  ~invalid_arg_count:bad_arity
-                  buf
-                  ~callee:"atomic_fetch_add_explicit"
-                  ~prefix:"(volatile device atomic_int*)&"
-                  ~suffix:", memory_order_relaxed)"
-                  ~opname:"atomic_add_global"
-                  ~expected:2
-                  ~allow_array:true
-                  args)
-        | "atomic_sub" ->
-            Some
-              (fun buf args ->
-                Dispatch.emit_atomic
-                  ~gen_expr:(gen_expr st)
-                  ~invalid_arg_count:bad_arity
-                  buf
-                  ~callee:"atomic_fetch_sub_explicit"
-                  ~prefix:"(volatile device atomic_int*)&"
-                  ~suffix:", memory_order_relaxed)"
-                  ~opname:"atomic_sub"
-                  ~expected:2
-                  ~allow_array:false
-                  args)
-        | "atomic_min" ->
-            Some
-              (fun buf args ->
-                Dispatch.emit_atomic
-                  ~gen_expr:(gen_expr st)
-                  ~invalid_arg_count:bad_arity
-                  buf
-                  ~callee:"atomic_fetch_min_explicit"
-                  ~prefix:"(volatile device atomic_int*)&"
-                  ~suffix:", memory_order_relaxed)"
-                  ~opname:"atomic_min"
-                  ~expected:2
-                  ~allow_array:false
-                  args)
-        | "atomic_max" ->
-            Some
-              (fun buf args ->
-                Dispatch.emit_atomic
-                  ~gen_expr:(gen_expr st)
-                  ~invalid_arg_count:bad_arity
-                  buf
-                  ~callee:"atomic_fetch_max_explicit"
-                  ~prefix:"(volatile device atomic_int*)&"
-                  ~suffix:", memory_order_relaxed)"
-                  ~opname:"atomic_max"
-                  ~expected:2
-                  ~allow_array:false
-                  args)
-        (* The threadgroup variants, the [atomic_add_int32] pair of the
-           threadgroup [atomic_add] above (#561). MSL has no [atomic_sub],
-           [atomic_min] or [atomic_max]; the MSL spellings are
-           [atomic_fetch_{sub,min,max}_explicit], which take a pointer to an
-           [atomic_int] in the SAME address space as the operand, plus a memory
-           order. Shared arrays reach these through the 3-argument array form
-           and are declared plain (the [atomic_add] story, #545), so the cast
-           at the call site is what makes them atomic. *)
-        | "atomic_sub_int32" ->
-            Some
-              (fun buf args ->
-                Dispatch.emit_atomic
-                  ~gen_expr:(gen_expr st)
-                  ~invalid_arg_count:bad_arity
-                  buf
-                  ~callee:"atomic_fetch_sub_explicit"
-                  ~prefix:"(volatile threadgroup atomic_int*)&"
-                  ~suffix:", memory_order_relaxed)"
-                  ~opname:"atomic_sub_int32"
-                  ~expected:2
-                  ~allow_array:true
-                  args)
-        | "atomic_min_int32" ->
-            Some
-              (fun buf args ->
-                Dispatch.emit_atomic
-                  ~gen_expr:(gen_expr st)
-                  ~invalid_arg_count:bad_arity
-                  buf
-                  ~callee:"atomic_fetch_min_explicit"
-                  ~prefix:"(volatile threadgroup atomic_int*)&"
-                  ~suffix:", memory_order_relaxed)"
-                  ~opname:"atomic_min_int32"
-                  ~expected:2
-                  ~allow_array:true
-                  args)
-        | "atomic_max_int32" ->
-            Some
-              (fun buf args ->
-                Dispatch.emit_atomic
-                  ~gen_expr:(gen_expr st)
-                  ~invalid_arg_count:bad_arity
-                  buf
-                  ~callee:"atomic_fetch_max_explicit"
-                  ~prefix:"(volatile threadgroup atomic_int*)&"
-                  ~suffix:", memory_order_relaxed)"
-                  ~opname:"atomic_max_int32"
-                  ~expected:2
-                  ~allow_array:true
-                  args)
+        | "atomic_cas" | "atomic_cas_int32" | "atomic_cas_global_int32" ->
+            Some (fun buf args -> emit_atomic_cas buf ~opname:name args)
         | _ -> None);
   }
 
@@ -1082,7 +1153,16 @@ let gen_local st buf indent = function
 
 (** Generate a helper function (Metal device function) *)
 let gen_helper_func st buf (hf : helper_func) =
-  let st = {st with arith = C_arith.for_helper st.arith hf} in
+  let st =
+    {
+      st with
+      arith = C_arith.for_helper st.arith hf;
+      arrays =
+        List.rev (array_infos_in_stmt hf.hf_body)
+        @ List.filter_map array_info_of_var hf.hf_params
+        @ st.arrays;
+    }
+  in
   (* In Metal, helper functions don't need any special decoration *)
   Buffer.add_string buf (metal_type_of_elttype hf.hf_ret_type) ;
   Buffer.add_char buf ' ' ;
@@ -1203,6 +1283,45 @@ let reject_float64_kernel =
     not a tuning choice. *)
 let metal_fp_contract_pragma = "#pragma METAL fp contract(off)\n"
 
+let metal_atomic_cas_helpers =
+  {|
+inline int sarek_atomic_cas_device(
+    volatile device atomic_int* address,
+    int compare,
+    int replacement) {
+  int expected = compare;
+  while (!atomic_compare_exchange_weak_explicit(
+      address,
+      &expected,
+      replacement,
+      memory_order_relaxed,
+      memory_order_relaxed)) {
+    if (expected != compare) {
+      break;
+    }
+  }
+  return expected;
+}
+
+inline int sarek_atomic_cas_threadgroup(
+    volatile threadgroup atomic_int* address,
+    int compare,
+    int replacement) {
+  int expected = compare;
+  while (!atomic_compare_exchange_weak_explicit(
+      address,
+      &expected,
+      replacement,
+      memory_order_relaxed,
+      memory_order_relaxed)) {
+    if (expected != compare) {
+      break;
+    }
+  }
+  return expected;
+}
+|}
+
 (** Refuse a warp operation inside a user helper function: the Metal lane and
     SIMD-group width are kernel-entry attributes that a helper cannot read, and
     a located refusal here beats a Metal compiler error on an undeclared
@@ -1269,6 +1388,8 @@ let generate_with_types ?block
   Buffer.add_string buf "using namespace metal;\n" ;
   Buffer.add_string buf metal_fp_contract_pragma ;
   Buffer.add_string buf "\n" ;
+
+  if st.has_atomic_cas then Buffer.add_string buf metal_atomic_cas_helpers ;
 
   (* Record and variant type definitions, ordered TOGETHER in one pass: a
      variant with a record payload and a record with a variant-typed field are
