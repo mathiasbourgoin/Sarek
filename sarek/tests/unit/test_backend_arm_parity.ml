@@ -76,17 +76,26 @@ let make_var name ty =
    indices so the body introduces no second intrinsic that could mask the one
    under test. Same shape as test_intrinsic_fallback_all.ml. *)
 let kernel_calling ~name ~arity =
-  let a = make_var "a" (TVec TFloat32) in
-  let c = make_var "c" (TVec TFloat32) in
-  let arg = EArrayRead ("a", EConst (CInt32 0l)) in
-  let args = List.init arity (fun _ -> arg) in
+  let is_atomic = String.starts_with ~prefix:"atomic_" name in
+  let elt = if is_atomic then TInt32 else TFloat32 in
+  let a = make_var "a" (TVec elt) in
+  let c = make_var "c" (TVec elt) in
+  let zero = EConst (CInt32 0l) in
+  let value = if is_atomic then EConst (CInt32 1l) else EArrayRead ("a", zero) in
+  let args =
+    if not is_atomic then List.init arity (fun _ -> value)
+    else if arity = 2 then [EArrayRead ("a", zero); value]
+    else if arity = 3 then [EVar a; zero; value]
+    else if arity = 4 then [EVar a; zero; value; EConst (CInt32 2l)]
+    else List.init arity (fun _ -> value)
+  in
   {
     default_kernel with
     kern_name = "arm_parity_probe";
     kern_params =
       [
-        DParam (a, Some {arr_elttype = TFloat32; arr_memspace = Global});
-        DParam (c, Some {arr_elttype = TFloat32; arr_memspace = Global});
+        DParam (a, Some {arr_elttype = elt; arr_memspace = Global});
+        DParam (c, Some {arr_elttype = elt; arr_memspace = Global});
       ];
     kern_body =
       SAssign (LArrayElem ("c", EConst (CInt32 0l)), EIntrinsic ([], name, args));
@@ -192,6 +201,26 @@ let names : (string * int * verdict list) list =
     ("atomic_sub_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
     ("atomic_min_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
     ("atomic_max_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    (* #579 adds the bitwise and exchange families to Metal. Suffix forms
+       infer device/threadgroup space from the array; global aliases use the
+       same array metadata. CAS returns the observed old value via an MSL
+       compare-exchange retry loop. *)
+    ("atomic_and", 2, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_and_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_and_global_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_or", 2, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_or_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_or_global_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_xor", 2, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_xor_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_xor_global_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_exch", 2, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_exch_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_exch_global_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_xchg_global_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_cas", 4, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_cas_int32", 4, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ("atomic_cas_global_int32", 4, [Unknown; Unknown; Emitted; Unknown; Unknown]);
   ]
 
 let observed name arity =
@@ -264,7 +293,7 @@ let test_arity_guard (name, wrong_arity, handling) () =
 let test_row_count () =
   Alcotest.(check int)
     "intrinsic rows covered (update deliberately when adding an arm)"
-    43
+    59
     (List.length names)
 
 let () =
