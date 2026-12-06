@@ -81,7 +81,9 @@ let kernel_calling ~name ~arity =
   let a = make_var "a" (TVec elt) in
   let c = make_var "c" (TVec elt) in
   let zero = EConst (CInt32 0l) in
-  let value = if is_atomic then EConst (CInt32 1l) else EArrayRead ("a", zero) in
+  let value =
+    if is_atomic then EConst (CInt32 1l) else EArrayRead ("a", zero)
+  in
   let args =
     if not is_atomic then List.init arity (fun _ -> value)
     else if arity = 2 then [EArrayRead ("a", zero); value]
@@ -216,8 +218,12 @@ let names : (string * int * verdict list) list =
     ("atomic_xor_global_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
     ("atomic_exch", 2, [Unknown; Unknown; Emitted; Unknown; Unknown]);
     ("atomic_exch_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
-    ("atomic_exch_global_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
-    ("atomic_xchg_global_int32", 3, [Unknown; Unknown; Emitted; Unknown; Unknown]);
+    ( "atomic_exch_global_int32",
+      3,
+      [Unknown; Unknown; Emitted; Unknown; Unknown] );
+    ( "atomic_xchg_global_int32",
+      3,
+      [Unknown; Unknown; Emitted; Unknown; Unknown] );
     ("atomic_cas", 4, [Unknown; Unknown; Emitted; Unknown; Unknown]);
     ("atomic_cas_int32", 4, [Unknown; Unknown; Emitted; Unknown; Unknown]);
     ("atomic_cas_global_int32", 4, [Unknown; Unknown; Emitted; Unknown; Unknown]);

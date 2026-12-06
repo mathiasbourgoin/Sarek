@@ -74,6 +74,10 @@ let array_info_for_expr arrays expr =
         | None -> array_info_of_type v.var_type)
     | EArrayRead (name, _) -> List.assoc_opt name arrays
     | EArrayReadExpr (base, _) -> find base
+    | EIf (_, then_e, else_e) -> (
+        match (find then_e, find else_e) with
+        | Some a, Some b when a = b -> Some a
+        | _ -> None)
     | _ -> None
   in
   find expr
@@ -552,7 +556,12 @@ and gen_metal_polyfill st buf name args =
 
 and metal_backend st =
   let emit_atomic buf ~callee ~opname ~suffix ~expected ~allow_array args =
-    let prefix = metal_atomic_prefix st opname args in
+    let array_arity_ok =
+      match args with [_; _] -> true | [_; _; _] -> allow_array | _ -> false
+    in
+    let prefix =
+      if array_arity_ok then metal_atomic_prefix st opname args else ""
+    in
     Dispatch.emit_atomic
       ~gen_expr:(gen_expr st)
       ~invalid_arg_count:bad_arity
