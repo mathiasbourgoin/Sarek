@@ -28,12 +28,34 @@ let test_allows_shadowing_mutable_binding () =
     true
     (Sarek_ir_validate.validate_stmt stmt = Ok ())
 
+let test_allows_different_id_shadow_assignment () =
+  let i = var 1 "i" in
+  let inner_i = var ~mutable_:true 2 "i" in
+  let stmt =
+    loop i (SLetMut (inner_i, i32 0l, SAssign (LVar inner_i, i32 1l)))
+  in
+  Alcotest.(check bool)
+    "assignment to the different-ID inner binding is allowed"
+    true
+    (Sarek_ir_validate.validate_stmt stmt = Ok ())
+
 let test_rejects_outer_counter_assignment_in_nested_loop () =
   let i = var 1 "i" in
   let j = var 2 "j" in
   let stmt = loop i (loop j (SAssign (LVar i, i32 2l))) in
   Alcotest.(check bool)
     "nested loop cannot assign to outer counter"
+    true
+    (match Sarek_ir_validate.validate_stmt stmt with
+    | Error (Assigned_loop_variable {name = "i"; id = 1}) -> true
+    | Ok () | Error _ -> false)
+
+let test_rejects_outer_counter_assignment_through_same_name_let () =
+  let i = var 1 "i" in
+  let inner_i = var ~mutable_:true 2 "i" in
+  let stmt = loop i (SLetMut (inner_i, i32 0l, SAssign (LVar i, i32 2l))) in
+  Alcotest.(check bool)
+    "same-name let with a different ID does not hide the outer counter"
     true
     (match Sarek_ir_validate.validate_stmt stmt with
     | Error (Assigned_loop_variable {name = "i"; id = 1}) -> true
@@ -78,8 +100,12 @@ let () =
             test_rejects_loop_counter_assignment;
           Alcotest.test_case "allow distinct shadow" `Quick
             test_allows_shadowing_mutable_binding;
+          Alcotest.test_case "allow different-ID shadow write" `Quick
+            test_allows_different_id_shadow_assignment;
           Alcotest.test_case "nested outer assignment" `Quick
             test_rejects_outer_counter_assignment_in_nested_loop;
+          Alcotest.test_case "same-name let preserves outer identity" `Quick
+            test_rejects_outer_counter_assignment_through_same_name_let;
           Alcotest.test_case "validate helper body" `Quick
             test_validates_helper_bodies;
         ] );
