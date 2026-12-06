@@ -130,13 +130,11 @@ suspect it.</li>
 <h2 id="device-selection">Device selection</h2>
 
 <ul>
-  <li><strong><code class="language-plaintext highlighter-rouge">Device.best</code> ignores <code class="language-plaintext highlighter-rouge">is_gpu</code></strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/600">#600</a>).
-<code class="language-plaintext highlighter-rouge">Device.best ()</code> returns the first CUDA device, else the first OpenCL device even if it is a
-CPU runtime, else the first device enumerated. On a machine with a HIP or Vulkan GPU and a
-CPU-only OpenCL runtime (pocl, for example), <code class="language-plaintext highlighter-rouge">Device.best ()</code> and <code class="language-plaintext highlighter-rouge">Runtime.init_device ()</code>
-return the OpenCL CPU device. Select the device you want, for example with
-<code class="language-plaintext highlighter-rouge">Device.by_framework "HIP"</code>, or restrict the backends with <code class="language-plaintext highlighter-rouge">~frameworks</code>. WebGPU is not in the
-default backend list either; see the same issue.</li>
+  <li><strong>WebGPU is not in the default backend list</strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/600">#600</a>).
+The native WebGPU backend is an inert stub that never registers, so <code class="language-plaintext highlighter-rouge">Device.init ()</code> and
+<code class="language-plaintext highlighter-rouge">Runtime.init_device ()</code> never return a WebGPU device. The browser runtime of <code class="language-plaintext highlighter-rouge">sarek-web</code> does
+not use the device registry. <code class="language-plaintext highlighter-rouge">Runtime.init_device ()</code> still fails with “No GPU device
+available” when no backend exposes any device, CPU backends included.</li>
 </ul>
 
 <h2 id="disk-cache">Disk cache</h2>
