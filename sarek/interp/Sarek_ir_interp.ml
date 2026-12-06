@@ -118,7 +118,16 @@ type arg = ArgArray of value array | ArgScalar of value
 (** Run a kernel on CPU *)
 let run_kernel (k : kernel) ~block:(bx, by, bz) ~grid:(gx, gy, gz)
     (args : (string * arg) list) =
-  Sarek_ir_validate.validate_kernel_exn k ;
+  (match Sarek_ir_validate.validate_kernel k with
+  | Ok () -> ()
+  | Error error ->
+      Interp_error.raise_error
+        (Unsupported_operation
+           {
+             operation = "loop-counter assignment";
+             reason =
+               Sarek_ir_validate.error_message ~kernel_name:k.kern_name error;
+           })) ;
   (* 8-bit storage types: refuse what no backend accepts, then make the
      narrowing of every 8-bit store and the extension of every 8-bit read
      explicit, so the evaluator implements them through its [ECast] arm alone.

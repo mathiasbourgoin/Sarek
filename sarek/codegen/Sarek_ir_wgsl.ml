@@ -25,6 +25,13 @@ module Codegen_error = Sarek_backend_error.Backend_error.Make (struct
   let name = "WebGPU"
 end)
 
+let reject_loop_counter_assignments =
+  Sarek_ir_codegen.reject_loop_counter_assignments
+    ~raise_:(fun reason ->
+      Codegen_error.raise_error
+        (Codegen_error.unsupported_construct "loop-counter assignment" reason))
+    ~backend:"WebGPU"
+
 module Dispatch = Sarek_ir_intrinsic_dispatch
 
 (** Raise a located invalid-argument-count error (atomic-arity helper for the
@@ -1636,7 +1643,7 @@ let reject_int8_kernel (k : kernel) : unit =
     pre-backlog-185 behaviour exactly. *)
 let generate_with_types ?block ?(log : string -> unit = fun _ -> ())
     ~(types : (string * (string * elttype) list) list) (k : kernel) : string =
-  Sarek_ir_validate.validate_kernel_exn k ;
+  reject_loop_counter_assignments k ;
   reject_float16_kernel k ;
   reject_coopmat_kernel k ;
   reject_int8_kernel k ;

@@ -121,11 +121,9 @@ let cast_alias_kernel =
                     ] ) ) );
   }
 
-(* A hand-built body that assigns the loop counter ([i := i + 2]). It steps
-   over a bound of 4 (0, 2, then 5 ...), so an equality exit would miss and
-   wrap; the guard must exit on reaching or passing the bound. The PPX cannot
-   produce this (a [for] binder is immutable in source), so it is IR-only, and
-   the check is structural: the tail guard is [setp.ge.s32]. *)
+(* A hand-built body that assigns the loop counter ([i := i + 2]). The PPX
+   cannot produce this because a [for] binder is immutable in source. Both the
+   PTX generator and Interpreter must reject the invalid IR. *)
 let overshoot_kernel =
   let o = mk_var "o" 0 (TVec TInt32) in
   let lim = mk_var "lim" 1 TInt32 in
@@ -517,8 +515,47 @@ let test_ptx_alias_stop () =
 let test_ptx_cast_alias () =
   check_bound_copy "cast alias" (ptx_of cast_alias_kernel)
 
-let test_ptx_overshoot () =
-  check_guard "overshoot" "setp.ge.s32" (ptx_of overshoot_kernel)
+let contains_sub s sub =
+  let rec find i =
+    i + String.length sub <= String.length s
+    && (String.sub s i (String.length sub) = sub || find (i + 1))
+  in
+  find 0
+
+let test_rejects_body_assigned_loop_counter () =
+  (match Sarek_ir_ptx.generate overshoot_kernel with
+  | _ ->
+      Alcotest.fail "PTX generator accepted an assignment to the loop counter"
+  | exception Sarek_codegen.Sarek_ir_ptx_types.Ptx_codegen_error message ->
+      Alcotest.(check bool)
+        "PTX error names the kernel and counter"
+        true
+        (contains_sub message "overshoot_bound"
+        && contains_sub message "immutable loop variable 'i'")) ;
+  let output = [|Interp.VInt32 0l|] in
+  match
+    Interp.run_kernel
+      overshoot_kernel
+      ~block:(1, 1, 1)
+      ~grid:(1, 1, 1)
+      [
+        ("o", Interp.ArgArray output);
+        ("lim", Interp.ArgScalar (Interp.VInt32 4l));
+      ]
+  with
+  | () -> Alcotest.fail "Interpreter accepted an assignment to the loop counter"
+  | exception
+      Sarek.Interp_error.Interpreter_error
+        (Sarek.Interp_error.Unsupported_operation {operation; reason}) ->
+      Alcotest.(check string)
+        "interpreter error category"
+        "loop-counter assignment"
+        operation ;
+      Alcotest.(check bool)
+        "interpreter error names the kernel and counter"
+        true
+        (contains_sub reason "overshoot_bound"
+        && contains_sub reason "immutable loop variable 'i'")
 
 let test_ptx_mutable_stop () =
   let ptx = ptx_of (ir_of count_mutable_stop) in
@@ -590,8 +627,8 @@ let () =
             `Quick
             test_ptx_cast_alias;
           Alcotest.test_case
-            "PTX: a body-assigned counter stops on overshoot"
+            "reject body assignment to the loop counter"
             `Quick
-            test_ptx_overshoot;
+            test_rejects_body_assigned_loop_counter;
         ] );
     ]

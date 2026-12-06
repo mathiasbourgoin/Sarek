@@ -24,6 +24,13 @@ module Codegen_error = Sarek_backend_error.Backend_error.Make (struct
   let name = "CUDA"
 end)
 
+let reject_loop_counter_assignments =
+  Sarek_ir_codegen.reject_loop_counter_assignments
+    ~raise_:(fun reason ->
+      Codegen_error.raise_error
+        (Codegen_error.unsupported_construct "loop-counter assignment" reason))
+    ~backend:"CUDA"
+
 module Dispatch = Sarek_ir_intrinsic_dispatch
 module C_arith = Sarek_ir_c_arith
 
@@ -1161,7 +1168,7 @@ let cuda_header_for (k : kernel) =
     that would have distinguished them, [SNative], now refuses outright. *)
 let generate_with_types ?block
     ~(types : (string * (string * elttype) list) list) (k : kernel) : string =
-  Sarek_ir_validate.validate_kernel_exn k ;
+  reject_loop_counter_assignments k ;
   Sarek_ir_codegen.reject_int8_misuse
     ~raise_:(fun reason ->
       Codegen_error.raise_error

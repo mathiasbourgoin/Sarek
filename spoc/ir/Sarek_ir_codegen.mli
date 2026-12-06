@@ -45,6 +45,11 @@ val reject_feature :
 val reject_int8_misuse :
   raise_:(string -> unit) -> backend:string -> Sarek_ir_types.kernel -> unit
 
+(** [reject_loop_counter_assignments ~raise_ ~backend k] raises, via [raise_],
+    when a kernel body or helper assigns to an active [SFor] variable. *)
+val reject_loop_counter_assignments :
+  raise_:(string -> unit) -> backend:string -> Sarek_ir_types.kernel -> unit
+
 (** {1 Measured f16 refusals (#57 slices 2a/2b, single-sourced by #138)}
 
     Two backends left {!reject_feature} because "not yet supported" was false of

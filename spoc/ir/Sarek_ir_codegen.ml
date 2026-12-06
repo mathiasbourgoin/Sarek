@@ -78,6 +78,21 @@ let reject_int8_misuse ~raise_ ~backend (k : Sarek_ir_types.kernel) : unit =
   | None -> ()
   | Some why -> raise_ (Printf.sprintf "%s: %s" backend why)
 
+(** Reject assignments to [SFor] variables at every backend's public generation
+    boundary. The validator is shared with the Interpreter; this helper only
+    composes the backend label and forwards its structured error through the
+    backend's own error type. *)
+let reject_loop_counter_assignments ~raise_ ~backend (k : Sarek_ir_types.kernel)
+    : unit =
+  match Sarek_ir_validate.validate_kernel k with
+  | Ok () -> ()
+  | Error error ->
+      raise_
+        (Printf.sprintf
+           "%s: %s"
+           backend
+           (Sarek_ir_validate.error_message ~kernel_name:k.kern_name error))
+
 (** {1 Measured f16 refusals (#57 slices 2a/2b, single-sourced by #138)}
 
     Two backends left {!reject_feature} because "not yet supported" was false of
