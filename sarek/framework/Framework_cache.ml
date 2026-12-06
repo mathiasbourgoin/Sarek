@@ -121,16 +121,66 @@ let warn_untrusted fmt =
   if Atomic.compare_and_set untrusted_warned false true then warnf fmt
   else Printf.ifprintf stderr fmt
 
+(** Why [st], the [lstat] of the cache directory, is not acceptable: it must be
+    a real directory (not a symlink), owned by [uid], not writable by group or
+    others. *)
+let dir_problem ~uid st =
+  if st.Unix.st_kind <> Unix.S_DIR then
+    Some "not a directory (or a symbolic link)"
+  else if st.Unix.st_uid <> uid then Some "not owned by this user"
+  else if st.Unix.st_perm land 0o022 <> 0 then
+    Some "writable by group or others"
+  else None
+
+(** Why [st], the [stat] of the directory that holds the cache directory, is not
+    acceptable. Whoever can write to it can rename the cache directory away and
+    put another one in its place, unless the sticky bit stops them (the [/tmp]
+    rule: only the owner of an entry can rename or remove it). Accepted: a
+    directory owned by [uid] or by root that is either not writable by group and
+    others, or sticky. A symlinked parent is followed (a symlinked [~/.cache] is
+    common); only the directory it resolves to is judged. *)
+let parent_problem ~uid st =
+  if st.Unix.st_kind <> Unix.S_DIR then Some "parent is not a directory"
+  else if st.Unix.st_uid <> uid && st.Unix.st_uid <> 0 then
+    Some "parent is owned by another user"
+  else if st.Unix.st_perm land 0o022 <> 0 && st.Unix.st_perm land 0o1000 = 0
+  then Some "parent is writable by group or others and not sticky"
+  else None
+
+(** Why [st] is not an acceptable cache entry: a regular file owned by [uid],
+    not writable by group or others. *)
+let entry_problem ~uid st =
+  if st.Unix.st_kind <> Unix.S_REG then Some "not a regular file"
+  else if st.Unix.st_uid <> uid then Some "not owned by this user"
+  else if st.Unix.st_perm land 0o022 <> 0 then
+    Some "writable by group or others"
+  else None
+
+(** [true] when both stats describe the same file (device and inode). *)
+let same_file a b =
+  a.Unix.st_dev = b.Unix.st_dev && a.Unix.st_ino = b.Unix.st_ino
+
+(** The problem with [dir] as a cache directory, if any. May raise
+    [Unix.Unix_error]. *)
+let directory_problem dir =
+  let uid = Unix.getuid () in
+  match dir_problem ~uid (Unix.lstat dir) with
+  | Some _ as problem -> problem
+  | None -> parent_problem ~uid (Unix.stat (Filename.dirname dir))
+
 (** The directory entries may be read from and written to, or [None] when it
-    cannot be trusted. Cached OpenCL entries are native device binaries that a
-    driver loads, so a directory another user can write to would let them
+    cannot be trusted. Cached OpenCL and HIP entries are native device binaries
+    that a driver loads, so a directory another user can write to would let them
     substitute code. Refused (at most one warning per process, whatever the
     cause): no [XDG_CACHE_HOME] and no [HOME] (the only fallback is the shared
-    temporary directory), a directory not owned by the current user, a directory
-    writable by group or others, and a directory that cannot be created or
-    stat'ed. Never raises: an unusable directory turns the cache off, it never
-    fails the compilation that asked. A directory this module creates is mode
-    0o700, and so are the parents it creates. *)
+    temporary directory), a cache directory that is a symlink or not a
+    directory, not owned by the current user or writable by group or others, a
+    parent that others could use to replace it (see {!parent_problem}), and a
+    directory that cannot be created or inspected. Never raises: an unusable
+    directory turns the cache off, it never fails the compilation that asked. A
+    directory this module creates is mode 0o700, and so are the parents it
+    creates. Once the directory and its parent pass, nobody else can swap the
+    directory, so only the entries need a check at use (see {!read_entry}). *)
 let trusted_dir () =
   if Sys.getenv_opt "XDG_CACHE_HOME" = None && Sys.getenv_opt "HOME" = None then begin
     warn_untrusted "no XDG_CACHE_HOME or HOME: disk cache disabled" ;
@@ -139,29 +189,24 @@ let trusted_dir () =
   else
     match
       let dir = create_cache_dir () in
-      (dir, Unix.stat dir)
+      (dir, directory_problem dir)
     with
     | exception ((Unix.Unix_error _ | Sys_error _) as e) ->
         stats.errors <- stats.errors + 1 ;
         warn_untrusted
-          "cache directory %s cannot be created or stat'ed (%s): disk cache \
+          "cache directory %s cannot be created or inspected (%s): disk cache \
            disabled"
           (cache_dir_path ())
           (Printexc.to_string e) ;
         None
-    | dir, st ->
-        if
-          st.Unix.st_kind = Unix.S_DIR
-          && st.Unix.st_uid = Unix.getuid ()
-          && st.Unix.st_perm land 0o022 = 0
-        then Some dir
-        else begin
-          warn_untrusted
-            "cache directory %s is not owned by this user or is writable by \
-             others: disk cache disabled"
-            dir ;
-          None
-        end
+    | dir, None -> Some dir
+    | dir, Some problem ->
+        stats.errors <- stats.errors + 1 ;
+        warn_untrusted
+          "cache directory %s is not trusted (%s): disk cache disabled"
+          dir
+          problem ;
+        None
 
 (** On-disk key schema version. Bump this whenever the key inputs change so
     stale entries written under an older schema can never mis-hit - they simply
@@ -256,45 +301,114 @@ let check_key ~operation key =
          })
   end
 
+(** Outcome of {!read_entry}. *)
+type read_outcome =
+  | Found of string
+  | Absent
+  | Refused of string  (** the entry is not trustworthy, and why *)
+
+(** Read the entry [filename] of a {!trusted_dir}. [lstat] first, so a symlink
+    or a special file is refused without being opened; then open (no
+    [O_NOFOLLOW] in OCaml's [Unix], and [O_NONBLOCK] so that a FIFO swapped in
+    after the [lstat] cannot hang the open), [fstat] the descriptor, apply the
+    same checks to what was really opened and require the same device and inode
+    as the [lstat]: an entry swapped between check and use is refused, and the
+    bytes come from the descriptor that was checked. May raise
+    [Unix.Unix_error]. *)
+let read_entry ~uid filename =
+  match Unix.lstat filename with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Absent
+  | before -> (
+      match entry_problem ~uid before with
+      | Some problem -> Refused problem
+      | None ->
+          let fd =
+            Unix.openfile
+              filename
+              [Unix.O_RDONLY; Unix.O_CLOEXEC; Unix.O_NONBLOCK]
+              0
+          in
+          Fun.protect
+            ~finally:(fun () -> Unix.close fd)
+            (fun () ->
+              let after = Unix.fstat fd in
+              match entry_problem ~uid after with
+              | Some problem -> Refused problem
+              | None when not (same_file before after) ->
+                  Refused "replaced while being opened"
+              | None ->
+                  Found (In_channel.input_all (Unix.in_channel_of_descr fd))))
+
 (** Retrieve cached data by key; [None] when absent, when the cache is disabled
-    (see {!enabled}) or when its directory is not trusted (see {!trusted_dir}).
-    Raises [Framework_error (Cache_error _)] for a key {!valid_key} refuses,
-    whether or not the cache is enabled. *)
+    (see {!enabled}), when its directory is not trusted (see {!trusted_dir}) or
+    when the entry is not trustworthy (see {!read_entry}: counted in [errors],
+    warned once). Raises [Framework_error (Cache_error _)] for a key
+    {!valid_key} refuses, whether or not the cache is enabled. *)
 let get ~key =
   check_key ~operation:"get" key ;
   if not (enabled ()) then None
   else
     match trusted_dir () with
     | None -> None
-    | Some dir ->
+    | Some dir -> (
         let filename = Filename.concat dir key in
-        if Sys.file_exists filename then begin
-          try
-            let data = In_channel.with_open_bin filename In_channel.input_all in
+        match read_entry ~uid:(Unix.getuid ()) filename with
+        | Found data ->
             stats.hits <- stats.hits + 1 ;
             debugf "Cache hit: %s (%d bytes)" key (String.length data) ;
             Some data
-          with e ->
+        | Absent ->
+            stats.misses <- stats.misses + 1 ;
+            debugf "Cache miss: %s" key ;
+            None
+        | Refused problem ->
+            stats.errors <- stats.errors + 1 ;
+            warn_untrusted "cache entry %s refused (%s)" filename problem ;
+            None
+        | exception e ->
             stats.errors <- stats.errors + 1 ;
             warnf "Cache read error for key %s: %s" key (Printexc.to_string e) ;
-            None
-        end
-        else begin
-          stats.misses <- stats.misses + 1 ;
-          debugf "Cache miss: %s" key ;
-          None
-        end
+            None)
 
-(** Write [data] to a fresh temporary file in [dir] and rename it onto
-    [filename]. The temporary name is unique per call ([Filename.temp_file]:
-    exclusive creation, random suffix), so concurrent writers (threads, domains
-    or processes) never share a file; the rename is atomic on a POSIX
-    filesystem, so a reader opening [filename] sees one complete entry, either
-    the previous one or a new one. *)
+(** Create a new file in [dir] for an entry being written: exclusive creation
+    ([O_EXCL] never follows a symlink and fails on an existing name), mode
+    0o600, close-on-exec, random name (so concurrent writers never share one),
+    retried on a name clash. Returns the path and the open descriptor. *)
+let create_temp_entry dir =
+  let rng = Random.State.make_self_init () in
+  let rec attempt remaining =
+    let path =
+      Filename.concat
+        dir
+        (Printf.sprintf ".entry%06x.tmp" (Random.State.bits rng land 0xffffff))
+    in
+    match
+      Unix.openfile
+        path
+        [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC]
+        0o600
+    with
+    | fd -> (path, fd)
+    | exception Unix.Unix_error (Unix.EEXIST, _, _) when remaining > 0 ->
+        attempt (remaining - 1)
+  in
+  attempt 100
+
+(** Write [data] to a fresh temporary file in [dir] (see {!create_temp_entry})
+    and rename it onto [filename]. The rename is atomic on a POSIX filesystem,
+    so a reader opening [filename] sees one complete entry, either the previous
+    one or a new one; if [filename] is a symlink, the rename replaces the link
+    itself and never writes through it. *)
 let write_atomically ~dir ~filename data =
-  let tmp = Filename.temp_file ~temp_dir:dir ".entry" ".tmp" in
+  let tmp, fd = create_temp_entry dir in
   try
-    Out_channel.with_open_bin tmp (fun oc -> output_string oc data) ;
+    let oc = Unix.out_channel_of_descr fd in
+    (try
+       output_string oc data ;
+       close_out oc
+     with e ->
+       close_out_noerr oc ;
+       raise e) ;
     Sys.rename tmp filename
   with e ->
     (try Sys.remove tmp with Sys_error _ -> ()) ;
