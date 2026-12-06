@@ -61,6 +61,7 @@
   no-op. Buffers above `maxBufferLength` are refused naming the limit;
   `total_global_mem` is `recommendedMaxWorkingSetSize`.
 - Codegen for Metal kernel signatures with `[[buffer(N)]]` arguments and built-in thread position arguments.
+- Int32 atomics include add, subtract, min, max, bitwise and/or/xor, exchange, and compare-and-swap. The emitter derives the `device` or `threadgroup` address space from the array operand and casts plain array storage at the atomic call site. CAS returns the observed old value using a retry loop around MSL's weak compare-exchange operation. Float and other-width atomics are not supported.
 - Generated source from Sarek IR is Metal Shading Language. External-source advertising is currently incorrect: `supported_source_langs` returns `OpenCL_Source` at `sarek-metal/Metal_plugin.ml:194-196`, and `run_source` ignores `lang` at `sarek-metal/Metal_plugin.ml:198-200`.
 
 ## Invariants
@@ -126,6 +127,7 @@
 ## Missing Tests
 
 - MSL compile tests for generated kernels, especially atomics, barriers, records, variants, and float64.
+- Runtime MSL compilation for the #579 atomic families is still unavailable in Linux CI; use the `metal-validate` layer on macOS when available.
 - Runtime argument binding tests that set args out of order.
 - External source language validation: Metal source accepted, OpenCL source rejected.
 - Buffer copy bounds tests and device-to-device truncation behavior.
