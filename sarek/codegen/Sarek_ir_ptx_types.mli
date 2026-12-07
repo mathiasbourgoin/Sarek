@@ -161,7 +161,10 @@ type reg_alloc = {
       (** The one layout each operand fragment is loaded in, by name, over the
           whole kernel. Set by [generate]; empty without cooperative matrices.
       *)
+  mutable array_lens : (string, int) Hashtbl.t;
 }
+
+val arr_max_len_of : reg_alloc -> string -> int option
 
 (** [make_alloc ()] returns a fresh zeroed allocator. *)
 val make_alloc : unit -> reg_alloc

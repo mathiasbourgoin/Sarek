@@ -647,6 +647,15 @@ let rec split_offset alloc (idx : expr) : expr option * int =
       | _ -> (Some idx, 0))
   | _ -> (Some idx, 0)
 
+let can_fold_offset ~(off : int) ~(max_len : int option) : bool =
+  off >= -(1 lsl 26)
+  && off <= 1 lsl 26
+  && (off >= 0
+     ||
+     match max_len with
+     | None -> true
+     | Some len -> len - 1 - off <= Int32.to_int Int32.max_int)
+
 (** {1 Expression emitter}
 
     Returns the PTX register name holding the result. Emits instructions into
@@ -730,7 +739,8 @@ let rec emit_expr buf alloc (env : env) (expr : expr) : string =
         r
   | EArrayRead (arr_name, idx_expr) ->
       let r_base = env_lookup env arr_name in
-      let idx, off = emit_split_index buf alloc env idx_expr in
+      let max_len = arr_max_len_of alloc arr_name in
+      let idx, off = emit_split_index ?max_len buf alloc env idx_expr in
       emit_array_read_at
         ~nc:(Hashtbl.mem alloc.read_only arr_name)
         buf
@@ -742,10 +752,11 @@ let rec emit_expr buf alloc (env : env) (expr : expr) : string =
         ~space:(arr_space_of alloc arr_name)
   | EArrayReadExpr (base_expr, idx_expr) ->
       let r_base = emit_expr buf alloc env base_expr in
-      let idx, off = emit_split_index buf alloc env idx_expr in
       let arr_name_opt =
         match base_expr with EVar v -> Some v.var_name | _ -> None
       in
+      let max_len = Option.bind arr_name_opt (arr_max_len_of alloc) in
+      let idx, off = emit_split_index ?max_len buf alloc env idx_expr in
       let elt_type =
         match arr_name_opt with
         | Some n -> infer_elt_type alloc n
@@ -1477,18 +1488,18 @@ and emit_bitwise buf alloc op r1 r2 : string =
     emit buf "%s.b32 %s, %s, %s;" op r r1 r2 ;
     r
 
-(** Emit the variable part of an array index and return its register with the
-    constant part ({!split_offset}). *)
-and emit_split_index buf alloc env idx_expr : string option * int =
+and emit_split_index ?max_len buf alloc env idx_expr : string option * int =
   match split_offset alloc idx_expr with
-  | _, off when abs off > 1 lsl 26 ->
-      (* the byte offset (8 bytes per element at most) must stay far inside
-         the 32-bit immediate: compute the whole index instead *)
+  | _, off when not (can_fold_offset ~off ~max_len) ->
+      (* The byte offset (8 bytes per element at most) must stay far inside the
+         32-bit immediate. For negative offsets, the partial index can also
+         exceed int32 even when the final in-bounds index fits; compute the
+         whole index instead. *)
       (Some (emit_expr buf alloc env idx_expr), 0)
   | None, off -> (None, off)
   | Some rest, off -> (Some (emit_expr buf alloc env rest), off)
 
-(** Evaluate an operand of an arithmetic operator or intrinsic and refuse an f16
+(* Evaluate an operand of an arithmetic operator or intrinsic and refuse an f16
     result: f16 is a storage type, so such an operand means the IR bypassed the
     typer, and the integer default of the class dispatch would otherwise accept
     it. [what] names the consumer. *)

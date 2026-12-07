@@ -97,14 +97,16 @@ let record_let_facts alloc ~(mutable_ : bool) (v : var) (e : expr) : unit =
 (** Bind [name] for the duration of [f], then put the previous entries back.
 
     The env binding and the array registration ([arr_elt_types],
-    [arr_memspaces]) are both scoped: an inner shared/local array can shadow an
-    outer scalar of the same name. The address facts (#540) are forgotten on
-    exit — a fact recorded for a name whose binding has ended must not outlive
-    it, or a later use of a shadowed name folds through the dead binding. *)
+    [arr_memspaces], and [array_lens]) are all scoped: an inner shared/local
+    array can shadow an outer scalar of the same name. The address facts (#540)
+    are forgotten on exit — a fact recorded for a name whose binding has ended
+    must not outlive it, or a later use of a shadowed name folds through the
+    dead binding. *)
 let with_binding alloc env name b f =
   let prev = Hashtbl.find_opt env name in
   let prev_elt = Hashtbl.find_opt alloc.arr_elt_types name in
   let prev_space = Hashtbl.find_opt alloc.arr_memspaces name in
+  let prev_len = Hashtbl.find_opt alloc.array_lens name in
   let restore table prev =
     match prev with
     | Some v -> Hashtbl.replace table name v
@@ -115,6 +117,7 @@ let with_binding alloc env name b f =
       restore env prev ;
       restore alloc.arr_elt_types prev_elt ;
       restore alloc.arr_memspaces prev_space ;
+      restore alloc.array_lens prev_len ;
       forget_name alloc name)
 
 (** {1 Statement emitter} *)
@@ -161,6 +164,7 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
           emit buf "mov.u32 %s, %s;" r v.var_name ;
           Hashtbl.replace alloc.arr_memspaces v.var_name SpaceShared ;
           Hashtbl.replace alloc.arr_elt_types v.var_name elt ;
+          Hashtbl.replace alloc.array_lens v.var_name n ;
           emit_stmt buf alloc env body)
   | SLet (v, EArrayCreate (elt, size_e, Local), body) ->
       (* create_array n Local: per-thread array in the .local state space
@@ -204,6 +208,7 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
           emit buf "mov.u64 %s, %s;" r v.var_name ;
           Hashtbl.replace alloc.arr_memspaces v.var_name SpaceLocal ;
           Hashtbl.replace alloc.arr_elt_types v.var_name elt ;
+          Hashtbl.replace alloc.array_lens v.var_name n ;
           emit_stmt buf alloc env body)
   | SLet (v, EArrayCreate (_, _, Global), _) ->
       unsupported
@@ -403,7 +408,14 @@ and emit_assign buf alloc (env : env) (lv : lvalue) (e : expr) : unit =
   | LArrayElem (arr_name, idx_expr) ->
       let r_base = env_lookup env arr_name in
       let r_val = emit_expr buf alloc env e in
-      let idx, off = emit_split_index buf alloc env idx_expr in
+      let idx, off =
+        emit_split_index
+          ?max_len:(arr_max_len_of alloc arr_name)
+          buf
+          alloc
+          env
+          idx_expr
+      in
       emit_array_write_at
         buf
         alloc
@@ -416,10 +428,11 @@ and emit_assign buf alloc (env : env) (lv : lvalue) (e : expr) : unit =
   | LArrayElemExpr (base_expr, idx_expr) ->
       let r_base = emit_expr buf alloc env base_expr in
       let r_val = emit_expr buf alloc env e in
-      let idx, off = emit_split_index buf alloc env idx_expr in
       let arr_name_opt =
         match base_expr with EVar v -> Some v.var_name | _ -> None
       in
+      let max_len = Option.bind arr_name_opt (arr_max_len_of alloc) in
+      let idx, off = emit_split_index ?max_len buf alloc env idx_expr in
       let elt_type =
         match arr_name_opt with
         | Some n -> infer_elt_type alloc n
