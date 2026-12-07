@@ -575,6 +575,62 @@ let test_helper_unknown_array_length_shadows_caller () =
     true
     (contains (ptx_of kernel) "+-67108864]")
 
+(* Binding formal [x] from [a] must not change the caller's length for the
+   later actual [x] before it is captured for formal [y]. *)
+let test_helper_captures_all_array_lengths_before_binding () =
+  let var name ty =
+    {var_name = name; var_id = 0; var_type = ty; var_mutable = false}
+  in
+  let formal_x = var "x" (TArray (TUint8, Shared))
+  and formal_y = var "y" (TArray (TUint8, Shared))
+  and formal_n = var "n" TInt32
+  and small_array = var "a" (TArray (TUint8, Shared))
+  and large_array = var "x" (TArray (TUint8, Shared))
+  and index = var "n" TInt32
+  and output = var "o" (TVec TUint8) in
+  let helper =
+    {
+      hf_name = "read_second_array";
+      hf_params = [formal_x; formal_y; formal_n];
+      hf_ret_type = TInt32;
+      hf_body =
+        SReturn
+          (EArrayRead
+             ("y", EBinop (Sub, EVar formal_n, EConst (CInt32 67108864l))));
+    }
+  in
+  let unsafe_len = Int32.to_int Int32.max_int - 67108864 + 2 in
+  let kernel =
+    {
+      default_kernel with
+      kern_name = "helper_captures_array_lengths";
+      kern_funcs = [helper];
+      kern_params =
+        [
+          DParam (output, Some {arr_elttype = TUint8; arr_memspace = Global});
+          DParam (index, None);
+        ];
+      kern_body =
+        SLet
+          ( small_array,
+            EArrayCreate (TUint8, EConst (CInt32 32l), Shared),
+            SLet
+              ( large_array,
+                EArrayCreate
+                  (TUint8, EConst (CInt32 (Int32.of_int unsafe_len)), Shared),
+                SAssign
+                  ( LArrayElem ("o", EConst (CInt32 0l)),
+                    EApp
+                      ( EVar (var "read_second_array" TInt32),
+                        [EVar small_array; EVar large_array; EVar index] ) ) )
+          );
+    }
+  in
+  Alcotest.(check bool)
+    "the second actual keeps its own unsafe length after the first binding"
+    false
+    (contains (ptx_of kernel) "+-67108864]")
+
 (* A straight-line evaluator for the few integer instructions the division by a
    power of two lowers to: runs the kernel's PTX on one input and returns the
    values it stores, in order. *)
@@ -1306,6 +1362,10 @@ let () =
             "helper unknown array length shadows caller"
             `Quick
             test_helper_unknown_array_length_shadows_caller;
+          Alcotest.test_case
+            "helper captures array lengths before binding"
+            `Quick
+            test_helper_captures_all_array_lengths_before_binding;
           Alcotest.test_case
             "helper parameter shadowing a read-only name"
             `Quick
