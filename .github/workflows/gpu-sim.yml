@@ -37,7 +37,11 @@ jobs:
           persist-credentials: false
 
       - name: Set up the simulated GPU and CUDA toolkit
-        uses: pantheongpu/pantheonsim@d91a876715890676e77a723797bf97b2426c80ad # v0.2.1
+        # Pinned by commit. That commit lists the sha256 of each prebuilt
+        # simulator tarball (checksums/prebuilt.sha256), and the action
+        # checks the download against it, so the pin covers the binary too.
+        # It uses the simulator release v0.2.1.
+        uses: pantheongpu/setup-pantheonsim@729ca6a57c6086128608e07fb3910770003686a2 # prebuilt-checksum-manifest, simulator v0.2.1
         with:
           gpu: nvidia/h100
           cuda-toolkit: "13.0"
@@ -82,12 +86,9 @@ jobs:
       # test_blocking_ffi_releases_lock: needs a kernel that runs in the
       #   background while another domain works. The simulator runs a kernel
       #   inside the launch call, so the 200 ms wait it measures never happens.
-      # test_f16_host_path: its list of f16-capable frameworks says "CUDA", but
-      #   the backend reports "CUDA/PTX", so a working f16 kernel is reported as
-      #   "accepted by a slice-2 backend". The kernel itself runs.
       - name: Test the end-to-end tests on a simulated H100
         run: |
-          expected="test_blocking_ffi_releases_lock test_device_buffers test_f16_host_path"
+          expected="test_blocking_ffi_releases_lock test_device_buffers"
           set +e
           vgpu run opam exec -- dune runtest -j1 sarek/tests/e2e 2>&1 | tee test.log
           status=${PIPESTATUS[0]}
