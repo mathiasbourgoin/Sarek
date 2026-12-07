@@ -890,7 +890,8 @@ let rec emit_expr buf alloc (env : env) (expr : expr) : string =
     inside the helper can never clobber the caller's registers; array params are
     base pointers, never written through LVar — bound directly. Returns array
     metadata to restore after the inline ([None] for non-arrays). *)
-and bind_helper_param buf alloc env callee_env (p : var) (arg, arg_val) =
+and bind_helper_param buf alloc env callee_env (p : var) (arg, arg_val)
+    arg_array_meta =
   (match (p.var_type, arg_val) with
   | (TVec _ | TArray _), Scalar r_arg -> env_bind callee_env p.var_name r_arg
   | (TVec _ | TArray _), Agg _ ->
@@ -908,22 +909,19 @@ and bind_helper_param buf alloc env callee_env (p : var) (arg, arg_val) =
       let prev_ms = arr_space_of alloc p.var_name in
       let prev_len = arr_max_len_of alloc p.var_name in
       let prev_ro = Hashtbl.mem alloc.read_only p.var_name in
-      let arg_array_meta =
-        match arg with
-        | EVar a ->
-            (arr_space_of alloc a.var_name, arr_max_len_of alloc a.var_name)
-        | _ -> (None, None)
-      in
       (* The helper's parameter is a different array from a kernel parameter
          that merely shares its name. *)
       Hashtbl.remove alloc.read_only p.var_name ;
       Hashtbl.replace alloc.arr_elt_types p.var_name elt ;
       (match arg with
       | EVar a -> (
-          (match fst arg_array_meta with
+          let arg_space, arg_len =
+            match arg_array_meta with Some meta -> meta | None -> (None, None)
+          in
+          (match arg_space with
           | Some space -> Hashtbl.replace alloc.arr_memspaces p.var_name space
           | None -> Hashtbl.remove alloc.arr_memspaces p.var_name) ;
-          (match snd arg_array_meta with
+          (match arg_len with
           | Some len -> Hashtbl.replace alloc.array_lens p.var_name len
           | None -> Hashtbl.remove alloc.array_lens p.var_name) ;
           match Hashtbl.find_opt env (length_param_name a.var_name) with
@@ -1024,14 +1022,32 @@ and emit_app_recursive buf alloc env hf args : binding =
 and emit_app_inline buf alloc env hf args : binding =
   (* Evaluate arguments in the caller's environment. *)
   let arg_vals = List.map (emit_value buf alloc env) args in
+  (* Capture caller array metadata before binding any formal: a formal can
+     shadow the name of a later actual argument. *)
+  let arg_array_metas =
+    List.map
+      (function
+        | EVar a ->
+            Some (arr_space_of alloc a.var_name, arr_max_len_of alloc a.var_name)
+        | _ -> None)
+      args
+  in
   (* Fresh environment for the helper body: only its parameters are in
      scope (helpers are module-level, no capture). *)
   let callee_env = make_env () in
   let saved =
     List.map2
-      (bind_helper_param buf alloc env callee_env)
+      (fun p ((arg, arg_val), arg_array_meta) ->
+        bind_helper_param
+          buf
+          alloc
+          env
+          callee_env
+          p
+          (arg, arg_val)
+          arg_array_meta)
       hf.hf_params
-      (List.combine args arg_vals)
+      (List.combine (List.combine args arg_vals) arg_array_metas)
   in
   let l_end = new_label alloc in
   let ret =
