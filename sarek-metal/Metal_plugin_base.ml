@@ -246,9 +246,12 @@ module Metal : Framework_sig.PLUGIN_BASE = struct
         ~size:byte_size
 
     let device_to_device ~src ~dst =
-      let byte_size =
-        min (src.buf.size * src.buf.elem_size) (dst.buf.size * dst.buf.elem_size)
-      in
+      let byte_size = src.buf.size * src.buf.elem_size in
+      Metal_error.check_device_copy_fits
+        ~src_elem_size:src.buf.elem_size
+        ~dst_elem_size:dst.buf.elem_size
+        ~src_bytes:byte_size
+        ~dst_bytes:(dst.buf.size * dst.buf.elem_size) ;
       Metal_api.Pending.wait_buffers
         [src.buf.Metal_api.Memory.handle; dst.buf.Metal_api.Memory.handle] ;
       Metal_api.memcpy

@@ -71,6 +71,16 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- Backends: the backend-level `Memory.device_to_device` no longer truncates or overruns a copy
+  between buffers of different sizes (#134). Metal, Native and Interpreter copied the smaller of
+  the two sizes, silently dropping the tail of a larger source; CUDA and HIP copied the whole
+  source whatever the destination's size, writing past its end. All five now apply the rule
+  `Spoc_core.Memory.device_to_device` already applied: same element size, and the source fits
+  the destination (a smaller source goes to the start of the destination). Anything else raises
+  `Backend_error` `Memory_copy_failed` before any byte is copied, through the new shared
+  `Backend_error.check_device_copy_fits` (`Spoc_core.Memory.device_to_device` keeps raising
+  `Invalid_argument`). Vulkan and OpenCL keep refusing the operation with
+  `Feature_not_supported`; the Vulkan refusal is now tested and documented in its README.
 - PTX: negative array-index offsets are no longer folded when a statically
   known array length could make the partial index overflow int32 (#575).
 - Security: the on-disk kernel cache (`$XDG_CACHE_HOME/spoc`, which holds native code that OpenCL

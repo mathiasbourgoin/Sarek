@@ -9,3 +9,11 @@
  (package sarek)
  (modules test_native_vec_access)
  (libraries sarek_native sarek spoc_core spoc.framework alcotest))
+
+; #134: backend-level device_to_device copies the whole source or refuses.
+
+(test
+ (name test_native_device_copy)
+ (package sarek)
+ (modules test_native_device_copy)
+ (libraries sarek_native spoc.framework alcotest))

@@ -215,3 +215,12 @@
  (libraries sarek_cuda alcotest)
  (instrumentation
   (backend bisect_ppx)))
+
+; #134: device_to_device refuses a copy that does not fit, before any driver
+; call. Fake buffers, no GPU.
+
+(test
+ (name test_cuda_device_copy_size)
+ (package sarek-cuda)
+ (modules test_cuda_device_copy_size)
+ (libraries sarek_cuda spoc.backend-error ctypes alcotest))

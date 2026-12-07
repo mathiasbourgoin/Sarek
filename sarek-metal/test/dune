@@ -206,3 +206,13 @@
  (alias e2e-metal)
  (action
   (run %{dep:test_metal_mapped_registration.exe})))
+
+; #134: device_to_device checks the copy size before its memcpy. Structural,
+; runnable without a Mac.
+
+(test
+ (name test_metal_device_copy_size)
+ (package sarek-metal)
+ (modules test_metal_device_copy_size)
+ (deps ../Metal_plugin_base.ml)
+ (libraries alcotest str))

@@ -170,6 +170,68 @@ let test_exception_handling () =
     true
     (match result_err with Error _ -> true | _ -> false)
 
+(** #134: the shared device-to-device size rule. *)
+let test_device_copy_fits () =
+  let module B = Spoc_framework.Backend_error in
+  let module E = B.Make (struct
+    let name = "TestBackend"
+  end) in
+  let refused f =
+    match f () with
+    | () -> None
+    | exception
+        B.Backend_error
+          (B.Runtime
+             {backend; error = B.Memory_copy_failed {direction; bytes; reason}})
+      ->
+        Some (backend, direction, bytes, reason)
+  in
+  let check_ok what ~src_bytes ~dst_bytes =
+    Alcotest.(check bool)
+      what
+      true
+      (refused (fun () ->
+           E.check_device_copy_fits
+             ~src_elem_size:4
+             ~dst_elem_size:4
+             ~src_bytes
+             ~dst_bytes)
+      = None)
+  in
+  check_ok "equal sizes accepted" ~src_bytes:16 ~dst_bytes:16 ;
+  check_ok "smaller source accepted" ~src_bytes:8 ~dst_bytes:16 ;
+  (match
+     refused (fun () ->
+         E.check_device_copy_fits
+           ~src_elem_size:4
+           ~dst_elem_size:4
+           ~src_bytes:16
+           ~dst_bytes:8)
+   with
+  | Some (backend, direction, bytes, reason) ->
+      Alcotest.(check string) "backend" "TestBackend" backend ;
+      Alcotest.(check string) "direction" "device-to-device" direction ;
+      Alcotest.(check int) "bytes" 16 bytes ;
+      Alcotest.(check bool)
+        "reason names both sizes"
+        true
+        (Str.string_match (Str.regexp ".*16 bytes.*8 bytes.*") reason 0)
+  | None -> Alcotest.fail "larger source accepted") ;
+  match
+    refused (fun () ->
+        E.check_device_copy_fits
+          ~src_elem_size:4
+          ~dst_elem_size:8
+          ~src_bytes:8
+          ~dst_bytes:16)
+  with
+  | Some (_, _, _, reason) ->
+      Alcotest.(check bool)
+        "reason names the element sizes"
+        true
+        (Str.string_match (Str.regexp ".*element size.*4.*8.*") reason 0)
+  | None -> Alcotest.fail "element size mismatch accepted"
+
 (** Test suite *)
 let () =
   Alcotest.run
@@ -186,4 +248,6 @@ let () =
       ( "exceptions",
         [Alcotest.test_case "exception handling" `Quick test_exception_handling]
       );
+      ( "copy size",
+        [Alcotest.test_case "device copy fits" `Quick test_device_copy_fits] );
     ]
