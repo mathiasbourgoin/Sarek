@@ -1503,6 +1503,9 @@ and emit_bitwise buf alloc op r1 r2 : string =
     emit buf "%s.b32 %s, %s, %s;" op r r1 r2 ;
     r
 
+(** Emit the variable part of an array index and return it with the constant
+    part. When [max_len] is known, a negative offset that can overflow the
+    partial int32 index for an in-bounds element is left unfolded. *)
 and emit_split_index ?max_len buf alloc env idx_expr : string option * int =
   match split_offset alloc idx_expr with
   | _, off when not (can_fold_offset ~off ~max_len) ->
@@ -1514,7 +1517,7 @@ and emit_split_index ?max_len buf alloc env idx_expr : string option * int =
   | None, off -> (None, off)
   | Some rest, off -> (Some (emit_expr buf alloc env rest), off)
 
-(* Evaluate an operand of an arithmetic operator or intrinsic and refuse an f16
+(** Evaluate an operand of an arithmetic operator or intrinsic and refuse an f16
     result: f16 is a storage type, so such an operand means the IR bypassed the
     typer, and the integer default of the class dispatch would otherwise accept
     it. [what] names the consumer. *)

@@ -79,12 +79,14 @@ let emit_elt_addr buf alloc r_base r_idx elt_type ~space =
       access must be (an out-of-bounds access is undefined) and provided
       [idx + off] does not wrap around int32, [idx] being the register partial
       sum (a wrap inside [idx] itself is the source's own wrap), the same
-      assumption CUDA-C's signed integer arithmetic gives NVVM. For [off > 0]
-      every in-bounds access satisfies it; for [off < 0] it fails only if
-      [idx < min_int + |off|], which needs an array of more than
-      [max_int - |off|] elements (at least 2^31 - 2^26, as [|off| <= 2^26]). The
-      sign extension is what makes a negative [idx] with a positive [off] right.
-*)
+      assumption CUDA-C's signed integer arithmetic gives NVVM. For a negative
+      [off], the length-aware guard in {!Sarek_ir_ptx_expr.emit_split_index}
+      accounts for the partial sum [j - off] exceeding [max_int] when an
+      in-bounds source index [j] is greater than [max_int + off]. Without that
+      guard, the folded address can differ from the wrapped source calculation.
+      Separately, for a given partial register [idx], [idx + off] underflows
+      only when [idx < min_int - off]. The sign extension is what makes a
+      negative [idx] with a positive [off] right. *)
 let emit_elt_ref buf alloc r_base ~(idx : string option) ~(off : int) elt_type
     ~space : string =
   let imm = off * (1 lsl elt_shift elt_type) in

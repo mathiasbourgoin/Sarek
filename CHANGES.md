@@ -71,6 +71,8 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- PTX: negative array-index offsets are no longer folded when a statically
+  known array length could make the partial index overflow int32 (#575).
 - Security: the on-disk kernel cache (`$XDG_CACHE_HOME/spoc`, which holds native code that OpenCL
   and HIP drivers load) is hardened (#587). The cache is refused, with one warning on stderr, and
   the kernel is compiled as if `SAREK_DISK_CACHE=0` when the `spoc` directory is a symlink, is not
