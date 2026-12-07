@@ -474,6 +474,54 @@ let test_helper_does_not_see_caller_literals () =
     false
     (contains ptx "+20]")
 
+(* A helper array parameter must inherit the caller array's known length so its
+   negative-offset fold cannot reintroduce the int32 overflow. *)
+let test_helper_inherits_array_length () =
+  let var name ty =
+    {var_name = name; var_id = 0; var_type = ty; var_mutable = false}
+  in
+  let helper_array = var "x" (TArray (TUint8, Shared))
+  and helper_index = var "n" TInt32
+  and array = var "a" (TArray (TUint8, Shared))
+  and index = var "n" TInt32
+  and output = var "o" (TVec TUint8) in
+  let helper =
+    {
+      hf_name = "read_array";
+      hf_params = [helper_array; helper_index];
+      hf_ret_type = TInt32;
+      hf_body =
+        SReturn
+          (EArrayRead
+             ("x", EBinop (Sub, EVar helper_index, EConst (CInt32 67108864l))));
+    }
+  in
+  let len = Int32.to_int Int32.max_int - 67108864 + 2 in
+  let kernel =
+    {
+      default_kernel with
+      kern_name = "helper_length_aware_offset";
+      kern_funcs = [helper];
+      kern_params =
+        [
+          DParam (output, Some {arr_elttype = TUint8; arr_memspace = Global});
+          DParam (index, None);
+        ];
+      kern_body =
+        SLet
+          ( array,
+            EArrayCreate (TUint8, EConst (CInt32 (Int32.of_int len)), Shared),
+            SAssign
+              ( LArrayElem ("o", EConst (CInt32 0l)),
+                EApp (EVar (var "read_array" TInt32), [EVar array; EVar index])
+              ) );
+    }
+  in
+  Alcotest.(check bool)
+    "helper parameter inherits caller array length and skips unsafe fold"
+    false
+    (contains (ptx_of kernel) "+-67108864]")
+
 (* A straight-line evaluator for the few integer instructions the division by a
    power of two lowers to: runs the kernel's PTX on one input and returns the
    values it stores, in order. *)
@@ -794,25 +842,23 @@ let test_offset_cap () =
     (contains (ptx_of (ir_of offset_over_cap)) "+400000000]")
 
 (* For a negative offset, folding keeps the partial index and adds an
-   immediate address displacement. The largest safe shared-array length keeps
-   that intermediate index within int32; one more element must use the full
-   index expression. *)
+   immediate address displacement. The largest safe array length keeps that
+   intermediate index within int32; one more element must use the full index
+   expression. Check both shared modular addressing and local wide addressing. *)
 let test_negative_offset_respects_array_length () =
-  let n = ir_var "n" TInt32 and a = ir_var "a" (TArray (TUint8, Shared)) in
-  let output =
-    DParam
-      ( ir_var "o" (TVec TUint8),
-        Some {arr_elttype = TUint8; arr_memspace = Global} )
-  in
-  let kernel len =
+  let kernel ~name ~space ~elt len =
+    let n = ir_var "n" TInt32
+    and a = ir_var "a" (TArray (elt, space))
+    and o = ir_var "o" (TVec elt) in
+    let output = DParam (o, Some {arr_elttype = elt; arr_memspace = Global}) in
     {
       default_kernel with
-      kern_name = "length_aware_offset";
+      kern_name = name;
       kern_params = [output; DParam (n, None)];
       kern_body =
         SLet
           ( a,
-            EArrayCreate (TUint8, EConst (CInt32 (Int32.of_int len)), Shared),
+            EArrayCreate (elt, EConst (CInt32 (Int32.of_int len)), space),
             SAssign
               ( LArrayElem ("o", EConst (CInt32 0l)),
                 EArrayRead ("a", EBinop (Sub, EVar n, EConst (CInt32 67108864l)))
@@ -820,16 +866,30 @@ let test_negative_offset_respects_array_length () =
     }
   in
   let last_safe_len = Int32.to_int Int32.max_int - 67108864 + 1 in
-  let safe_ptx = ptx_of (kernel last_safe_len) in
-  let overflowing_ptx = ptx_of (kernel (last_safe_len + 1)) in
-  Alcotest.(check bool)
-    "last length whose folded index fits int32 keeps the offset"
-    true
-    (contains safe_ptx "+-67108864]") ;
-  Alcotest.(check bool)
-    "the next length computes the full index"
-    false
-    (contains overflowing_ptx "+-67108864]")
+  let check_boundary ~name ~space ~elt ~imm =
+    let safe_ptx = ptx_of (kernel ~name ~space ~elt last_safe_len) in
+    let overflowing_ptx =
+      ptx_of (kernel ~name ~space ~elt (last_safe_len + 1))
+    in
+    Alcotest.(check bool)
+      (name ^ ": last length whose folded index fits int32 keeps the offset")
+      true
+      (contains safe_ptx imm) ;
+    Alcotest.(check bool)
+      (name ^ ": next length computes the full index")
+      false
+      (contains overflowing_ptx imm)
+  in
+  check_boundary
+    ~name:"shared length-aware offset"
+    ~space:Shared
+    ~elt:TUint8
+    ~imm:"+-67108864]" ;
+  check_boundary
+    ~name:"local length-aware offset"
+    ~space:Local
+    ~elt:TFloat32
+    ~imm:"+-268435456]"
 
 (******************************************************************************
  * Which loops are unrolled
@@ -1177,6 +1237,10 @@ let () =
             "helper does not see the caller's literals"
             `Quick
             test_helper_does_not_see_caller_literals;
+          Alcotest.test_case
+            "helper inherits array length"
+            `Quick
+            test_helper_inherits_array_length;
           Alcotest.test_case
             "helper parameter shadowing a read-only name"
             `Quick

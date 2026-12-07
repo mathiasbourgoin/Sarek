@@ -906,16 +906,26 @@ and bind_helper_param buf alloc env callee_env (p : var) (arg, arg_val) =
   | TVec elt | TArray (elt, _) ->
       let prev_elt = Hashtbl.find_opt alloc.arr_elt_types p.var_name in
       let prev_ms = arr_space_of alloc p.var_name in
+      let prev_len = arr_max_len_of alloc p.var_name in
       let prev_ro = Hashtbl.mem alloc.read_only p.var_name in
+      let arg_array_meta =
+        match arg with
+        | EVar a ->
+            (arr_space_of alloc a.var_name, arr_max_len_of alloc a.var_name)
+        | _ -> (None, None)
+      in
       (* The helper's parameter is a different array from a kernel parameter
          that merely shares its name. *)
       Hashtbl.remove alloc.read_only p.var_name ;
       Hashtbl.replace alloc.arr_elt_types p.var_name elt ;
       (match arg with
       | EVar a -> (
-          (match arr_space_of alloc a.var_name with
+          (match fst arg_array_meta with
           | Some space -> Hashtbl.replace alloc.arr_memspaces p.var_name space
           | None -> Hashtbl.remove alloc.arr_memspaces p.var_name) ;
+          (match snd arg_array_meta with
+          | Some len -> Hashtbl.replace alloc.array_lens p.var_name len
+          | None -> Hashtbl.remove alloc.array_lens p.var_name) ;
           match Hashtbl.find_opt env (length_param_name a.var_name) with
           | Some len_binding ->
               env_bind_binding
@@ -923,8 +933,10 @@ and bind_helper_param buf alloc env callee_env (p : var) (arg, arg_val) =
                 (length_param_name p.var_name)
                 len_binding
           | None -> ())
-      | _ -> Hashtbl.remove alloc.arr_memspaces p.var_name) ;
-      Some (p.var_name, prev_elt, prev_ms, prev_ro)
+      | _ ->
+          Hashtbl.remove alloc.arr_memspaces p.var_name ;
+          Hashtbl.remove alloc.array_lens p.var_name) ;
+      Some (p.var_name, prev_elt, prev_ms, prev_len, prev_ro)
   | _ -> None
 
 (** Restore array metadata shadowed by helper parameter names. *)
@@ -932,15 +944,18 @@ and restore_helper_array_meta alloc saved =
   List.iter
     (function
       | None -> ()
-      | Some (name, prev_elt, prev_ms, prev_ro) -> (
+      | Some (name, prev_elt, prev_ms, prev_len, prev_ro) -> (
           if prev_ro then Hashtbl.replace alloc.read_only name ()
           else Hashtbl.remove alloc.read_only name ;
           (match prev_elt with
           | Some e -> Hashtbl.replace alloc.arr_elt_types name e
           | None -> Hashtbl.remove alloc.arr_elt_types name) ;
-          match prev_ms with
+          (match prev_ms with
           | Some space -> Hashtbl.replace alloc.arr_memspaces name space
-          | None -> Hashtbl.remove alloc.arr_memspaces name))
+          | None -> Hashtbl.remove alloc.arr_memspaces name) ;
+          match prev_len with
+          | Some len -> Hashtbl.replace alloc.array_lens name len
+          | None -> Hashtbl.remove alloc.array_lens name))
     saved
 
 (** Inline a helper call and return the binding holding its result. First entry
