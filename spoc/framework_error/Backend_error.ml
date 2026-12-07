@@ -281,6 +281,35 @@ let () =
 (** Raise backend error as exception *)
 let raise_error err = raise (Backend_error err)
 
+(** {1 Copy size validation} *)
+
+(** Refuse a device-to-device copy that cannot be done in full (#134).
+
+    The rule is the one [Spoc_core.Memory.device_to_device] applies: both
+    buffers have the same element size, and the source's [src_bytes] fit in the
+    destination's [dst_bytes]. A smaller source is copied into the start of the
+    destination. A larger source used to be truncated by some backends and
+    written past the end of the destination by others; it now raises
+    [Memory_copy_failed] before anything is copied. *)
+let check_device_copy_fits ~backend ~src_elem_size ~dst_elem_size ~src_bytes
+    ~dst_bytes =
+  let refuse reason =
+    raise_error
+      (memory_copy_failed ~backend "device-to-device" src_bytes reason)
+  in
+  if src_elem_size <> dst_elem_size then
+    refuse
+      (Printf.sprintf
+         "element size differs (source %d bytes, destination %d bytes)"
+         src_elem_size
+         dst_elem_size) ;
+  if src_bytes > dst_bytes then
+    refuse
+      (Printf.sprintf
+         "source (%d bytes) does not fit the destination (%d bytes)"
+         src_bytes
+         dst_bytes)
+
 (** {1 Shared refusals} *)
 
 (** Refuse a non-empty [~soa_params] on a backend whose emitter has no
@@ -455,6 +484,15 @@ struct
   let context_error operation reason = context_error ~backend operation reason
 
   let synchronization_failed reason = synchronization_failed ~backend reason
+
+  let check_device_copy_fits ~src_elem_size ~dst_elem_size ~src_bytes ~dst_bytes
+      =
+    check_device_copy_fits
+      ~backend
+      ~src_elem_size
+      ~dst_elem_size
+      ~src_bytes
+      ~dst_bytes
 
   (** {1 Shared FFI check funnel}
 

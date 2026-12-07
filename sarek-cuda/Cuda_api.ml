@@ -419,8 +419,14 @@ module Memory = struct
     retire_stream src.device.id default_stream_key
 
   let device_to_device ~src ~dst =
+    let src_bytes = src.size * src.elem_size in
+    Cuda_error.check_device_copy_fits
+      ~src_elem_size:src.elem_size
+      ~dst_elem_size:dst.elem_size
+      ~src_bytes
+      ~dst_bytes:(dst.size * dst.elem_size) ;
     Device.set_current src.device ;
-    let bytes = Unsigned.Size_t.of_int (src.size * src.elem_size) in
+    let bytes = Unsigned.Size_t.of_int src_bytes in
     check "cuMemcpyDtoD" (cuMemcpyDtoD dst.ptr src.ptr bytes) ;
     retire_stream src.device.id default_stream_key
 

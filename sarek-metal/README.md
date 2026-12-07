@@ -332,7 +332,9 @@ Code generation uses extracted helper functions for maintainability.
 ### Limitations
 
 - **No double precision**: Metal doesn't support `float64` on most devices
-- **No device-to-device transfers**: Use staging buffer
+- **Device-to-device copies**: `Memory.device_to_device` copies the whole source into the
+  start of the destination; a source larger than the destination, or a different element
+  size, raises `Memory_copy_failed` instead of being truncated
 - **No raw pointers**: Metal doesn't support pointer arguments in kernels
 - **macOS/iOS only**: Metal is Apple-exclusive technology
 

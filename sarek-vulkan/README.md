@@ -695,7 +695,8 @@ Code generation uses extracted helper functions for maintainability.
 
 ### Limitations
 
-- **No device-to-device transfers**: Use staging buffer
+- **No device-to-device copy in the backend**: `Memory.device_to_device` raises
+  `Feature_not_supported`; `Spoc_core.Memory.device_to_device` copies through the host
 - **No memset**: Not implemented
 - **No raw pointers**: GLSL doesn't support pointer arguments
 - **SPIR-V direct loading**: Not yet implemented

@@ -489,3 +489,12 @@
  (alias e2e-hip)
  (action
   (run %{dep:test_hip_disk_cache.exe})))
+
+; #134: device_to_device refuses a copy that does not fit, before any driver
+; call. Fake buffers, no GPU.
+
+(test
+ (name test_hip_device_copy_size)
+ (package sarek-hip)
+ (modules test_hip_device_copy_size)
+ (libraries sarek_hip spoc.backend-error ctypes alcotest))

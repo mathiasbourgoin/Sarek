@@ -1,4 +1,13 @@
 (test
  (name test_interpreter_error)
  (package sarek)
+ (modules test_interpreter_error)
  (libraries sarek_interpreter alcotest str))
+
+; #134: backend-level device_to_device copies the whole source or refuses.
+
+(test
+ (name test_interpreter_device_copy)
+ (package sarek)
+ (modules test_interpreter_device_copy)
+ (libraries sarek_interpreter spoc.framework alcotest))

@@ -256,3 +256,12 @@
  (package sarek-vulkan)
  (modules test_vulkan_glslang_cli)
  (libraries sarek_vulkan unix str alcotest))
+
+; #134: Memory.device_to_device is an explicit Feature_not_supported refusal.
+; No Vulkan device.
+
+(test
+ (name test_vulkan_device_to_device)
+ (package sarek-vulkan)
+ (modules test_vulkan_device_to_device)
+ (libraries sarek_vulkan spoc.backend-error alcotest))

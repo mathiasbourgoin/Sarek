@@ -87,7 +87,7 @@
 - **Kept live, verified 2026-07-02 (source-verified only):** `supports_fp64` is explicitly false at `sarek-metal/Metal_api.ml:110-118`, while `generate_with_fp64` (`sarek/codegen/Sarek_ir_metal.ml:1177`) is just an alias for `generate` and does not add FP64 support; the implementation still maps `TFloat64` to `float`. This contradiction is unchanged by the #213/#214 pass — explicitly kept live per this audit's "Metal fp64 contradiction" instruction.
 - Buffer allocation computes `size * elem_size` without negative-size or overflow validation at `sarek-metal/Metal_api.ml:175-187`. Not addressed by this pass.
 - Host/device copies do not validate both endpoint capacities at `sarek-metal/Metal_plugin_base.ml:253-279`. **Still open** — kept live per the copy-size-validation-gap instruction; no fix found.
-- `device_to_device` silently copies the minimum of source and destination sizes at `sarek-metal/Metal_plugin_base.ml:281-288`; truncation can hide caller bugs. Not addressed by this pass — kept live per the "device_to_device copy-size validation gaps" instruction.
+- **FIXED (#134):** `device_to_device` used to copy the minimum of source and destination sizes, silently truncating. It now calls `Metal_error.check_device_copy_fits` before its memcpy (same element size, source fits destination, else `Memory_copy_failed`). Structural test: `sarek-metal/test/test_metal_device_copy_size.ml`.
 - `alloc_zero_copy` returns `None` and `is_zero_copy` returns false even though comments say shared memory is effectively zero-copy at `sarek-metal/Metal_plugin_base.ml:241-245`. Not addressed by this pass.
 - **fixed 2026-10-10 (metal-ranged-copies):** Event timing used host record times (and a fresh start event gave about the epoch). An event now captures the newest pending command buffer of its stream; `elapsed` subtracts, per event, the later of its record time and that command buffer's `GPUEndTime` (both on `CLOCK_UPTIME_RAW`).
 - **fixed 2026-07-02 (merged, source-verified only):** argument setters previously stored indices (`set_arg_*`) but `launch` discarded them and mapped args sequentially by `List.iteri`, so out-of-order setting bound wrong Metal buffers/scalars. All setters now route through the shared `Spoc_framework.Kernel_args` container (`type args = arg Spoc_framework.Kernel_args.t`, `Metal_plugin_base.ml:222`), and `launch` extracts via `Kernel_args.validate_and_extract` keyed on the caller-supplied `idx` (`Metal_plugin_base.ml:265-307`).
@@ -109,7 +109,7 @@
 - `memcpy` is looked up inside the helper function on every call at `sarek-metal/Metal_api.ml:18-24`.
 - Per-device state cache has no cleanup path at `sarek-metal/Metal_plugin_base.ml:153-172`.
 - `max_threads_per_block` is computed as the product of reported width/height/depth at `sarek-metal/Metal_plugin_base.ml:189-218`; if those are per-dimension maxima, this can overstate total allowed threads. Marked uncertain.
-- README limitations are stale: it says no device-to-device transfers at `sarek-metal/README.md:262-267`, but the plugin implements a memcpy-based `device_to_device` path at `sarek-metal/Metal_plugin_base.ml:281-288`.
+- **FIXED (#134):** the README limitation now describes the memcpy-based `device_to_device` and its size refusal.
 - README contributor guidance says "No failwith - use `Metal_error.raise_error`" at `sarek-metal/README.md:301-306`, but the runtime still raises the local `Metal_api.Metal_error`.
 
 ## Related Tests
@@ -140,7 +140,7 @@
 - Replace `supported_source_langs = [OpenCL_Source]` with a Metal-specific source language if available, or reject external source until the framework has one. Still open.
 - ~~Preserve argument indices through `Metal_api.Kernel.arg`, sort/validate before launch, and test sparse/out-of-order arguments.~~ **DONE 2026-07-02 (merged, source-verified only)** — via shared `Kernel_args` in `Metal_plugin_base.ml`.
 - ~~Remove the local `Metal_api.Metal_error` exception or convert it at API boundaries into structured `Metal_error` values.~~ **DONE 2026-07-02 (merged, source-verified only)** — `Metal_api.check` now raises canonical `Metal_error.Metal_error` (Backend_error); old exception kept only as a deprecated compatibility alias.
-- Add size/overflow validation to allocation and all copy functions; make device-to-device size mismatch an error. **Still open** — copy-size validation gap kept live per this audit's instructions.
+- Add size/overflow validation to allocation and the host copy functions. **Still open** for those; the device-to-device size mismatch is an error since #134.
 - Emit variant definitions in `generate_with_types`. (DONE 2026-06-02 — `generate_with_types` now calls `gen_variant_def`.)
 - Compile generated MSL in tests on macOS CI, covering generic/device atomics and subgroup barriers. Still open.
 - Release Objective-C temporary strings and audited Objective-C objects after use. Still open.

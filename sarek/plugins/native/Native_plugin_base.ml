@@ -574,19 +574,23 @@ end = struct
 
     let device_to_device : type a. src:a buffer -> dst:a buffer -> unit =
      fun ~src ~dst ->
+      let src_elem_size = elem_size src.kind in
+      let dst_elem_size = elem_size dst.kind in
+      let src_bytes = src.size * src_elem_size in
+      Native_error.check_device_copy_fits
+        ~src_elem_size
+        ~dst_elem_size
+        ~src_bytes
+        ~dst_bytes:(dst.size * dst_elem_size) ;
       match (src.storage, dst.storage) with
       | Bigarray_storage src_arr, Bigarray_storage dst_arr ->
-          let len = min src.size dst.size in
-          for i = 0 to len - 1 do
+          for i = 0 to src.size - 1 do
             Bigarray.Array1.set dst_arr i (Bigarray.Array1.get src_arr i)
           done
       | Ctypes_storage src_ptr, Ctypes_storage dst_ptr ->
           let src_char_ptr = Ctypes.from_voidp Ctypes.char src_ptr in
           let dst_char_ptr = Ctypes.from_voidp Ctypes.char dst_ptr in
-          let bytes =
-            min (src.size * elem_size src.kind) (dst.size * elem_size dst.kind)
-          in
-          for i = 0 to bytes - 1 do
+          for i = 0 to src_bytes - 1 do
             Ctypes.(dst_char_ptr +@ i <-@ !@(src_char_ptr +@ i))
           done
       | _ -> invalid_arg "device_to_device: storage type mismatch"
