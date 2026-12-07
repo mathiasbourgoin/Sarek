@@ -162,8 +162,13 @@ type reg_alloc = {
           whole kernel. Set by [generate]; empty without cooperative matrices.
       *)
   mutable array_lens : (string, int) Hashtbl.t;
+      (** Known positive lengths of statically sized shared/local arrays and
+          helper parameters bound to those arrays. Global vector parameters have
+          no compile-time length. *)
 }
 
+(** [arr_max_len_of alloc name] is the known compile-time maximum length of
+    [name], or [None] when the array length is not statically known. *)
 val arr_max_len_of : reg_alloc -> string -> int option
 
 (** [make_alloc ()] returns a fresh zeroed allocator. *)
