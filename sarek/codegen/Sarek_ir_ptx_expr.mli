@@ -69,9 +69,11 @@ val split_offset : reg_alloc -> expr -> expr option * int
     index [idx] and returns its register ([None] when the index is a constant)
     with the constant part in elements: the literals added by the [+]/[-] spine
     of [idx], and variables bound to a literal, are not emitted but folded into
-    the access's immediate offset (see {!Sarek_ir_ptx_mem.emit_elt_ref}). *)
+    the access's immediate offset (see {!Sarek_ir_ptx_mem.emit_elt_ref}). When
+    [max_len] is known, a negative offset that could overflow the partial index
+    for an in-bounds element is not folded. *)
 val emit_split_index :
-  Buffer.t -> reg_alloc -> env -> expr -> string option * int
+  ?max_len:int -> Buffer.t -> reg_alloc -> env -> expr -> string option * int
 
 (** [emit_operand buf alloc env what e] is {!emit_expr} for an operand of [what]
     (an operator, condition, bound or intrinsic): it raises

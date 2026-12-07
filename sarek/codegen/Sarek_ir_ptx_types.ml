@@ -156,6 +156,7 @@ type reg_alloc = {
           whole kernel: a [wmma.mma] names the layouts of A and B, which the
           instruction does not infer. Set by [generate]; empty without coopmat.
       *)
+  mutable array_lens : (string, int) Hashtbl.t;
 }
 
 let make_alloc () =
@@ -192,11 +193,14 @@ let make_alloc () =
     coop_tiles = false;
     coop_buffers = [];
     coop_layouts = [];
+    array_lens = Hashtbl.create 16;
   }
 
 (** [arr_space_of alloc name] is the registered non-global state space of array
     [name], or [None] for global arrays (vector parameters). *)
 let arr_space_of a name = Hashtbl.find_opt a.arr_memspaces name
+
+let arr_max_len_of alloc arr_name = Hashtbl.find_opt alloc.array_lens arr_name
 
 (** [is_soa alloc name] is true when the vector parameter [name] was lowered as
     Structure-of-Arrays (N per-leaf base pointers) rather than packed AoS. *)

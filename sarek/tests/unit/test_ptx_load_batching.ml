@@ -793,6 +793,44 @@ let test_offset_cap () =
     false
     (contains (ptx_of (ir_of offset_over_cap)) "+400000000]")
 
+(* For a negative offset, folding keeps the partial index and adds an
+   immediate address displacement. The largest safe shared-array length keeps
+   that intermediate index within int32; one more element must use the full
+   index expression. *)
+let test_negative_offset_respects_array_length () =
+  let n = ir_var "n" TInt32 and a = ir_var "a" (TArray (TUint8, Shared)) in
+  let output =
+    DParam
+      ( ir_var "o" (TVec TUint8),
+        Some {arr_elttype = TUint8; arr_memspace = Global} )
+  in
+  let kernel len =
+    {
+      default_kernel with
+      kern_name = "length_aware_offset";
+      kern_params = [output; DParam (n, None)];
+      kern_body =
+        SLet
+          ( a,
+            EArrayCreate (TUint8, EConst (CInt32 (Int32.of_int len)), Shared),
+            SAssign
+              ( LArrayElem ("o", EConst (CInt32 0l)),
+                EArrayRead ("a", EBinop (Sub, EVar n, EConst (CInt32 67108864l)))
+              ) );
+    }
+  in
+  let last_safe_len = Int32.to_int Int32.max_int - 67108864 + 1 in
+  let safe_ptx = ptx_of (kernel last_safe_len) in
+  let overflowing_ptx = ptx_of (kernel (last_safe_len + 1)) in
+  Alcotest.(check bool)
+    "last length whose folded index fits int32 keeps the offset"
+    true
+    (contains safe_ptx "+-67108864]") ;
+  Alcotest.(check bool)
+    "the next length computes the full index"
+    false
+    (contains overflowing_ptx "+-67108864]")
+
 (******************************************************************************
  * Which loops are unrolled
  ******************************************************************************)
@@ -1123,6 +1161,10 @@ let () =
             `Quick
             test_assign_forgets_facts;
           Alcotest.test_case "offset cap" `Quick test_offset_cap;
+          Alcotest.test_case
+            "negative offset respects array length"
+            `Quick
+            test_negative_offset_respects_array_length;
           Alcotest.test_case
             "constant index needs no address"
             `Quick

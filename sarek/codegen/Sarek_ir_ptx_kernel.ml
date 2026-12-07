@@ -333,6 +333,7 @@ let emit_locals buf shared_buf module_buf alloc (env : env) (locals : decl list)
                    btype
                    name)
           | Some (EConst (CInt32 n)) when Int32.compare n 0l > 0 ->
+              Hashtbl.replace alloc.array_lens name (Int32.to_int n) ;
               Buffer.add_string
                 shared_buf
                 (Printf.sprintf
