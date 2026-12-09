@@ -1078,13 +1078,12 @@ let rec infer (env : t) (expr : expr) : (texpr * t) result =
             Error
               [
                 Invalid_kernel
-                  ( "let%shared without a size (`let%shared (t : ty) = ()`) is \
-                     not supported: its size would be the block dimension, \
-                     which is not a compile-time constant (OpenCL C and Metal \
-                     reject the variable-length array, PTX and WGSL need a \
-                     literal extent). Give a constant size, e.g. `let%shared \
-                     (t : ty) = 256l`, and index only the first block_dim_x \
-                     slots.",
+                  ( "let%shared without a size is not supported: its size \
+                     would be the block dimension, which is not a compile-time \
+                     constant (OpenCL C and Metal reject the variable-length \
+                     array, PTX and WGSL need a literal extent). Give a \
+                     constant size, e.g. `let%shared (t : ty) = 256l`, and \
+                     index only the first block_dim_x slots.",
                     loc );
               ]
         | Some size ->
