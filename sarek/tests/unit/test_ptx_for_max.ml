@@ -640,42 +640,86 @@ let test_unrolled_down =
     unrolled_count_down
     "unrolled downto min_int"
 
-(* The overflow guard must not cost batching: the main loop's limit is
-   [stop - (u - 1)] (the last [if] arm, taken but at [max_int]), so a loop of exactly [u] or [k * u] trips still runs its
-   copies in the main loop. [u] is the number of body copies in the main loop
-   (its last statement is the counter advance). *)
+(* The overflow guard must not cost batching. The main loop's limit is
+   [stop + (if stop = extreme then far else near)]: [near] is [-(u - 1)] (going
+   down [u - 1]), so a loop of exactly [u] or [k * u] trips still runs its
+   copies in the main loop; [far] is one more, used only at [max_int]
+   ([min_int] going down), where the counter could wrap. [u] is the number of
+   body copies in the main loop (its last statement is the counter advance). *)
 let main_loop_shape (k : kernel) =
-  let rec go delta = function
-    | SLet (v, EBinop (_, _, EIf (_, _, EConst (CInt64 d))), b)
+  let rec go lim = function
+    | SLet
+        ( v,
+          EBinop
+            ( _,
+              _,
+              EIf
+                ( EBinop (Eq, EVar _, EConst (CInt32 extreme)),
+                  EConst (CInt64 far),
+                  EConst (CInt64 near) ) ),
+          b )
       when String.length v.var_name >= 5 && String.sub v.var_name 0 5 = "__sar"
       ->
-        go (Some (Int64.to_int d)) b
-    | SLet (_, _, b) | SLetMut (_, _, b) | SBlock b -> go delta b
+        go (Some (extreme, Int64.to_int far, Int64.to_int near)) b
+    | SLet (_, _, b) | SLetMut (_, _, b) | SBlock b -> go lim b
     | SSeq stmts ->
         List.fold_left
-          (fun acc st -> match acc with Some _ -> acc | None -> go delta st)
+          (fun acc st -> match acc with Some _ -> acc | None -> go lim st)
           None
           stmts
     | SWhile (_, SSeq body) ->
-        Option.map (fun d -> (d, List.length body - 1)) delta
+        Option.map (fun l -> (l, List.length body - 1)) lim
     | _ -> None
   in
   go None k.kern_body
 
 let test_unrolled_main_limit () =
-  let check label make sign =
+  let check label make ~extreme ~sign =
     let unrolled = Sarek_ir_ptx_unroll.rewrite (ir_of make) in
     match main_loop_shape unrolled with
-    | Some (delta, copies) ->
+    | Some ((cond_extreme, far, near), copies) ->
         Alcotest.(check bool) (label ^ ": several copies") true (copies >= 2) ;
+        Alcotest.(check int32)
+          (label ^ ": only the extreme bound is special-cased")
+          extreme
+          cond_extreme ;
         Alcotest.(check int)
-          (label ^ ": the limit is stop -+ (u - 1), so u trips are batched")
+          (label ^ ": the limit is stop -+ (u - 1) for any other bound")
           (sign * (copies - 1))
-          delta
+          near ;
+        Alcotest.(check int)
+          (label ^ ": the extreme bound leaves one more iteration")
+          (sign * copies)
+          far
     | None -> Alcotest.failf "%s: no unrolled main loop found" label
   in
-  check "upto" unrolled_count_up (-1) ;
-  check "downto" unrolled_count_down 1
+  check "upto" unrolled_count_up ~extreme:Int32.max_int ~sign:(-1) ;
+  check "downto" unrolled_count_down ~extreme:Int32.min_int ~sign:1
+
+(* A bound one below the extreme: the counter ends at the extreme after exactly
+   [u] or [2u] trips, the limit is the ordinary one, and the remainder must run
+   zero trips. *)
+let test_unrolled_next_to_extreme_up () =
+  let ir = Sarek_ir_ptx_unroll.rewrite (ir_of unrolled_count_up) in
+  let hi = Int32.to_int Int32.max_int - 1 in
+  List.iter
+    (fun n ->
+      Alcotest.(check int)
+        (Printf.sprintf "upto max_int - 1: %d trips" n)
+        n
+        (run_unrolled ir [("lo", hi - n + 1); ("hi", hi)]))
+    (List.init 40 (fun i -> i + 1))
+
+let test_unrolled_next_to_extreme_down () =
+  let ir = Sarek_ir_ptx_unroll.rewrite (ir_of unrolled_count_down) in
+  let lo = Int32.to_int Int32.min_int + 1 in
+  List.iter
+    (fun n ->
+      Alcotest.(check int)
+        (Printf.sprintf "downto min_int + 1: %d trips" n)
+        n
+        (run_unrolled ir [("hi", lo + n - 1); ("lo", lo)]))
+    (List.init 40 (fun i -> i + 1))
 
 let test_ptx_mutable_stop () =
   let ptx = ptx_of (ir_of count_mutable_stop) in
@@ -758,6 +802,14 @@ let () =
             "unrolled loop keeps u-trip loops in the main loop"
             `Quick
             test_unrolled_main_limit;
+          Alcotest.test_case
+            "unrolled loop next to max_int runs u and 2u trips exactly"
+            `Quick
+            test_unrolled_next_to_extreme_up;
+          Alcotest.test_case
+            "unrolled loop next to min_int runs u and 2u trips exactly"
+            `Quick
+            test_unrolled_next_to_extreme_down;
           Alcotest.test_case
             "reject body assignment to the loop counter"
             `Quick
