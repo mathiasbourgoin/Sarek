@@ -64,14 +64,28 @@ type helper_def = {
     follows the value of an [if]/[match], a helper result that reads the thread,
     and a mutable assigned under thread-varying control flow
     (specs/convergence-semantics.md section 3). *)
+type unfolding = {
+  uf_body : texpr;  (** the helper's body *)
+  uf_bound : texpr option list;
+      (** the body of the helper each argument names, if any *)
+}
+(** One unfolding of a helper: its definition AND what its parameters are bound
+    to. Keyed this way (physical identity), the recursion guard is not fooled by
+    a parameter shadowing the helper's name (#582), yet a second unfolding of
+    the same body under other bindings is still analysed. The set is finite, so
+    unfolding terminates. *)
+
+let same_unfolding a b =
+  a.uf_body == b.uf_body
+  && List.equal (Option.equal ( == )) a.uf_bound b.uf_bound
+
 type variance = {
   strict : bool;
   defs : (string * helper_def) list;  (** helpers in scope, innermost first *)
-  visiting : texpr list;
-      (** bodies of the helpers being unfolded: recursion guard. Keyed on the
-          resolved definition (physical identity of its body), not on the callee
-          name, which a parameter may shadow (#582). *)
+  visiting : unfolding list;  (** helpers being unfolded: recursion guard *)
 }
+
+let is_unfolding l u = List.exists (same_unfolding u) l
 
 let legacy_variance = {strict = false; defs = []; visiting = []}
 
@@ -147,7 +161,7 @@ let find_assigned vi env name body =
       e.ae_body == body
       && StringSet.equal e.ae_env env
       && same_defs e.ae_vi.defs vi.defs
-      && List.equal ( == ) e.ae_vi.visiting vi.visiting
+      && List.equal same_unfolding e.ae_vi.visiting vi.visiting
       && e.ae_vi.strict = vi.strict)
     (Option.value ~default:[] (Hashtbl.find_opt assigned_memo name))
 
@@ -161,7 +175,7 @@ type ctx = {
           transitively (specs/convergence-semantics.md, rule H-2): a call to one
           in diverged flow is an error at the call site. *)
   variance : variance;
-  call_stack : texpr list;
+  call_stack : unfolding list;
       (** Helpers whose body is being re-checked at a call (strict analysis) *)
 }
 
@@ -290,6 +304,19 @@ let helper_name (f : texpr) : string option =
     plus itself. *)
 let body_defs (def : helper_def) =
   (def.hd_self, def) :: List.remove_assoc def.hd_self def.hd_defs
+
+(** The unfolding a call of [def] with [args] performs, resolving each argument
+    that names a helper of [defs]. *)
+let unfolding_of defs (def : helper_def) (args : texpr list) : unfolding =
+  {
+    uf_body = def.hd_body;
+    uf_bound =
+      List.map
+        (fun a ->
+          Option.bind (helper_name a) (fun g ->
+              Option.map (fun d -> d.hd_body) (List.assoc_opt g defs)))
+        args;
+  }
 
 (** The environment a helper body is evaluated in at a call: what it captured,
     minus its own parameters, plus the parameters whose argument is varying. *)
@@ -471,12 +498,13 @@ and call_defs (vi : variance) (def : helper_def) (args : texpr list) :
    by [call_defs] to [h]'s definition (#582). *)
 and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
   match Option.bind (helper_name f) (fun n -> List.assoc_opt n vi.defs) with
-  | Some def when not (List.memq def.hd_body vi.visiting) ->
+  | Some def when not (is_unfolding vi.visiting (unfolding_of vi.defs def args))
+    ->
       let flags = List.map (varying vi env) args in
       let vi' =
         {
           vi with
-          visiting = def.hd_body :: vi.visiting;
+          visiting = unfolding_of vi.defs def args :: vi.visiting;
           defs = call_defs vi def args;
         }
       in
@@ -595,12 +623,14 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
           match
             Option.bind (helper_name f) (fun h -> List.assoc_opt h vi.defs)
           with
-          | Some def when not (List.memq def.hd_body vi.visiting) ->
+          | Some def
+            when not (is_unfolding vi.visiting (unfolding_of vi.defs def args))
+            ->
               let flags = List.map (varying vi env) args in
               let vi_call =
                 {
                   vi with
-                  visiting = def.hd_body :: vi.visiting;
+                  visiting = unfolding_of vi.defs def args :: vi.visiting;
                   defs = call_defs vi def args;
                 }
               in
@@ -907,7 +937,11 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
     else None
   in
   match callee with
-  | Some def when not (List.memq def.hd_body ctx.call_stack) ->
+  | Some def
+    when not
+           (is_unfolding
+              ctx.call_stack
+              (unfolding_of ctx.variance.defs def args)) ->
       let flags = List.map (varying ctx.variance ctx.varying_vars) args in
       (* A helper-reference argument is not "varying" as a scalar, but a
          thread-dependent one still changes what the body does when the
@@ -929,7 +963,8 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
                    helpers the parameter names shadow — see call_defs. *)
             variance =
               {ctx.variance with defs = call_defs ctx.variance def args};
-            call_stack = def.hd_body :: ctx.call_stack;
+            call_stack =
+              unfolding_of ctx.variance.defs def args :: ctx.call_stack;
           }
         in
         List.filter is_sync_error (check_expr ctx_body def.hd_body)

@@ -74,7 +74,7 @@ The sections below list the changes month by month.
 - Convergence: a helper parameter that shadows the helper's own name no longer hides a
   thread-dependent write (#582). The strict analysis keyed its recursion guard on the callee name,
   so in `let f f = m := f 0`, `f h` read the inner `f 0` as uniform; the guard now keys on the
-  resolved definition, in the variance analysis and in the synchronisation re-check of helper calls.
+  resolved definition and what its parameters are bound to, in the variance analysis and in the synchronisation re-check of helper calls.
   A call whose argument is a helper with a thread-dependent result is also re-checked for
   synchronisation errors in the callee body (`f h` with `f g = if g 0 > 16 then barrier`).
 - Backends: the backend-level `Memory.device_to_device` no longer truncates or overruns a copy

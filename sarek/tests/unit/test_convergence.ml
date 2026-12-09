@@ -889,6 +889,62 @@ let test_strict_barrier_helper_argument_sync () =
     "result position, uniform helper argument"
     (result_position (helper_ref "u"))
 
+(* The recursion guard must still unfold a body a second time when it is
+   reached under other parameter bindings: f k n = if n > 0 then k 0 else
+   (let s = f in s h 1); f u 0 equals h 0, which is thread-dependent. *)
+let test_strict_barrier_second_unfolding () =
+  let kernel inner_arg =
+    let_rec
+      "h"
+      [tparam "x" 3]
+      tid_x
+      (let_rec
+         "u"
+         [tparam "x" 3]
+         (int 0)
+         (let_rec
+            "f"
+            [tparam "k" 4; tparam "n" 5]
+            (mk_texpr
+               (TEIf
+                  ( gt (var "n") (int 0),
+                    call "k" [int 0],
+                    Some
+                      (mk_texpr
+                         (TELet
+                            ( "s",
+                              6,
+                              helper_ref "f",
+                              call "s" [helper_ref inner_arg; int 1] ))
+                         typ_int32) ))
+               typ_int32)
+            (if_ (gt (call "f" [helper_ref "u"; int 0]) (int 0)) barrier_call)))
+  in
+  barrier_refused "second unfolding under other bindings" (kernel "h") ;
+  accepted "second unfolding, uniform bindings" (kernel "u")
+
+(* Termination of the unfolding guard on self and parameter recursion. *)
+let test_unfolding_terminates () =
+  let wrap params body cont =
+    let_rec "h" [tparam "x" 3] tid_x (let_rec "f" params body cont)
+  in
+  ignore
+    (check_all (wrap [tparam "n" 4] (call "f" [var "n"]) (call "f" [tid_x]))) ;
+  ignore
+    (check_all
+       (wrap
+          [tparam "k" 4; tparam "x" 5]
+          (call "k" [helper_ref "k"; var "x"])
+          (if_ (gt (call "f" [helper_ref "f"; tid_x]) (int 0)) barrier_call))) ;
+  ignore
+    (check_all
+       (wrap
+          [tparam "a" 4; tparam "b" 5]
+          (call "b" [helper_ref "a"; helper_ref "f"])
+          (if_
+             (gt (call "f" [helper_ref "f"; helper_ref "h"]) (int 0))
+             barrier_call)))
+
 let test_same_defs_nested_helpers_linear () =
   (* Comparing two helper scopes also compares each helper's definition scope.
      Compare the pair of lists and then their tails, and the same nested helper
@@ -1698,6 +1754,14 @@ let () =
             "helper argument and shadowed call stack"
             `Quick
             test_strict_barrier_helper_argument_sync;
+          test_case
+            "second unfolding under other bindings"
+            `Quick
+            test_strict_barrier_second_unfolding;
+          test_case
+            "unfolding guard terminates"
+            `Quick
+            test_unfolding_terminates;
         ] );
       ( "same_defs",
         [
