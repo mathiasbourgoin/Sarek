@@ -146,7 +146,7 @@ Everything else is internal and may change at any release, even when it is insta
 
 Open issues that can change what a program computes, or that a first user is likely to meet (as of 2026-12-04; each link is the source of truth):
 
-- `let%shared` without a size generates invalid OpenCL and assumes 256 in WGSL ([#450](https://github.com/mathiasbourgoin/Sarek/issues/450)); bare `float` does not have one meaning in every compiler stage ([#129](https://github.com/mathiasbourgoin/Sarek/issues/129)).
+- Bare `float` does not have one meaning in every compiler stage ([#129](https://github.com/mathiasbourgoin/Sarek/issues/129)).
 - Float-to-`int32` conversion of infinity and NaN differs between backends ([#531](https://github.com/mathiasbourgoin/Sarek/issues/531)); `Int32.abs` and `Int64.abs` of the minimum value are undefined in CUDA C and HIP ([#580](https://github.com/mathiasbourgoin/Sarek/issues/580)).
 - The barrier-divergence analysis can accept a kernel in a corner case ([#582](https://github.com/mathiasbourgoin/Sarek/issues/582)); on CUDA/PTX a `for` loop whose runtime bound is the largest `int32` never terminates ([#573](https://github.com/mathiasbourgoin/Sarek/issues/573)).
 - Several Metal atomics fail to compile or are not lowered ([#562](https://github.com/mathiasbourgoin/Sarek/issues/562), [#563](https://github.com/mathiasbourgoin/Sarek/issues/563), [#571](https://github.com/mathiasbourgoin/Sarek/issues/571), [#579](https://github.com/mathiasbourgoin/Sarek/issues/579)).
