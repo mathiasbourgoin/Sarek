@@ -323,9 +323,11 @@ let unfolding_of defs name (def : helper_def) (args : texpr list) : unfolding =
 
 (** Unfoldings the variance analysis may perform per checked kernel. The guard
     keys are finite, but one stack walks every simple path through them (k!
-    paths for k helper parameters), so the total work is bounded by a budget;
-    once it is spent every further unfolding answers conservatively
-    (thread-dependent), never "uniform". *)
+    paths for k helper parameters), so the total work is bounded by a budget.
+    Once it is spent, further helper calls count as thread-dependent. That only
+    adds refusals: diverged flow is checked at least as strictly as converged
+    flow (H-2 follows helpers passed as arguments, see [call_reaches_sync]), so
+    a condition read as varying never hides a synchronisation point. *)
 let unfolding_budget = 20_000
 
 let unfolding_fuel = ref unfolding_budget
@@ -747,6 +749,73 @@ let rec first_sync ~(helpers : (string * sync_kind) list) (te : texpr) :
       List.assoc_opt name helpers
   | _ -> List.find_map (first_sync ~helpers) (sub_exprs te)
 
+(** The synchronisation point a call [f args] reaches (#636). A helper passed as
+    an argument is followed through the parameter it is bound to, with the
+    helper scope of the definition ([call_defs]), so [app s x] with
+    [app g x = g x] reaches what [s] contains, though no name in [app]'s body is
+    in [helpers]. A helper reached twice under the same bindings is not
+    re-entered; a fuel limit fails CLOSED (a synchronisation point is assumed).
+*)
+let call_reaches_sync ~(defs : (string * helper_def) list)
+    ~(helpers : (string * sync_kind) list) (f : texpr) (args : texpr list) :
+    sync_kind option =
+  let fuel = ref 2000 in
+  let seen = ref [] in
+  let rec call defs helpers f args =
+    match helper_name f with
+    | None -> None
+    | Some name -> (
+        match List.assoc_opt name helpers with
+        | Some kind -> Some kind
+        | None -> (
+            match List.assoc_opt name defs with
+            | None -> None
+            | Some def -> unfold defs helpers def args))
+  and unfold defs helpers def args =
+    let rec zip xs ys =
+      match (xs, ys) with
+      | x :: xs', y :: ys' -> (x, y) :: zip xs' ys'
+      | _ -> []
+    in
+    let bound =
+      List.filter_map
+        (fun (p, a) ->
+          Option.map (fun kind -> (p, kind)) (call defs helpers a []))
+        (zip def.hd_params args)
+    in
+    let key = (def.hd_body, bound) in
+    if List.exists (fun (b, k) -> b == def.hd_body && k = bound) !seen then None
+    else if !fuel <= 0 then Some Barrier_sync
+    else begin
+      decr fuel ;
+      seen := key :: !seen ;
+      let helpers' =
+        bound
+        @ List.filter (fun (n, _) -> not (List.mem n def.hd_params)) helpers
+      in
+      let defs' = call_defs {legacy_variance with defs} def args in
+      body defs' helpers' def.hd_body
+    end
+  and body defs helpers te =
+    match te.te with
+    | TESuperstep _ -> Some Barrier_sync
+    | TEIntrinsicFun (_, Some Sarek_core_primitives.ConvergencePoint, _) ->
+        Some Barrier_sync
+    | TEIntrinsicFun (ref, Some Sarek_core_primitives.WarpConvergence, _) ->
+        Some (Warp_sync (Sarek_env.intrinsic_ref_display_name ref))
+    | TEApp (g, gargs) -> (
+        match call defs helpers g gargs with
+        | Some kind -> Some kind
+        | None -> List.find_map (body defs helpers) (sub_exprs te))
+    | _ -> List.find_map (body defs helpers) (sub_exprs te)
+  in
+  match helper_name f with
+  | Some name when List.mem_assoc name helpers -> List.assoc_opt name helpers
+  | _ -> (
+      match Option.bind (helper_name f) (fun n -> List.assoc_opt n defs) with
+      | Some def -> unfold defs helpers def args
+      | None -> None)
+
 (** The error a call reaching [kind] gives in diverged flow. *)
 let sync_error (kind : sync_kind) loc : Sarek_error.error =
   match kind with
@@ -842,15 +911,20 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
   | TEUnop (_, e) -> check_expr ctx e
   | TEApp (f, args) ->
       (* H-2: a call reached in diverged flow to a helper that contains a
-         synchronisation point (transitively) is rejected at the call. *)
+         synchronisation point (transitively, also through a helper passed as
+         an argument, #636) is rejected at the call. *)
       let call_errors =
-        match f.te with
-        | (TEVar (name, _) | TEGlobalRef (name, _)) when ctx.mode = Diverged
-          -> (
-            match List.assoc_opt name ctx.sync_helpers with
-            | Some kind -> [sync_error kind te.te_loc]
-            | None -> [])
-        | _ -> []
+        if ctx.mode <> Diverged then []
+        else
+          match
+            call_reaches_sync
+              ~defs:ctx.variance.defs
+              ~helpers:ctx.sync_helpers
+              f
+              args
+          with
+          | Some kind -> [sync_error kind te.te_loc]
+          | None -> []
       in
       call_errors
       @ check_helper_call ctx f args

@@ -77,9 +77,13 @@ The sections below list the changes month by month.
   uniform. The guard now stops only when the callee name AND the unfolding (definition and the
   helpers bound to its parameters) match, so it stops strictly less often than before. A call whose
   argument is a helper with a thread-dependent result is also re-checked for synchronisation
-  errors in the callee body (`f h` with `f g = if g 0 > 16 then barrier`). Unfoldings are limited
-  to a budget per kernel; once it is spent further helper calls count as thread-dependent, so a
-  pathological recursive-through-parameters program can be refused where it was accepted.
+  errors in the callee body (`f h` with `f g = if g 0 > 16 then barrier`).
+- Convergence: a synchronising helper passed through a parameter is now refused in diverged flow
+  (#636): `app s x` with `app g x = g x` and a barrier in `s` was only checked in converged flow,
+  so it was accepted under a thread-dependent condition. Unfoldings are limited to a budget per
+  kernel; once it is spent further helper calls count as thread-dependent, so a very large kernel
+  can be refused where it was accepted. The re-check of a helper call in converged flow still stops
+  at a call depth of 8.
 - Backends: the backend-level `Memory.device_to_device` no longer truncates or overruns a copy
   between buffers of different sizes (#134). Metal, Native and Interpreter copied the smaller of
   the two sizes, silently dropping the tail of a larger source; CUDA and HIP copied the whole

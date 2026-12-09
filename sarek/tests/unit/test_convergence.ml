@@ -1014,6 +1014,92 @@ let test_unfolding_cost_bounded () =
   let dt = Sys.time () -. t0 in
   if dt > 20.0 then Alcotest.failf "unfolding guard cost: %.1fs" dt
 
+(* #636: a synchronising helper passed through a parameter must be seen in
+   diverged flow, whatever made the flow diverged. The shadowing helper
+   [f f = f 0] makes the parent read the condition as uniform (so it re-checks
+   [app s tid_x] in converged flow); once the condition is read as varying the
+   call must still be refused. *)
+let sync_through_param_kernel ~via_mut ~uniform_cond ~arg =
+  let defs cont =
+    let_rec
+      "s"
+      [tparam "x" 3]
+      (if_ (gt (var "x") (int 0)) barrier_call)
+      (let_rec
+         "app"
+         [tparam "g" 4; tparam "x" 5]
+         (call "g" [var "x"])
+         (let_rec
+            "h"
+            [tparam "x" 6]
+            tid_x
+            (let_rec
+               "u"
+               [tparam "x" 6]
+               (int 0)
+               (let_rec "f" [tparam "f" 7] (call "f" [int 0]) cont))))
+  in
+  let cond_arg = helper_ref (if uniform_cond then "u" else "h") in
+  let guarded = call "app" [helper_ref "s"; arg] in
+  defs
+    (if via_mut then
+       mk_texpr
+         (TELetMut
+            ( "m",
+              5,
+              int 0,
+              seq
+                [
+                  mk_texpr (TEAssign ("m", 5, call "f" [cond_arg])) typ_unit;
+                  if_ (gt (var "m") (int 0)) guarded;
+                ] ))
+         typ_unit
+     else if_ (gt (call "f" [cond_arg]) (int 0)) guarded)
+
+let test_sync_helper_through_param_diverged () =
+  List.iter
+    (fun via_mut ->
+      let label = if via_mut then "via mutable" else "in condition" in
+      barrier_refused
+        ("sync helper through a parameter, varying cond, " ^ label)
+        (sync_through_param_kernel ~via_mut ~uniform_cond:false ~arg:tid_x) ;
+      accepted
+        ("sync helper through a parameter, uniform cond and arg, " ^ label)
+        (sync_through_param_kernel ~via_mut ~uniform_cond:true ~arg:(int 0)))
+    [false; true]
+
+(* The unfolding budget fails closed: a kernel that exhausts it reads later
+   conditions as thread-dependent, which must still refuse the call. *)
+let test_unfolding_budget_fails_closed () =
+  let kernel eaters arg =
+    let eater =
+      List.init eaters (fun _ -> if_ (gt (call "uu" [int 0]) (int 0)) (int 0))
+    in
+    let_rec
+      "s"
+      [tparam "x" 3]
+      (if_ (gt (var "x") (int 0)) barrier_call)
+      (let_rec
+         "app"
+         [tparam "g" 4; tparam "x" 5]
+         (call "g" [var "x"])
+         (let_rec
+            "uu"
+            [tparam "x" 6]
+            (int 0)
+            (seq
+               (eater
+               @ [
+                   if_
+                     (gt (call "uu" [int 0]) (int 0))
+                     (call "app" [helper_ref "s"; arg]);
+                 ]))))
+  in
+  barrier_refused "budget exhausted, varying argument" (kernel 12_000 tid_x) ;
+  (* Fail closed means a false refusal is possible once the budget is spent. *)
+  barrier_refused "budget exhausted, uniform argument" (kernel 12_000 (int 0)) ;
+  accepted "budget not exhausted, uniform argument" (kernel 10 (int 0))
+
 let test_same_defs_nested_helpers_linear () =
   (* Comparing two helper scopes also compares each helper's definition scope.
      Compare the pair of lists and then their tails, and the same nested helper
@@ -1827,6 +1913,14 @@ let () =
             "same unfolding reached under another name"
             `Quick
             test_strict_barrier_alias_reentry;
+          test_case
+            "sync helper through a parameter in diverged flow"
+            `Quick
+            test_sync_helper_through_param_diverged;
+          test_case
+            "unfolding budget fails closed"
+            `Quick
+            test_unfolding_budget_fails_closed;
           test_case
             "unfolding cost is bounded"
             `Quick
