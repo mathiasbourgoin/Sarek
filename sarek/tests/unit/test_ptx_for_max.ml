@@ -640,6 +640,43 @@ let test_unrolled_down =
     unrolled_count_down
     "unrolled downto min_int"
 
+(* The overflow guard must not cost batching: the main loop's limit is
+   [stop - (u - 1)] (the last [if] arm, taken but at [max_int]), so a loop of exactly [u] or [k * u] trips still runs its
+   copies in the main loop. [u] is the number of body copies in the main loop
+   (its last statement is the counter advance). *)
+let main_loop_shape (k : kernel) =
+  let rec go delta = function
+    | SLet (v, EBinop (_, _, EIf (_, _, EConst (CInt64 d))), b)
+      when String.length v.var_name >= 5 && String.sub v.var_name 0 5 = "__sar"
+      ->
+        go (Some (Int64.to_int d)) b
+    | SLet (_, _, b) | SLetMut (_, _, b) | SBlock b -> go delta b
+    | SSeq stmts ->
+        List.fold_left
+          (fun acc st -> match acc with Some _ -> acc | None -> go delta st)
+          None
+          stmts
+    | SWhile (_, SSeq body) ->
+        Option.map (fun d -> (d, List.length body - 1)) delta
+    | _ -> None
+  in
+  go None k.kern_body
+
+let test_unrolled_main_limit () =
+  let check label make sign =
+    let unrolled = Sarek_ir_ptx_unroll.rewrite (ir_of make) in
+    match main_loop_shape unrolled with
+    | Some (delta, copies) ->
+        Alcotest.(check bool) (label ^ ": several copies") true (copies >= 2) ;
+        Alcotest.(check int)
+          (label ^ ": the limit is stop -+ (u - 1), so u trips are batched")
+          (sign * (copies - 1))
+          delta
+    | None -> Alcotest.failf "%s: no unrolled main loop found" label
+  in
+  check "upto" unrolled_count_up (-1) ;
+  check "downto" unrolled_count_down 1
+
 let test_ptx_mutable_stop () =
   let ptx = ptx_of (ir_of count_mutable_stop) in
   let counter =
@@ -717,6 +754,10 @@ let () =
             "unrolled runtime loop downto min_int terminates"
             `Quick
             test_unrolled_down;
+          Alcotest.test_case
+            "unrolled loop keeps u-trip loops in the main loop"
+            `Quick
+            test_unrolled_main_limit;
           Alcotest.test_case
             "reject body assignment to the loop counter"
             `Quick
