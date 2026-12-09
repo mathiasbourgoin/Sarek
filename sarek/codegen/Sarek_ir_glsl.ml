@@ -120,6 +120,9 @@ type state = {
       (** The kernel's 8-bit arrays ({!Sarek_ir_int8.byte_arrays}). GLSL has no
           implicit conversion between [uint8_t]/[int8_t] and [int], so a read
           must be widened and a store narrowed by name. *)
+  float_int : Sarek_ir_float_int.t;
+      (** saturating or raw float -> integer conversion, and the conversions
+          used so far (Sarek_ir_float_int) *)
 }
 
 (** {1 Type Mapping} *)
@@ -427,13 +430,18 @@ let f64_root_helpers name =
     intrinsic" — notably [Float64.of_int32], which is the conversion user code
     reaches for first since int32 is the DSL's integer type.
 
-    Two are DELIBERATELY ABSENT. [to_int] and [to_float32] are declared with
-    device templates that round/truncate while their [ocaml] field — which is
-    what Sarek_float64_native.ml mirrors and executes — is [Stdlib.int_of_float]
-    (63-bit) and the IDENTITY respectively. So three implementations already
-    answer differently, and adding GLSL arms would make that disagreement
-    reachable on another backend rather than resolve it. Deciding those two
-    semantics is tracked separately.
+    Issue 531: the float to int32 conversions ([to_int], [to_int32],
+    [int_of_float]...) saturate; by default {!Sarek_ir_float_int} lowers them,
+    ahead of this table, to a saturating function. Only a kernel holding
+    [Raw_float_to_int_cast] reaches the [to_int32] arm below (the raw
+    constructor).
+
+    One is DELIBERATELY ABSENT. [to_float32] is declared with a device template
+    that rounds while its [ocaml] field — which is what Sarek_float64_native.ml
+    mirrors and executes — is the IDENTITY, and the raw [to_int] has no arm. So
+    implementations already answer differently, and adding GLSL arms would make
+    that disagreement reachable on another backend rather than resolve it.
+    Deciding those two semantics is tracked separately.
 
     This lives in [pre_hook] rather than [arm] because the module path is needed
     to scope it, and only [pre_hook] receives it. The scoping is deliberate: the
@@ -862,7 +870,18 @@ and glsl_backend st =
     pre_hook =
       (fun buf ~full_name:_ path name args ->
         let is_f64 = List.mem "Float64" path in
-        if is_f64 && f64_root_helpers name <> None then (
+        if
+          Sarek_ir_float_int.emit_intrinsic
+            st.float_int
+            ~callee:(Sarek_ir_float_int.use st.float_int)
+            ~gen_expr:(gen_expr st)
+            ~invalid_arg_count:bad_arity
+            buf
+            path
+            name
+            args
+        then true
+        else if is_f64 && f64_root_helpers name <> None then (
           gen_f64_transcendental st buf name args ;
           true)
         else if List.mem name ["cbrt"; "hypot"; "expm1"; "log1p"; "log10"] then (
@@ -2105,6 +2124,7 @@ let state (k : kernel) : state =
     f64_needs_copysign;
     helper_vec_param_indices = Hashtbl.create 16;
     byte_arrays = Sarek_ir_int8.byte_arrays k;
+    float_int = Sarek_ir_float_int.of_kernel k;
   }
 
 (** Emit the needed software f64-transcendental helpers ([st.f64_helpers]). The
@@ -2329,6 +2349,11 @@ let generate_with_types ?block ?(log : string -> unit = fun _ -> ())
      kernel uses [fmod]. *)
   gen_fmod_helper st buf k ;
 
+  (* The saturating float -> integer functions (Sarek_ir_float_int) are spliced
+     in here, once the body has said which it uses. *)
+  Buffer.add_string buf (Sarek_ir_float_int.raw_comment st.float_int) ;
+  let float_int_pos = Buffer.length buf in
+
   (* Emit the software f64-transcendental helper family (forward-declared,
      after copysign which they may call, before user helpers which may call
      them) when the kernel invokes a [Float64] transcendental. *)
@@ -2355,6 +2380,11 @@ let generate_with_types ?block ?(log : string -> unit = fun _ -> ())
   Buffer.add_string buf "}\n" ;
 
   let shader = Buffer.contents buf in
+  let shader =
+    String.sub shader 0 float_int_pos
+    ^ Sarek_ir_float_int.declarations Sarek_ir_float_int.Glsl st.float_int
+    ^ String.sub shader float_int_pos (String.length shader - float_int_pos)
+  in
   log (Printf.sprintf "[GLSL] Generated shader:\n%s" shader) ;
   shader
 

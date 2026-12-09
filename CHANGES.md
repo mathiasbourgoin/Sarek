@@ -219,6 +219,27 @@ The sections below list the changes month by month.
 
 ### Changed
 
+- Float to integer conversions saturate on every backend (#531). `+inf` and
+  values above the range give `INT32_MAX` (`INT64_MAX` for an int64 target),
+  `-inf` and values below give the minimum, NaN gives 0, and an in-range value
+  truncates toward zero, for f16, f32 and f64 sources. This is what PTX
+  `cvt.rzi` already did. It applies to `Gpu.int_of_float`, `int_of_float64`,
+  `Float32.to_int`, `Float64.to_int` and `to_int32`, `Int32.of_float`,
+  `Int64.of_float` and to an `ECast` to int32/int64 whose operand is known to
+  be a float. The Interpreter and Native use the new `Sarek_float_conv`
+  (`Int32.of_float` and `Stdlib.int_of_float` are unspecified on NaN and out of
+  range, and Native wrapped modulo 2^32); OpenCL C emits `convert_int_sat_rtz`
+  (`convert_long_sat_rtz`); CUDA C (so HIP), Metal, GLSL and WGSL emit a small
+  `sarek_<f32|f64>_to_<i32|i64>` function, declared only when used. Metal,
+  GLSL and WGSL test NaN on the bit pattern, so a fast-math compilation cannot
+  fold it away. New named grant `Sarek_policy.Deviation
+  Raw_float_to_int_cast` (`raw-float-to-int-cast`; `SAREK_OPT_DISABLE` revokes
+  it): a kernel holding it keeps the backend's raw cast (undefined for NaN and
+  out-of-range values) and its source says so. The grant only permits the raw
+  cast: the Interpreter, Native and PTX saturate regardless. An `ECast` whose
+  operand type cannot be determined keeps the plain cast. Not yet covered: the
+  integer-valued `Math.pow` template (`(int)powf(...)`), and `ECast` on GLSL and
+  WGSL (their intrinsic paths are covered).
 - New package `sarek-web` (#596). The WebGPU browser runtime moves out of
   `sarek`: the library `sarek.webgpu_runtime` is now
   `sarek-web.webgpu_runtime` (same modules), and `sarek` no longer depends on

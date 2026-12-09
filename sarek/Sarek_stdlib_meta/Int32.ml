@@ -189,7 +189,7 @@ let of_int x = Stdlib.Int32.of_int x
 
 let to_int x = Stdlib.Int32.to_int x
 
-let of_float x = Stdlib.Int32.of_float x
+let of_float x = Sarek_float_conv.int32_of_float x
 
 let to_float x = Stdlib.Int32.to_float x
 

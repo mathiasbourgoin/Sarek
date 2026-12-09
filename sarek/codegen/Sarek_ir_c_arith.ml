@@ -17,6 +17,11 @@ let empty = T.empty
 
 let int_width = T.int_width
 
+let float_type env e =
+  match (T.annot_of env e).T.ty with
+  | Some t when T.is_float t -> Some t
+  | _ -> None
+
 let binop_width = T.binop_width
 
 let typing_steps = T.steps

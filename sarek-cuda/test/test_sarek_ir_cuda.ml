@@ -25,6 +25,7 @@ let st : Sarek_ir_cuda.state =
     narrowing = Barrier_unless_exact Sarek_codegen.Sarek_ir_f16_narrowing.empty;
     sites = {total = 0; proven = 0};
     arith = Sarek_codegen.Sarek_ir_c_arith.empty ();
+    float_int = Sarek_codegen.Sarek_ir_float_int.saturating ();
   }
 
 (** Helper to generate code from an expression *)

@@ -14,6 +14,7 @@
   Sarek_ir_c_types
   Sarek_ir_c_index
   Sarek_ir_c_arith
+  Sarek_ir_float_int
   Sarek_ir_cuda_coopmat_preamble
   Sarek_ir_cuda_coopmat_scale
   Sarek_ir_cuda_coopmat

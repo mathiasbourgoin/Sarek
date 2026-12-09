@@ -73,6 +73,9 @@ let bad_arity n e g =
 type state = {
   variants : (string * (string * elttype list) list) list;
   scalar_params : string list;
+  float_int : Sarek_ir_float_int.t;
+      (** saturating or raw float -> integer conversion, and the conversions
+          used so far (Sarek_ir_float_int) *)
 }
 
 (** The state for emitting [k]. [scalar_params] is a parameter rather than
@@ -81,7 +84,11 @@ type state = {
     result, so the emitted struct and the set [gen_expr] tests against are the
     same list. *)
 let state ~scalar_params (k : kernel) : state =
-  {variants = k.kern_variants; scalar_params}
+  {
+    variants = k.kern_variants;
+    scalar_params;
+    float_int = Sarek_ir_float_int.of_kernel k;
+  }
 
 (** {1 Type Mapping} *)
 
@@ -833,6 +840,21 @@ and wgsl_backend st =
           | _ ->
               Codegen_error.raise_error
                 (Codegen_error.invalid_arg_count "fmod" 2 (List.length args))
+        else if
+          (* WebGPU has no f64: an f64 conversion keeps its own refusal. *)
+          (match Sarek_ir_float_int.of_intrinsic path name with
+            | Some {source = F32; _} -> true
+            | Some {source = F64; _} | None -> false)
+          && Sarek_ir_float_int.emit_intrinsic
+               st.float_int
+               ~callee:(Sarek_ir_float_int.use st.float_int)
+               ~gen_expr:(gen_expr st)
+               ~invalid_arg_count:bad_arity
+               buf
+               path
+               name
+               args
+        then true
         else
           (* Int32.float_of_bits / bits_of_float: WGSL's same-width bitcast. *)
           Dispatch.emit_int32_bitcast
@@ -1685,6 +1707,10 @@ let generate_with_types ?block ?(log : string -> unit = fun _ -> ())
   let wg_decls = collect_workgroup_decls k.kern_body in
   gen_workgroup_module_decls st buf wg_decls ;
   gen_fmod_helper buf k ;
+  Buffer.add_string buf (Sarek_ir_float_int.raw_comment st.float_int) ;
+  (* The saturating float -> integer function (Sarek_ir_float_int) is spliced in
+     here, once the body has said whether it is used. *)
+  let float_int_pos = Buffer.length buf in
   Buffer.add_string buf (Sarek_ir_warp_text.wgsl_state warp_calls) ;
   Buffer.add_string buf (Sarek_ir_warp_text.helpers Wgsl warp_calls) ;
   List.iter (gen_helper_func st buf) k.kern_funcs ;
@@ -1702,6 +1728,11 @@ let generate_with_types ?block ?(log : string -> unit = fun _ -> ())
        (Sarek_ir_codegen.fold_local_array_lengths k.kern_body)) ;
   Buffer.add_string buf "}\n" ;
   let shader = Buffer.contents buf in
+  let shader =
+    String.sub shader 0 float_int_pos
+    ^ Sarek_ir_float_int.declarations Sarek_ir_float_int.Wgsl st.float_int
+    ^ String.sub shader float_int_pos (String.length shader - float_int_pos)
+  in
   log (Printf.sprintf "[WGSL] Generated shader:\n%s" shader) ;
   shader
 

@@ -223,16 +223,10 @@ let%sarek_intrinsic (float64_of_int : int32 -> float) =
   }
 
 let%sarek_intrinsic (int_of_float : float -> int32) =
-  {
-    device = (fun _ -> "(int)");
-    ocaml = (fun f -> Stdlib.Int32.of_int (Stdlib.int_of_float f));
-  }
+  {device = (fun _ -> "(int)"); ocaml = Sarek_float_conv.int32_of_float}
 
 let%sarek_intrinsic (int_of_float64 : float -> int32) =
-  {
-    device = (fun _ -> "(int)");
-    ocaml = (fun f -> Stdlib.Int32.of_int (Stdlib.int_of_float f));
-  }
+  {device = (fun _ -> "(int)"); ocaml = Sarek_float_conv.int32_of_float}
 
 (******************************************************************************
  * Integer power

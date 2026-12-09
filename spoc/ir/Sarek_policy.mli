@@ -66,6 +66,16 @@ type deviation =
   | Cross_kernel_contraction
       (** a device compiler may contract a multiply of one fused kernel with an
           add of the next. Grantable now; read by epilogue fusion from M2. *)
+  | Raw_float_to_int_cast
+      (** a float (f16, f32, f64) to integer conversion may be the backend's raw
+          cast, whose result is undefined for NaN, infinities and values outside
+          the target's range (issue 531). Without this grant every backend
+          saturates ([+inf] and above the range give the maximum, [-inf] and
+          below give the minimum, NaN gives 0), as the Interpreter and Native
+          always do. It only {e permits} the raw cast: a backend whose own
+          conversion already saturates (PTX) is unchanged by it, and the
+          Interpreter and Native, the reference, ignore it. Read by every code
+          generator, per kernel, like [Single_rounding]. *)
 
 (** A permission to rewrite the program's own code, separate from accepting any
     accuracy deviation: granting one never grants the other. *)
@@ -111,13 +121,14 @@ type decision = Applied of evidence | Refused of string
 (** Stable names, used in reports and in cache keys: ["accumulation-order"],
     ["operand-rounding-f16"], ["operand-rounding-bf16"],
     ["operand-rounding-bf16x3"], ["single-rounding"],
-    ["cross-kernel-contraction"], ["automatic-float-rewrite"]. *)
+    ["cross-kernel-contraction"], ["raw-float-to-int-cast"],
+    ["automatic-float-rewrite"]. *)
 val grant_name : grant -> string
 
 (** ["window"], ["epilogue"], ["matrix"], ["narrowing-proof"], ["unroll"]. *)
 val optimisation_name : optimisation -> string
 
-(** The seven grants, in the order {!Budget.grants} lists them. *)
+(** The eight grants, in the order {!Budget.grants} lists them. *)
 val all_grants : grant list
 
 val all_optimisations : optimisation list

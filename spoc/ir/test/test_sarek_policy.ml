@@ -5,8 +5,8 @@
 
 (* Laws of Sarek_policy (specs/optimisation-policy.md).
 
-   The Budget laws are pure and checked exhaustively over the 2^7 subsets of
-   the seven grant atoms. The store is process-wide and one-way, so the cases
+   The Budget laws are pure and checked exhaustively over the 2^8 subsets of
+   the eight grant atoms. The store is process-wide and one-way, so the cases
    about it run in order in this one executable, each on atoms and kernel names
    no earlier case granted. *)
 
@@ -41,8 +41,8 @@ let grant_t =
     ( = )
 
 let test_atoms () =
-  Alcotest.(check int) "seven atoms" 7 (List.length atoms) ;
-  Alcotest.(check int) "128 subsets" 128 (List.length budgets) ;
+  Alcotest.(check int) "eight atoms" 8 (List.length atoms) ;
+  Alcotest.(check int) "256 subsets" 256 (List.length budgets) ;
   Alcotest.(check (list string))
     "grant names"
     [
@@ -52,6 +52,7 @@ let test_atoms () =
       "operand-rounding-bf16x3";
       "single-rounding";
       "cross-kernel-contraction";
+      "raw-float-to-int-cast";
       "automatic-float-rewrite";
     ]
     (List.map grant_name atoms) ;

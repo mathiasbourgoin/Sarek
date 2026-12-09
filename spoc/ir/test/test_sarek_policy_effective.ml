@@ -124,7 +124,7 @@ let expected_decision ~disabled subset opt backend =
                        lowering = None;
                      })))
 
-(* 5 optimisations x 11 backends x restriction on/off x 128 grant subsets. *)
+(* 5 optimisations x 11 backends x restriction on/off x 256 grant subsets. *)
 let test_decide_exhaustive () =
   let n = ref 0 in
   List.iter
@@ -154,7 +154,7 @@ let test_decide_exhaustive () =
             backends)
         all_optimisations)
     subsets ;
-  Alcotest.(check int) "cases" (128 * 5 * 11 * 2) !n
+  Alcotest.(check int) "cases" (256 * 5 * 11 * 2) !n
 
 (* Restricting one optimisation leaves the others alone. *)
 let test_disabled_is_per_optimisation () =

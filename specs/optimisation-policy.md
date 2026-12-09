@@ -180,6 +180,7 @@ type deviation =
   | Operand_rounding of operand_precision
   | Single_rounding                     (* Sarek_f16_policy *)
   | Cross_kernel_contraction            (* epilogue fusion; read from M2 *)
+  | Raw_float_to_int_cast               (* issue 531: keep the backend's own float -> int cast *)
 type consent = Automatic_float_rewrite  (* #440 *)
 type grant = Deviation of deviation | Consent of consent
 type optimisation =                     (* every switchable transformation *)
@@ -215,6 +216,21 @@ of rows 10-12 and 14 are thin wrappers: same refusals, same messages. In M1 the
 `optimisation`, `evidence` and `decision` types and `Cross_kernel_contraction`
 are vocabulary for M2 and M3; only the narrowing reader consults a kernel scope
 (decision points that know the kernel consult its scope; from M2 all do).
+
+### 3.1.1 `Raw_float_to_int_cast` (issue 531)
+
+A float (f16, f32, f64) to integer conversion saturates on every backend: the
+maximum for `+inf` and above the range, the minimum for `-inf` and below, 0 for
+NaN, truncation toward zero in range (`Sarek_float_conv`; PTX `cvt.rzi`; OpenCL
+`convert_int_sat_rtz`; a device function on CUDA C/HIP, Metal, GLSL and WGSL).
+`Deviation Raw_float_to_int_cast` (`raw-float-to-int-cast`) is the opt-out,
+declared like `Single_rounding`: a kernel (or the process) that grants it, with
+a reason, keeps the backend's raw cast, which is undefined for NaN and
+out-of-range values; its generated source says so. It only permits: the
+Interpreter and Native, the reference, and PTX, whose cast already saturates,
+ignore it. Code generators read it from the kernel's budget (fused kernels hold
+it only if every member does), and `SAREK_OPT_DISABLE=raw-float-to-int-cast`
+revokes it.
 
 ### 3.1a The effective policy (implemented in M2)
 
@@ -343,7 +359,7 @@ only take away: no variable grants precision (Q3).
 `SAREK_OPT_DISABLE` items: `window,epilogue,matrix,narrowing-proof,unroll`
 (`Sarek_policy.optimisation_name`) restrict that optimisation;
 `accumulation-order`, `operand-rounding-f16|bf16|bf16x3`, `single-rounding`,
-`cross-kernel-contraction`, `automatic-float-rewrite` (`Sarek_policy.grant_name`)
+`cross-kernel-contraction`, `raw-float-to-int-cast`, `automatic-float-rewrite` (`Sarek_policy.grant_name`)
 revoke that grant for the whole process, at any scope: the budget never holds
 it, whatever the program grants. `grant` of a revoked atom still returns
 `Ok ()` (the program's statement is recorded), is never effective, and the

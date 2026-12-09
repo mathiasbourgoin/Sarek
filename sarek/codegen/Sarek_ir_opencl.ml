@@ -72,6 +72,8 @@ type state = {
   variants : (string * (string * elttype list) list) list;
   arith : Sarek_ir_c_arith.env;
       (** operand types for wrapping signed arithmetic (Sarek_ir_c_arith) *)
+  float_int : Sarek_ir_float_int.t;
+      (** saturating or raw float -> integer conversion (Sarek_ir_float_int) *)
 }
 
 (** The state for emitting [k]. *)
@@ -79,7 +81,16 @@ let state ?records (k : kernel) : state =
   {
     variants = k.kern_variants;
     arith = Sarek_ir_c_arith.env_of_kernel ?records k;
+    float_int = Sarek_ir_float_int.of_kernel k;
   }
+
+(** OpenCL C converts natively: [convert_int_sat_rtz] truncates toward zero,
+    saturates, and gives 0 for NaN (OpenCL C 1.2 section 6.2.3.3), so no helper
+    is declared. *)
+let sat_conversion_callee (c : Sarek_ir_float_int.conversion) =
+  match c.target with
+  | Sarek_ir_float_int.I32 -> "convert_int_sat_rtz"
+  | Sarek_ir_float_int.I64 -> "convert_long_sat_rtz"
 
 (** {1 Type Mapping} *)
 
@@ -286,11 +297,21 @@ and gen_expr_node st buf = function
       Buffer.add_string
         buf
         (Sarek_ir_int8.c_signed_narrowing (Buffer.contents operand))
-  | ECast (ty, e) ->
-      Buffer.add_char buf '(' ;
-      Buffer.add_string buf (opencl_type_of_elttype ty) ;
-      Buffer.add_char buf ')' ;
-      gen_expr st buf e
+  | ECast (ty, e) -> (
+      match Sarek_ir_float_int.of_typed_cast st.float_int st.arith ty e with
+      | Some c ->
+          (* A float -> integer conversion saturates (Sarek_ir_float_int). *)
+          Sarek_ir_float_int.emit_cast
+            ~callee:sat_conversion_callee
+            ~gen_expr:(gen_expr st)
+            buf
+            c
+            e
+      | None ->
+          Buffer.add_char buf '(' ;
+          Buffer.add_string buf (opencl_type_of_elttype ty) ;
+          Buffer.add_char buf ')' ;
+          gen_expr st buf e)
   | ETuple _ ->
       (* backlog-194. This arm used to print a bare brace list, which is
          not an expression in OpenCL: measured, clang -x cl rejected the
@@ -445,7 +466,17 @@ and opencl_backend st =
     Dispatch.framework = (fun () -> "OpenCL");
     gen_expr = gen_expr st;
     thread_intrinsic = opencl_thread_intrinsic;
-    pre_hook = (fun _ ~full_name:_ _ _ _ -> false);
+    pre_hook =
+      (fun buf ~full_name:_ path name args ->
+        Sarek_ir_float_int.emit_intrinsic
+          st.float_int
+          ~callee:sat_conversion_callee
+          ~gen_expr:(gen_expr st)
+          ~invalid_arg_count:bad_arity
+          buf
+          path
+          name
+          args);
     post_hook =
       (fun buf path name args ->
         (* Same framework tag the pure-registry lookup uses: without it this
@@ -1255,6 +1286,7 @@ let generate_with_types ?block
      variants for SMatch bindings. *)
   let st = state ~records:types k in
   let buf = Buffer.create large_buffer_size in
+  Buffer.add_string buf (Sarek_ir_float_int.raw_comment st.float_int) ;
 
   (* Sub-group extensions and shuffle helpers, only for a kernel that uses a
      warp operation *)

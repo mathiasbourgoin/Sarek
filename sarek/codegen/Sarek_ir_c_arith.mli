@@ -146,6 +146,12 @@ val is_index_let : env -> var -> bool
     when [e] is not an integer or its type cannot be determined. *)
 val int_width : env -> expr -> width option
 
+(** [float_type env e] is [e]'s floating-point type ([TFloat16], [TFloat32] or
+    [TFloat64]), or [None] when [e] is not a float or its type cannot be
+    determined. Used to tell a float to integer cast (saturating,
+    {!Sarek_ir_float_int}) from an integer narrowing (wrapping). *)
+val float_type : env -> expr -> elttype option
+
 (** [binop_width env op a b] is [Some w] when [op a b] must be printed wrapping:
     [op] is [Add], [Sub], [Mul] or [Shl] and the operands are signed integers of
     known types ([w] is their common C type; for [Shl], the left operand's). *)

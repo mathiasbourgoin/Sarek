@@ -188,12 +188,12 @@ let is_inf x = x = infinity || x = neg_infinity
 (** Convert from/to int32 *)
 let of_int32 x = to_float32 (Int32.to_float x)
 
-let to_int32 x = Int32.of_float x
+let to_int32 x = Sarek_float_conv.int32_of_float x
 
 (** Convert from/to int *)
 let of_int x = to_float32 (float_of_int x)
 
-let to_int x = int_of_float x
+let to_int x = Sarek_float_conv.int_of_float x
 
 (** Pretty print with float32-appropriate precision *)
 let to_string x = Printf.sprintf "%.7g" x

@@ -150,4 +150,4 @@ let%sarek_intrinsic (of_int : int -> float32) =
   {device = dev "(float)(%s)" "(float)(%s)"; ocaml = Stdlib.float_of_int}
 
 let%sarek_intrinsic (to_int : float32 -> int) =
-  {device = dev "(int)(%s)" "(int)(%s)"; ocaml = Stdlib.int_of_float}
+  {device = dev "(int)(%s)" "(int)(%s)"; ocaml = Sarek_float_conv.int_of_float}

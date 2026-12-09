@@ -354,6 +354,24 @@
  (modules test_backend_arm_parity)
  (libraries sarek.codegen spoc.ir alcotest))
 
+; Issue 531: float -> int32 conversions saturate on every backend (NaN gives 0),
+; and the Raw_float_to_int_cast grant opts a kernel out. Interpreter and Native
+; are executed; the source backends are checked on their generated text, in both
+; modes.
+
+(test
+ (name test_float_int_saturate)
+ (package sarek)
+ (modules test_float_int_saturate)
+ (libraries
+  sarek
+  sarek.interp
+  sarek.codegen
+  sarek.stdlib
+  sarek.float64
+  spoc.ir
+  alcotest))
+
 ; An emitter must declare every name it uses (backlog-156). Within ONE backend,
 ; between the half that declares a generated identifier and the half that uses
 ; it — the axis the cross-backend arm-parity matrix cannot see.

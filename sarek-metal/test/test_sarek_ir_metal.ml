@@ -14,6 +14,7 @@ let st : Sarek_ir_metal.state =
   {
     variants = [];
     arith = Sarek_codegen.Sarek_ir_c_arith.empty ();
+    float_int = Sarek_codegen.Sarek_ir_float_int.saturating ();
     arrays = [];
     has_atomic_cas = false;
   }

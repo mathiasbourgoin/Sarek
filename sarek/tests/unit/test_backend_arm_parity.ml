@@ -189,8 +189,11 @@ let names : (string * int * verdict list) list =
     (* float: CUDA/OpenCL/Metal are C-family and take the cast from the surrounding
        expression rather than an intrinsic. Deliberate. *)
     ("float", 1, [Unknown; Unknown; Unknown; Emitted; Emitted]);
-    (* int_of_float: As `float`: the C-family backends cast, they do not call. *)
-    ("int_of_float", 1, [Unknown; Unknown; Unknown; Emitted; Emitted]);
+    (* int_of_float: issue 531. The conversion saturates on every backend, so
+       the C-family emitters lower it themselves (Sarek_ir_float_int) rather
+       than taking a cast from the registry template. Emitted everywhere in the
+       default (saturating) mode. *)
+    ("int_of_float", 1, [Emitted; Emitted; Emitted; Emitted; Emitted]);
     (* log10: GAP, not a decision. WGSL has `log2`, and log10 x = log2 x * log10 2;
        the other four all handle it (GLSL through `pre_hook`). *)
     ("log10", 1, [Emitted; Emitted; Emitted; Unknown; Emitted]);

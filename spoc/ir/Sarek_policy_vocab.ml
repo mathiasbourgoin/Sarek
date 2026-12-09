@@ -15,6 +15,7 @@ type deviation =
   | Operand_rounding of operand_precision
   | Single_rounding
   | Cross_kernel_contraction
+  | Raw_float_to_int_cast
 
 type consent = Automatic_float_rewrite
 
@@ -73,6 +74,7 @@ let grant_name = function
   | Deviation (Operand_rounding Operands_bf16x3) -> "operand-rounding-bf16x3"
   | Deviation Single_rounding -> "single-rounding"
   | Deviation Cross_kernel_contraction -> "cross-kernel-contraction"
+  | Deviation Raw_float_to_int_cast -> "raw-float-to-int-cast"
   | Consent Automatic_float_rewrite -> "automatic-float-rewrite"
 
 let optimisation_name = function
@@ -90,6 +92,7 @@ let all_grants =
     Deviation (Operand_rounding Operands_bf16x3);
     Deviation Single_rounding;
     Deviation Cross_kernel_contraction;
+    Deviation Raw_float_to_int_cast;
     Consent Automatic_float_rewrite;
   ]
 
