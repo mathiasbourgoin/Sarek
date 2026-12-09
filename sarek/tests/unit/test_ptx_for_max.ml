@@ -557,6 +557,89 @@ let test_rejects_body_assigned_loop_counter () =
         (contains_sub reason "overshoot_bound"
         && contains_sub reason "immutable loop variable 'i'")
 
+(* Loops that read global memory are unrolled by [Sarek_ir_ptx_unroll]: a main
+   loop of [u] copies, then a remainder. At a bound of [max_int] ([min_int]
+   going down) the main loop used to advance the 32-bit counter to [bound + 1],
+   which wraps, so the remainder never stopped. The rewritten IR is run in the
+   Interpreter, whose [for] is itself fixed. *)
+let unrolled_count_up =
+  [%kernel
+    fun (o : int32 vector) (a : int32 vector) (lo : int32) (hi : int32) ->
+      let acc = mut 0l in
+      for _i = lo to hi do
+        acc := acc + a.(0l)
+      done ;
+      o.(0l) <- acc]
+
+let unrolled_count_down =
+  [%kernel
+    fun (o : int32 vector) (a : int32 vector) (hi : int32) (lo : int32) ->
+      let acc = mut 0l in
+      for _i = hi downto lo do
+        acc := acc + a.(0l)
+      done ;
+      o.(0l) <- acc]
+
+let run_unrolled ir params =
+  let out = Array.make 1 (Interp.VInt32 0l) in
+  let a = Array.make 1 (Interp.VInt32 1l) in
+  (try
+     with_timeout 5 (fun () ->
+         Interp.run_kernel
+           ir
+           ~block:(1, 1, 1)
+           ~grid:(1, 1, 1)
+           (("o", Interp.ArgArray out) :: ("a", Interp.ArgArray a)
+           :: List.map
+                (fun (n, v) ->
+                  (n, Interp.ArgScalar (Interp.VInt32 (Int32.of_int v))))
+                params))
+   with Loop_timeout ->
+     Alcotest.fail "the unrolled loop did not terminate in 5 s (counter wrap)") ;
+  match out.(0) with
+  | Interp.VInt32 n -> Int32.to_int n
+  | _ -> Alcotest.fail "o[0] is not an int32"
+
+(* Trip counts around every unroll boundary, ending exactly at the bound. *)
+let trips = [0; 1; 2; 3; 4; 5; 7; 8; 9; 15; 16; 17; 31; 32; 33; 40]
+
+let test_unrolled bound_of params_of make label () =
+  let ir = ir_of make in
+  let unrolled = Sarek_ir_ptx_unroll.rewrite ir in
+  Alcotest.(check bool)
+    (label ^ ": the loop is unrolled")
+    true
+    (unrolled.kern_body <> ir.kern_body) ;
+  List.iter
+    (fun n ->
+      Alcotest.(check int)
+        (Printf.sprintf "%s: %d iterations ending at the bound" label (n + 1))
+        (n + 1)
+        (run_unrolled unrolled (params_of (bound_of n))))
+    trips
+
+let test_unrolled_up =
+  test_unrolled
+    (fun n -> n)
+    (fun n ->
+      [
+        ("lo", Int32.to_int Int32.max_int - n);
+        ("hi", Int32.to_int Int32.max_int);
+      ])
+    unrolled_count_up
+    "unrolled upto max_int"
+
+let test_unrolled_down =
+  test_unrolled
+    (fun n -> n)
+    (fun n ->
+      [
+        ("hi", Int32.to_int Int32.min_int + n);
+        ("lo", Int32.to_int Int32.min_int);
+      ])
+    unrolled_count_down
+    "unrolled downto min_int"
+
 let test_ptx_mutable_stop () =
   let ptx = ptx_of (ir_of count_mutable_stop) in
   let counter =
@@ -626,6 +709,14 @@ let () =
             "PTX: a cast alias bound is copied out of the loop"
             `Quick
             test_ptx_cast_alias;
+          Alcotest.test_case
+            "unrolled runtime loop upto max_int terminates"
+            `Quick
+            test_unrolled_up;
+          Alcotest.test_case
+            "unrolled runtime loop downto min_int terminates"
+            `Quick
+            test_unrolled_down;
           Alcotest.test_case
             "reject body assignment to the loop counter"
             `Quick
