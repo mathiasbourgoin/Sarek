@@ -1083,7 +1083,9 @@ let rec infer (env : t) (expr : expr) : (texpr * t) result =
                      constant (OpenCL C and Metal reject the variable-length \
                      array, PTX and WGSL need a literal extent). Give a \
                      constant size, e.g. `let%shared (t : ty) = 256l`, and \
-                     index only the first block_dim_x slots.",
+                     make it at least block_dim_x for every launch the kernel \
+                     supports (otherwise indexing by thread id is out of \
+                     bounds).",
                     loc );
               ]
         | Some size ->
