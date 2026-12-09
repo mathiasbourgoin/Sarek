@@ -161,7 +161,7 @@ type ctx = {
           transitively (specs/convergence-semantics.md, rule H-2): a call to one
           in diverged flow is an error at the call site. *)
   variance : variance;
-  call_stack : string list;
+  call_stack : texpr list;
       (** Helpers whose body is being re-checked at a call (strict analysis) *)
 }
 
@@ -901,29 +901,38 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
     ctx.variance.strict && ctx.mode = Converged
     && List.length ctx.call_stack < 8
   in
-  match (strict_call, helper_name f) with
-  | true, Some name when not (List.mem name ctx.call_stack) -> (
-      match List.assoc_opt name ctx.variance.defs with
-      | None -> []
-      | Some def ->
-          let flags = List.map (varying ctx.variance ctx.varying_vars) args in
-          (* Known pre-existing gap (#582): a helper-reference argument is not
-             "varying" as a scalar, so this also skips re-checking the body with
-             the parameter bound to that helper. *)
-          if not (List.mem true flags) then []
-          else
-            let ctx_body =
-              {
-                ctx with
-                varying_vars = helper_call_env def flags;
-                (* Parameters bind to their argument helpers, never to outer
+  let callee =
+    if strict_call then
+      Option.bind (helper_name f) (fun n -> List.assoc_opt n ctx.variance.defs)
+    else None
+  in
+  match callee with
+  | Some def when not (List.memq def.hd_body ctx.call_stack) ->
+      let flags = List.map (varying ctx.variance ctx.varying_vars) args in
+      (* A helper-reference argument is not "varying" as a scalar, but a
+         thread-dependent one still changes what the body does when the
+         parameter is bound to it: check the body then too (#582). *)
+      let varying_helper_arg =
+        List.exists
+          (fun a ->
+            Option.is_some (helper_name a)
+            && helper_result_varying ctx.variance ctx.varying_vars a [])
+          args
+      in
+      if not (List.mem true flags || varying_helper_arg) then []
+      else
+        let ctx_body =
+          {
+            ctx with
+            varying_vars = helper_call_env def flags;
+            (* Parameters bind to their argument helpers, never to outer
                    helpers the parameter names shadow — see call_defs. *)
-                variance =
-                  {ctx.variance with defs = call_defs ctx.variance def args};
-                call_stack = name :: ctx.call_stack;
-              }
-            in
-            List.filter is_sync_error (check_expr ctx_body def.hd_body))
+            variance =
+              {ctx.variance with defs = call_defs ctx.variance def args};
+            call_stack = def.hd_body :: ctx.call_stack;
+          }
+        in
+        List.filter is_sync_error (check_expr ctx_body def.hd_body)
   | _ -> []
 
 (** Check a module item *)

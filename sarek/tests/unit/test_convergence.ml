@@ -827,6 +827,68 @@ let test_strict_barrier_helper_in_mut () =
     "param shadowing its helper, non-helper argument"
     (shadowing_call (int 1))
 
+(* Issue #582, sync-error path: a thread-dependent helper passed as an
+   argument, and a parameter shadowing the helper being re-checked. *)
+let test_strict_barrier_helper_argument_sync () =
+  let helper_defs cont =
+    let_rec
+      "h"
+      [tparam "x" 3]
+      tid_x
+      (let_rec
+         "u"
+         [tparam "x" 3]
+         (int 0)
+         (let_rec
+            "g"
+            [tparam "n" 4]
+            (if_ (gt (var "n") (int 16)) barrier_call)
+            cont))
+  in
+  (* f g = if g 0 > 16 then barrier, applied to a helper *)
+  let gate_on_argument arg =
+    helper_defs
+      (let_rec
+         "f"
+         [tparam "g2" 5]
+         (if_ (gt (call "g2" [int 0]) (int 16)) barrier_call)
+         (call "f" [arg]))
+  in
+  barrier_refused
+    "barrier gated on a thread-dependent helper argument"
+    (gate_on_argument (helper_ref "h")) ;
+  accepted
+    "barrier gated on a uniform helper argument"
+    (gate_on_argument (helper_ref "u")) ;
+  (* f f n = f n: the parameter f is the helper g, not f itself *)
+  let shadowed_call_stack n =
+    helper_defs
+      (let_rec
+         "f"
+         [tparam "f" 5; tparam "n" 6]
+         (call "f" [var "n"])
+         (call "f" [helper_ref "g"; n]))
+  in
+  barrier_refused
+    "shadowing parameter, thread-dependent argument"
+    (shadowed_call_stack tid_x) ;
+  accepted "shadowing parameter, uniform argument" (shadowed_call_stack (int 0)) ;
+  (* result position: f f = f 0; if f h > 0 then barrier *)
+  let result_position arg =
+    helper_defs
+      (let_rec
+         "f"
+         [tparam "f" 5]
+         (call "f" [int 0])
+         (if_ (gt (call "f" [arg]) (int 0)) barrier_call))
+  in
+  barrier_refused
+    "result position, thread-dependent helper argument"
+    (result_position (helper_ref "h")) ;
+  accepted
+    "result position, uniform helper argument"
+    (result_position (helper_ref "u"))
+
 let test_same_defs_nested_helpers_linear () =
   (* Comparing two helper scopes also compares each helper's definition scope.
      Compare the pair of lists and then their tails, and the same nested helper
@@ -1629,6 +1691,13 @@ let () =
             "a shuffle kernel is a barrier kernel"
             `Quick
             test_shuffle_makes_barrier_kernel;
+        ] );
+      ( "helper_argument_sync",
+        [
+          test_case
+            "helper argument and shadowed call stack"
+            `Quick
+            test_strict_barrier_helper_argument_sync;
         ] );
       ( "same_defs",
         [
