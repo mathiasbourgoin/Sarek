@@ -541,8 +541,8 @@ let lookup_var env (v : var) =
 let to_int32 = function
   | VInt32 n -> n
   | VInt64 n -> Int64.to_int32 n
-  | VFloat32 f -> Int32.of_float f
-  | VFloat64 f -> Int32.of_float f
+  | VFloat32 f -> Sarek_float_conv.int32_of_float f
+  | VFloat64 f -> Sarek_float_conv.int32_of_float f
   | VBool b -> if b then 1l else 0l
   | v ->
       Interp_error.raise_error
@@ -556,8 +556,8 @@ let to_int32 = function
 let to_int64 = function
   | VInt64 n -> n
   | VInt32 n -> Int64.of_int32 n
-  | VFloat32 f -> Int64.of_float f
-  | VFloat64 f -> Int64.of_float f
+  | VFloat32 f -> Sarek_float_conv.int64_of_float f
+  | VFloat64 f -> Sarek_float_conv.int64_of_float f
   | VBool b -> if b then 1L else 0L
   | v ->
       Interp_error.raise_error

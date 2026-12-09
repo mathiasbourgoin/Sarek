@@ -101,9 +101,9 @@ let of_int = Stdlib.float_of_int
 
 let of_int32 = Int32.to_float
 
-let to_int = Stdlib.int_of_float
+let to_int = Sarek_float_conv.int_of_float
 
-let to_int32 = Int32.of_float
+let to_int32 = Sarek_float_conv.int32_of_float
 
 let of_float32 (x : float) = x
 

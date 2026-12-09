@@ -14,7 +14,8 @@ let rank = function
   | Deviation (Operand_rounding Operands_bf16x3) -> 3
   | Deviation Single_rounding -> 4
   | Deviation Cross_kernel_contraction -> 5
-  | Consent Automatic_float_rewrite -> 6
+  | Deviation Raw_float_to_int_cast -> 6
+  | Consent Automatic_float_rewrite -> 7
 
 let is_blank reason = String.trim reason = ""
 

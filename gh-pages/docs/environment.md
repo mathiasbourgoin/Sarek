@@ -65,7 +65,7 @@ Items are separated by commas, compared case-insensitively, and surrounding spac
 | `matrix` | No matrix-unit rewrite, for `Execute.run_vectors` and `Sarek_matrix.run`. A kernel the program wrote with `Sarek_gemm.Coopmat` is not a rewrite and still runs. |
 | `narrowing-proof` | The f32 to f16 narrowing keeps its barrier everywhere, even where one rounding is provably equal to two. |
 | `unroll` | No automatic `#pragma unroll` hint on small constant-trip loops. |
-| `accumulation-order`, `operand-rounding-f16`, `operand-rounding-bf16`, `operand-rounding-bf16x3`, `single-rounding`, `cross-kernel-contraction`, `automatic-float-rewrite` | Revokes that grant for the whole process, whatever scope the program grants it at. The program's call still succeeds and is recorded, but no decision sees the grant. `SAREK_EXPLAIN` prints `grant-revoked` for it. |
+| `accumulation-order`, `operand-rounding-f16`, `operand-rounding-bf16`, `operand-rounding-bf16x3`, `single-rounding`, `cross-kernel-contraction`, `raw-float-to-int-cast`, `automatic-float-rewrite` | Revokes that grant for the whole process, whatever scope the program grants it at. The program's call still succeeds and is recorded, but no decision sees the grant. `SAREK_EXPLAIN` prints `grant-revoked` for it. |
 
 There is no `all`. Other variables that used to switch these off are gone (see `CHANGES.md`): `SAREK_LAUNCH_WINDOW`, `SAREK_LAUNCH_EPILOGUE`, `SAREK_MATRIX_REWRITE`, `SAREK_AUTO_UNROLL` and `SAREK_MATRIX_REPORT` are no longer read, and setting them does nothing.
 

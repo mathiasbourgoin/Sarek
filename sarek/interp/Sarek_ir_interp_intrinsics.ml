@@ -568,20 +568,19 @@ let eval_float64_math_intrinsic name args =
      run kernels the frontend accepts. int32 is the DSL's integer type (thread
      ids, loop counters), so [of_int32] is the one user code reaches for first.
 
-     [of_int32] and [of_float32] are exact (widening). [to_int32] agrees with
-     the device template [(int)(x)], with the registry's [ocaml] field and with
-     Sarek_float64_native.ml, all four truncating toward zero - FOR VALUES
-     REPRESENTABLE IN INT32. Outside that range and for NaN, OCaml's
-     [Int32.of_float] and GLSL's [int(double)] are each unspecified, and they
-     are unspecified independently: this is agreement on the defined domain, not
-     an oracle guarantee everywhere.
+     [of_int32] and [of_float32] are exact (widening). [to_int32] saturates
+     (Sarek_float_conv, issue 531): NaN gives 0 and out-of-range values give
+     INT32_MIN / INT32_MAX, as the registry's [ocaml] field and
+     Sarek_float64_native.ml do, and as every device backend does unless the
+     kernel holds [Raw_float_to_int_cast].
 
      [to_int] and [to_float32] are deliberately ABSENT. Their device templates
      round/truncate while their [ocaml] field - which Sarek_float64_native.ml
-     mirrors and executes - is [Stdlib.int_of_float] (63-bit) and the IDENTITY
-     respectively. Three implementations already disagree; implementing them
-     here would make that disagreement reachable on one more backend rather
-     than settle it. Tracked separately. *)
+     mirrors and executes - was [Stdlib.int_of_float] (63-bit) and is now the
+     saturating int32 conversion, and the IDENTITY respectively. [to_float32]
+     still disagrees across implementations; implementing it here would make
+     that disagreement reachable on one more backend rather than settle it.
+     Tracked separately. *)
   | "of_int32" -> (
       match args with
       | arg :: _ -> Some (VFloat64 (Int32.to_float (to_int32 arg)))
@@ -594,7 +593,8 @@ let eval_float64_math_intrinsic name args =
                }))
   | "to_int32" -> (
       match args with
-      | arg :: _ -> Some (VInt32 (Int32.of_float (to_float64 arg)))
+      | arg :: _ ->
+          Some (VInt32 (Sarek_float_conv.int32_of_float (to_float64 arg)))
       | [] ->
           Interp_error.raise_error
             (Unsupported_operation
@@ -744,14 +744,16 @@ let eval_type_conversion_intrinsic name args =
                {operation = "float64"; reason = "requires 1 argument"}))
   | "int_of_float" -> (
       match args with
-      | arg :: _ -> Some (VInt32 (Int32.of_float (to_float32 arg)))
+      | arg :: _ ->
+          Some (VInt32 (Sarek_float_conv.int32_of_float (to_float32 arg)))
       | [] ->
           Interp_error.raise_error
             (Unsupported_operation
                {operation = "int_of_float"; reason = "requires 1 argument"}))
   | "int_of_float64" -> (
       match args with
-      | arg :: _ -> Some (VInt32 (Int32.of_float (to_float64 arg)))
+      | arg :: _ ->
+          Some (VInt32 (Sarek_float_conv.int32_of_float (to_float64 arg)))
       | [] ->
           Interp_error.raise_error
             (Unsupported_operation

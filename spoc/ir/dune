@@ -15,6 +15,7 @@
   Sarek_ir_int8
   Sarek_ir_int8_check
   Sarek_capability
+  Sarek_float_conv
   Sarek_policy_vocab
   Sarek_policy_env
   Sarek_policy

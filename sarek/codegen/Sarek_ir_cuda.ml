@@ -71,6 +71,9 @@ type state = {
           the explain report; shared by the states of its helpers *)
   arith : Sarek_ir_c_arith.env;
       (** operand types for wrapping signed arithmetic (Sarek_ir_c_arith) *)
+  float_int : Sarek_ir_float_int.t;
+      (** saturating or raw float -> integer conversion, and the conversions
+          used so far (shared by the states of the helpers) *)
 }
 
 (** [Barrier_unless_exact facts]: every narrowing keeps the barrier unless
@@ -107,6 +110,7 @@ let state ?block ?records (k : kernel) : state =
       (if single_rounding k then Single_rounding else proven_narrowing k);
     sites = {total = 0; proven = 0};
     arith = Sarek_ir_c_arith.env_of_kernel ?records k;
+    float_int = Sarek_ir_float_int.of_kernel k;
   }
 
 (** The state for emitting helper [hf] of the kernel whose state is [st]. *)
@@ -350,11 +354,21 @@ and gen_expr_node st buf = function
       Buffer.add_string
         buf
         (Sarek_ir_int8.c_signed_narrowing (Buffer.contents operand))
-  | ECast (ty, e) ->
-      Buffer.add_char buf '(' ;
-      Buffer.add_string buf (cuda_type_of_elttype ty) ;
-      Buffer.add_char buf ')' ;
-      gen_expr st buf e
+  | ECast (ty, e) -> (
+      match Sarek_ir_float_int.of_typed_cast st.float_int st.arith ty e with
+      | Some c ->
+          (* A float -> integer conversion saturates (Sarek_ir_float_int). *)
+          Sarek_ir_float_int.emit_cast
+            ~callee:(Sarek_ir_float_int.use st.float_int)
+            ~gen_expr:(gen_expr st)
+            buf
+            c
+            e
+      | None ->
+          Buffer.add_char buf '(' ;
+          Buffer.add_string buf (cuda_type_of_elttype ty) ;
+          Buffer.add_char buf ')' ;
+          gen_expr st buf e)
   | ETuple _ ->
       (* backlog-194. This arm used to print a bare brace list, which is
          not an expression in CUDA: measured, clang -x cl rejected the
@@ -506,7 +520,17 @@ and cuda_backend st =
     Dispatch.framework = (fun () -> "CUDA");
     gen_expr = gen_expr st;
     thread_intrinsic = cuda_thread_intrinsic;
-    pre_hook = (fun _ ~full_name:_ _ _ _ -> false);
+    pre_hook =
+      (fun buf ~full_name:_ path name args ->
+        Sarek_ir_float_int.emit_intrinsic
+          st.float_int
+          ~callee:(Sarek_ir_float_int.use st.float_int)
+          ~gen_expr:(gen_expr st)
+          ~invalid_arg_count:bad_arity
+          buf
+          path
+          name
+          args);
     post_hook =
       (fun buf path name args ->
         (* Same framework tag the pure-registry lookup uses: without it this
@@ -1258,7 +1282,13 @@ let generate_with_types ?block
 
   report_narrowing k st ;
   let source = Buffer.contents buf in
-  match Sarek_ir_cuda_coopmat.tiles_declaration st.coopmat with
+  (* The saturating conversion functions (Sarek_ir_float_int) are declared
+     with the staging buffer: after the header, before any use. *)
+  let float_int_decl =
+    Sarek_ir_float_int.raw_comment st.float_int
+    ^ Sarek_ir_float_int.declarations Sarek_ir_float_int.Cuda st.float_int
+  in
+  match float_int_decl ^ Sarek_ir_cuda_coopmat.tiles_declaration st.coopmat with
   | "" -> source
   | decl ->
       String.sub source 0 tiles_pos

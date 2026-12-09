@@ -110,6 +110,9 @@ type state = {
   arith : Sarek_ir_c_arith.env;
   arrays : (string * array_info) list;
   has_atomic_cas : bool;
+  float_int : Sarek_ir_float_int.t;
+      (** saturating or raw float -> integer conversion, and the conversions
+          used so far (Sarek_ir_float_int) *)
 }
 
 (** The state for emitting [k]. *)
@@ -117,6 +120,7 @@ let state ?records (k : kernel) : state =
   {
     variants = k.kern_variants;
     arith = Sarek_ir_c_arith.env_of_kernel ?records k;
+    float_int = Sarek_ir_float_int.of_kernel k;
     (* Kernel declarations establish the outer scope. Statement-local array
        bindings are added while emitting their lexical SLet/SLetMut bodies. *)
     arrays =
@@ -368,11 +372,21 @@ and gen_expr_node st buf = function
       Buffer.add_string
         buf
         (Sarek_ir_int8.c_signed_narrowing (Buffer.contents operand))
-  | ECast (ty, e) ->
-      Buffer.add_char buf '(' ;
-      Buffer.add_string buf (metal_type_of_elttype ty) ;
-      Buffer.add_char buf ')' ;
-      gen_expr st buf e
+  | ECast (ty, e) -> (
+      match Sarek_ir_float_int.of_typed_cast st.float_int st.arith ty e with
+      | Some c ->
+          (* A float -> integer conversion saturates (Sarek_ir_float_int). *)
+          Sarek_ir_float_int.emit_cast
+            ~callee:(Sarek_ir_float_int.use st.float_int)
+            ~gen_expr:(gen_expr st)
+            buf
+            c
+            e
+      | None ->
+          Buffer.add_char buf '(' ;
+          Buffer.add_string buf (metal_type_of_elttype ty) ;
+          Buffer.add_char buf ')' ;
+          gen_expr st buf e)
   | ETuple _ ->
       (* backlog-194. This arm used to print a bare brace list, which is
          not an expression in Metal: measured, clang -x cl rejected the
@@ -612,11 +626,20 @@ and metal_backend st =
     gen_expr = gen_expr st;
     thread_intrinsic = metal_thread_intrinsic;
     pre_hook =
-      (fun buf ~full_name:_ _path name args ->
+      (fun buf ~full_name:_ path name args ->
         if List.mem name ["cbrt"; "hypot"; "expm1"; "log1p"] then (
           gen_metal_polyfill st buf name args ;
           true)
-        else false);
+        else
+          Sarek_ir_float_int.emit_intrinsic
+            st.float_int
+            ~callee:(Sarek_ir_float_int.use st.float_int)
+            ~gen_expr:(gen_expr st)
+            ~invalid_arg_count:bad_arity
+            buf
+            path
+            name
+            args);
     post_hook =
       (fun buf path name args ->
         (* Same framework tag the pure-registry lookup uses: without it this
@@ -1420,6 +1443,10 @@ let generate_with_types ?block
   Buffer.add_string buf "\n" ;
 
   if st.has_atomic_cas then Buffer.add_string buf metal_atomic_cas_helpers ;
+  Buffer.add_string buf (Sarek_ir_float_int.raw_comment st.float_int) ;
+  (* The saturating conversion functions are spliced in here once the body has
+     said which it uses. *)
+  let float_int_pos = Buffer.length buf in
 
   (* Record and variant type definitions, ordered TOGETHER in one pass: a
      variant with a record payload and a record with a variant-typed field are
@@ -1489,8 +1516,14 @@ let generate_with_types ?block
   (* Close kernel *)
   Buffer.add_string buf "}\n" ;
 
+  let source = Buffer.contents buf in
+  let source =
+    String.sub source 0 float_int_pos
+    ^ Sarek_ir_float_int.declarations Sarek_ir_float_int.Metal st.float_int
+    ^ String.sub source float_int_pos (String.length source - float_int_pos)
+  in
   (* Pretty-print the generated code *)
-  pretty_print_metal (Buffer.contents buf)
+  pretty_print_metal source
 
 (** Generate complete Metal source for a kernel.
 
