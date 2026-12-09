@@ -25,8 +25,9 @@ each backend is tested is in the [backend matrix](backends.html#how-each-backend
 - **Float to integer conversion, remaining gaps**
   ([#531](https://github.com/mathiasbourgoin/Sarek/issues/531)). The conversion saturates
   (NaN gives 0) on every backend unless a kernel holds `Raw_float_to_int_cast`. Not yet
-  covered: `ECast` of a float on GLSL and WGSL, an `ECast` whose operand type the C-family
-  emitters cannot determine, the `Math.pow` int32 template (`(int)powf(...)`), and the
+  covered: `ECast` of a float on GLSL and WGSL (unspecified there), an `ECast` whose operand
+  type the C-family emitters cannot determine (for instance an intrinsic result such as
+  `(int)sqrtf(x)`, which stays a raw cast), the `Math.pow` int32 template (`(int)powf(...)`), and the
   generated Metal, GLSL and WGSL helpers have not been run on a device.
 - **`Int32.abs` and `Int64.abs` on the minimum value**
   ([#580](https://github.com/mathiasbourgoin/Sarek/issues/580)). The Interpreter and Native

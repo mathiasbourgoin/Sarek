@@ -281,9 +281,10 @@ Where each decision point reads the policy (milestone M2):
 | Window (`Launch_window.defers`) | off when `Launch_window` is restricted |
 | Epilogue (`Epilogue_policy.decide_pair`, `Launch_epilogue`) | `decide (effective_for [P; C]) Epilogue_fusion ~backend`, per submit, after the per-backend switch and `Fp_exactness` |
 | Matrix (`Matrix_specialise`, `Matrix_admission`) | `Accumulation_order`, `Operand_rounding p`, `Automatic_float_rewrite` from the kernel's budget; mode Off when `Matrix_rewrite` is restricted |
+| Float to int conversion (`Sarek_ir_float_int.of_kernel`, in the CUDA C/HIP, OpenCL, Metal, GLSL and WGSL emitters) | `Raw_float_to_int_cast` from `budget ~kernels:[kern_name]`; saturating when absent |
 | Coopmat gate (`Execute.check_device_capabilities`, interpreter gate and evaluator) | `Sarek_coopmat.policy_verdict_for (budget ~kernels:[kern_name])` |
 
-No grant is recorded without a reader: a `Kernel` grant of any of the seven
+No grant is recorded without a reader: a `Kernel` grant of any of the eight
 atoms changes the decision for that kernel and for no other (tests:
 `spoc/ir/test/test_sarek_kernel_scope.ml`, `sarek/execute/test/test_policy_kernel_scope.ml`,
 `sarek/tests/codegen_golden/test_f16_single_rounding_golden.ml`).
@@ -471,14 +472,14 @@ generation does not know it.
   reader and every refusal message, in five sequential process states (no
   grant; `Kernel` scope; `All_kernels`; the coopmat grants). The expected file
   was produced on `main` and is unchanged by M1.
-- **Laws (M1).** `spoc/ir/test/test_sarek_policy.ml`: over all 2^7 subsets of
-  the seven atoms, `exact` is bottom, `leq` is a preorder, `meet` is the
+- **Laws (M1).** `spoc/ir/test/test_sarek_policy.ml`: over all 2^8 subsets of
+  the eight atoms, `exact` is bottom, `leq` is a preorder, `meet` is the
   greatest lower bound, `permits` is monotone, `digest` is equal iff the grant
   set is, whatever the reasons and the insertion order; no grant implies
   another; `budget ~kernels` is the meet; the `sarek_kern` and blank refusals.
 - **Policy matrix (M2, no GPU).** Fixtures: f16 GEMM, int32 GEMM, a T2
   narrowing, a non-provable Q4_K narrowing, an exact epilogue pair. Fake
-  devices: HIP gfx11, CUDA, interpreter. All 2^7 budgets times the restriction
+  devices: HIP gfx11, CUDA, interpreter. All 2^8 budgets times the restriction
   states. The `Applied` set must equal an independently written table; a
   mutation making one grant enable another must fail it (as #440's
   `~explicit:true` mutation did).

@@ -243,7 +243,13 @@ The sections below list the changes month by month.
   it): a kernel holding it keeps the backend's raw cast (undefined for NaN and
   out-of-range values) and its source says so. The grant only permits the raw
   cast: the Interpreter, Native and PTX saturate regardless. An `ECast` whose
-  operand type cannot be determined keeps the plain cast. Not yet covered: the
+  operand type cannot be determined keeps the plain cast; in particular an
+  `ECast` of an intrinsic result (e.g. `(int)sqrtf(a[0])`) stays a raw cast on
+  CUDA, OpenCL and Metal. On GLSL and WGSL an `ECast` from a float is still
+  unspecified (SPIR-V `OpConvertFToS` saturates only with `SaturatedConversion`).
+  `Int32.of_float` and `Int64.of_float` are host/Native stdlib functions, not
+  kernel intrinsics; they and the float coercions into int vector elements in
+  `Native_vec_access` and `Kirc_kernel` now use `Sarek_float_conv`. Not yet covered: the
   integer-valued `Math.pow` template (`(int)powf(...)`), and `ECast` on GLSL and
   WGSL (their intrinsic paths are covered).
 - New package `sarek-web` (#596). The WebGPU browser runtime moves out of

@@ -27,13 +27,13 @@ let float_of_primitive name = function
 let int32_of_primitive name = function
   | Typed_value.PInt32 n -> n
   | Typed_value.PInt64 n -> Int64.to_int32 n
-  | Typed_value.PFloat f -> Int32.of_float f
+  | Typed_value.PFloat f -> Sarek_float_conv.int32_of_float f
   | _ -> mismatch name "incompatible type"
 
 let int64_of_primitive name = function
   | Typed_value.PInt64 n -> n
   | Typed_value.PInt32 n -> Int64.of_int32 n
-  | Typed_value.PFloat f -> Int64.of_float f
+  | Typed_value.PFloat f -> Sarek_float_conv.int64_of_float f
   | _ -> mismatch name "incompatible type"
 
 let scalar (type a) (module S : Typed_value.SCALAR_TYPE with type t = a) (x : a)
