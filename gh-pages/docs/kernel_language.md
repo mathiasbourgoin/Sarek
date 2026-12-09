@@ -106,7 +106,7 @@ On every backend, Native and Interpreter included, a launch whose block has more
 
 Global memory is not allocated from a kernel: pass a vector parameter instead. `create_array n Global` is refused at compile time with a located error.
 
-The size `n` of a `Local` or `Shared` array, and of `let%shared (t : ty) = n`, must be a positive compile-time `int32` constant: a literal such as `16l`, or literals combined with `+`, `-` and `*`. The PPX folds the expression to one literal before any backend sees it, and every intermediate result must fit in `int32`. A runtime size is refused, because OpenCL C and Metal reject variable-length arrays and PTX and WGSL need a literal extent. To handle a runtime length `n`, declare a constant upper bound and index only the first `n` slots. The size-less form `let%shared (t : ty) = ()` is not subject to this rule.
+The size `n` of a `Local` or `Shared` array, and of `let%shared (t : ty) = n`, must be a positive compile-time `int32` constant: a literal such as `16l`, or literals combined with `+`, `-` and `*`. The PPX folds the expression to one literal before any backend sees it, and every intermediate result must fit in `int32`. A runtime size is refused, because OpenCL C and Metal reject variable-length arrays and PTX and WGSL need a literal extent. To handle a runtime length `n`, declare a constant upper bound and index only the first `n` slots. The size-less form `let%shared (t : ty) = ()` is refused with the same kind of error, because its size would be the block dimension, which is not a compile-time constant.
 
 ```ocaml
 (* Each thread keeps its four inputs in a private array. *)

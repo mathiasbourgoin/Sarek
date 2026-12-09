@@ -647,7 +647,7 @@ let gen_parallel_construct ?current_module ?inline_types ~loc ~gen_expr
   match te.te with
   (* BSP let%shared - allocate shared memory using OCaml arrays *)
   | TELetShared (name, _id, elem_ty, size_opt, body) ->
-      (* Size needs to be int, but expressions may be int32 (like block_dim_x).
+      (* Size needs to be int, but expressions may be int32.
          Wrap in Int32.to_int for conversion. *)
       let size_e =
         match size_opt with
@@ -655,9 +655,8 @@ let gen_parallel_construct ?current_module ?inline_types ~loc ~gen_expr
             let s_e = gen_expr ~loc s in
             [%expr Int32.to_int [%e s_e]]
         | None ->
-            (* Default to block_dim_x - convert from int32 to int *)
-            let state = evar ~loc state_var in
-            [%expr Int32.to_int [%e state].Sarek.Sarek_cpu_runtime.block_dim_x]
+            (* Refused by the typer (#450). *)
+            invalid_arg "Sarek_native_gen_expr: let%shared without a size"
       in
       let shared = evar ~loc shared_var in
       let body_e = gen_expr ~loc body in

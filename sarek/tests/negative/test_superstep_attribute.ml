@@ -15,7 +15,7 @@
 let k =
   [%kernel
     fun (input : float32 vector) (output : float32 vector) ->
-      let%shared (tile : float32) = () in
+      let%shared (tile : float32) = 256l in
       let%superstep[@divergnt] step =
         if thread_idx_x > 16l then tile.(thread_idx_x) <- input.(thread_idx_x)
       in
