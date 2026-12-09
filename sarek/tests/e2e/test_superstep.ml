@@ -18,7 +18,7 @@
    is rejected with or without it (sarek/tests/negative/test_superstep_*.ml).
 *)
 
-(* Test 1: Basic shared memory with default size *)
+(* Test 1: Basic shared memory with a constant size *)
 let kernel_shared_basic =
   [%kernel
     fun (input : float32 vector) (output : float32 vector) ->
