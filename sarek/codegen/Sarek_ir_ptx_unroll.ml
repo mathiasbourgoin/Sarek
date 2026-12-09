@@ -354,16 +354,15 @@ let unroll_for ctx (v : var) start stop dir body =
         let stop_v = fresh_var ctx "stop" TInt32 in
         let lim = fresh_var ctx "lim" TInt64 in
         let counter = {v with var_mutable = true} in
-        let step_op, main_cmp, tail_cmp, delta =
-          match dir with
-          | Upto -> (Add, Le, Le, -(u - 1))
-          | Downto -> (Sub, Ge, Ge, u - 1)
+        (* The main loop runs while [counter + (u - 1) <= stop - 1], i.e. it
+           leaves at least one iteration to the remainder. Its last advance of
+           [u] then lands on a value [<= stop], so the 32-bit counter never
+           steps past a bound of [max_int] ([min_int] going down) and wraps
+           (#573). The remainder is an [SFor], whose lowering exits at the bound
+           without stepping past it. *)
+        let main_cmp, delta =
+          match dir with Upto -> (Le, -u) | Downto -> (Ge, u)
         in
-        let step =
-          SAssign
-            (LVar counter, EBinop (step_op, EVar counter, EConst (CInt32 1l)))
-        in
-        let iteration = SSeq [body; step] in
         ctx.rewritten <- ctx.rewritten + 1 ;
         Some
           (SLet
@@ -391,9 +390,7 @@ let unroll_for ctx (v : var) start stop dir body =
                                        | Upto -> 1
                                        | Downto -> -1)
                                      body );
-                               SWhile
-                                 ( EBinop (tail_cmp, EVar counter, EVar stop_v),
-                                   iteration );
+                               SFor (v, EVar counter, EVar stop_v, dir, body);
                              ] ) ) ) ))
 
 (** {1 Constant-trip loops}
