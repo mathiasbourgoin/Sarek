@@ -117,12 +117,16 @@ let cuda_decl =
 
 (* MSL's 64-bit integer is [long]. The NaN test reads the bits, so it survives a
    fast-math compilation, where [x != x] may be folded away. *)
-let metal_decl =
-  c_decl
-    ~prefix:"inline "
-    ~long_ty:"long"
-    ~double_ty:"double"
-    ~nan_test:"((as_type<uint>(x) & 0x7fffffffu) > 0x7f800000u)"
+let metal_decl c =
+  match c.source with
+  | F64 -> invalid_arg "Sarek_ir_float_int.declarations: MSL has no double"
+  | F32 ->
+      c_decl
+        ~prefix:"inline "
+        ~long_ty:"long"
+        ~double_ty:"double"
+        ~nan_test:"((as_type<uint>(x) & 0x7fffffffu) > 0x7f800000u)"
+        c
 
 let glsl_decl c =
   let ty = match c.target with I32 -> "int" | I64 -> "int64_t" in

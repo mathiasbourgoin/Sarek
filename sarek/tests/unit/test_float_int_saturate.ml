@@ -370,6 +370,18 @@ let test_grant_name () =
     (Sarek_policy.grant_name
        (Sarek_policy.Deviation Sarek_policy.Raw_float_to_int_cast))
 
+(* A kernel granted the raw cast keeps the plain C cast of an ECast. *)
+let test_raw_ecast () =
+  let k =
+    kernel_of ~name:"raw_ecast" ~elt:TFloat32 (fun e -> ECast (TInt32, e))
+  in
+  grant_raw k.kern_name ;
+  has "cuda raw ECast" (gen_cuda k) "(int)a[0]" ;
+  has "opencl raw ECast" (gen_opencl k) "(int)a[0]" ;
+  has "metal raw ECast" (gen_metal k) "(int)a[0]" ;
+  lacks "cuda raw ECast helper" (gen_cuda k) "sarek_f32_to_i32" ;
+  lacks "opencl raw ECast helper" (gen_opencl k) "convert_int_sat_rtz"
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run
@@ -391,5 +403,6 @@ let () =
           case "ptx" test_ptx;
           case "grant is per kernel" test_grant_is_per_kernel;
           case "grant name" test_grant_name;
+          case "raw ECast" test_raw_ecast;
         ] );
     ]

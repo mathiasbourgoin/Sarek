@@ -193,7 +193,7 @@ let exec_arg_to_native_arg (arg : Framework_sig.exec_arg) :
             match S.to_primitive x with
             | Typed_value.PInt32 n -> n
             | Typed_value.PInt64 n -> Int64.to_int32 n
-            | Typed_value.PFloat f -> Int32.of_float f
+            | Typed_value.PFloat f -> Sarek_float_conv.int32_of_float f
             | prim ->
                 Kirc_error.raise_error
                   (Kirc_error.Type_conversion_failed
@@ -225,7 +225,7 @@ let exec_arg_to_native_arg (arg : Framework_sig.exec_arg) :
             match S.to_primitive x with
             | Typed_value.PInt64 n -> n
             | Typed_value.PInt32 n -> Int64.of_int32 n
-            | Typed_value.PFloat f -> Int64.of_float f
+            | Typed_value.PFloat f -> Sarek_float_conv.int64_of_float f
             | prim ->
                 Kirc_error.raise_error
                   (Kirc_error.Type_conversion_failed
