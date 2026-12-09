@@ -67,7 +67,10 @@ type helper_def = {
 type variance = {
   strict : bool;
   defs : (string * helper_def) list;  (** helpers in scope, innermost first *)
-  visiting : string list;  (** helpers being unfolded: recursion guard *)
+  visiting : texpr list;
+      (** bodies of the helpers being unfolded: recursion guard. Keyed on the
+          resolved definition (physical identity of its body), not on the callee
+          name, which a parameter may shadow (#582). *)
 }
 
 let legacy_variance = {strict = false; defs = []; visiting = []}
@@ -144,7 +147,7 @@ let find_assigned vi env name body =
       e.ae_body == body
       && StringSet.equal e.ae_env env
       && same_defs e.ae_vi.defs vi.defs
-      && e.ae_vi.visiting = vi.visiting
+      && List.equal ( == ) e.ae_vi.visiting vi.visiting
       && e.ae_vi.strict = vi.strict)
     (Option.value ~default:[] (Hashtbl.find_opt assigned_memo name))
 
@@ -463,26 +466,21 @@ and call_defs (vi : variance) (def : helper_def) (args : texpr list) :
     base_defs
     (zip def.hd_params args)
 
-(* Known pre-existing gap (#582): the recursion guard is keyed on the callee's
-   name, so a parameter that shadows the helper being unfolded drops the call:
-   in [let f f = m := f 0 in f h], the inner [f 0] sees "f" in [visiting] and is
-   left uniform, although [call_defs] did bind the parameter to the argument
-   helper. The [TEApp] arm of [assigned_varying_scan] has the same flaw. *)
+(* The recursion guard is keyed on the resolved definition, not on the callee
+   name: in [let f f = m := f 0 in f h] the inner [f 0] is the parameter, bound
+   by [call_defs] to [h]'s definition (#582). *)
 and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
-  match helper_name f with
-  | Some name when not (List.mem name vi.visiting) -> (
-      match List.assoc_opt name vi.defs with
-      | Some def ->
-          let flags = List.map (varying vi env) args in
-          let vi' =
-            {
-              vi with
-              visiting = name :: vi.visiting;
-              defs = call_defs vi def args;
-            }
-          in
-          varying vi' (helper_call_env def flags) def.hd_body
-      | None -> false)
+  match Option.bind (helper_name f) (fun n -> List.assoc_opt n vi.defs) with
+  | Some def when not (List.memq def.hd_body vi.visiting) ->
+      let flags = List.map (varying vi env) args in
+      let vi' =
+        {
+          vi with
+          visiting = def.hd_body :: vi.visiting;
+          defs = call_defs vi def args;
+        }
+      in
+      varying vi' (helper_call_env def flags) def.hd_body
   | _ -> false
 
 (** Strict analysis: is the mutable [name] assigned, anywhere in [body], a
@@ -594,20 +592,19 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
             guard stops recursive helpers. A uniform argument leaves the
             param's write uniform, so safe kernels stay accepted. *)
         let via_helper =
-          match helper_name f with
-          | Some h when not (List.mem h vi.visiting) -> (
-              match List.assoc_opt h vi.defs with
-              | None -> false
-              | Some def ->
-                  let flags = List.map (varying vi env) args in
-                  let vi_call =
-                    {
-                      vi with
-                      visiting = h :: vi.visiting;
-                      defs = call_defs vi def args;
-                    }
-                  in
-                  scan mode vi_call (helper_call_env def flags) def.hd_body)
+          match
+            Option.bind (helper_name f) (fun h -> List.assoc_opt h vi.defs)
+          with
+          | Some def when not (List.memq def.hd_body vi.visiting) ->
+              let flags = List.map (varying vi env) args in
+              let vi_call =
+                {
+                  vi with
+                  visiting = def.hd_body :: vi.visiting;
+                  defs = call_defs vi def args;
+                }
+              in
+              scan mode vi_call (helper_call_env def flags) def.hd_body
           | _ -> false
         in
         via_helper || List.exists (scan mode vi env) (sub_exprs e)

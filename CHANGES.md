@@ -71,6 +71,11 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- Convergence: a helper parameter that shadows the helper's own name no longer hides a
+  thread-dependent write (#582). The strict analysis keyed its recursion guard on the callee name,
+  so in `let f f = m := f 0`, `f h` read the inner `f 0` as uniform; the guard now keys on the
+  resolved definition. A thread-dependent helper passed as an argument is also re-checked for
+  synchronisation errors in the callee body.
 - Backends: the backend-level `Memory.device_to_device` no longer truncates or overruns a copy
   between buffers of different sizes (#134). Metal, Native and Interpreter copied the smaller of
   the two sizes, silently dropping the tail of a larger source; CUDA and HIP copied the whole

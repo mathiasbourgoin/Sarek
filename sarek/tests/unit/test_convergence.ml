@@ -797,7 +797,35 @@ let test_strict_barrier_helper_in_mut () =
              "k"
              [tparam "g" 4]
              (seq [assign (call "g" [int 0])])
-             (seq [call "k" [helper_ref "uniform"]; guarded_barrier]))))
+             (seq [call "k" [helper_ref "uniform"]; guarded_barrier])))) ;
+  (* Issue #582: [f f = m := f 0] — the parameter [f] shadows the helper [f]
+     being unfolded, so [f 0] is the argument's helper, not the helper itself
+     (the recursion guard must not drop the call). *)
+  let shadowing_call arg =
+    let_m
+      (let_rec
+         "h"
+         [tparam "x" 3]
+         tid_x
+         (let_rec
+            "u"
+            [tparam "x" 3]
+            (int 0)
+            (let_rec
+               "f"
+               [tparam "f" 4]
+               (seq [assign (call "f" [int 0])])
+               (seq [call "f" [arg]; guarded_barrier]))))
+  in
+  barrier_refused
+    "param shadowing its helper, thread-dependent helper argument"
+    (shadowing_call (helper_ref "h")) ;
+  accepted
+    "param shadowing its helper, uniform helper argument"
+    (shadowing_call (helper_ref "u")) ;
+  accepted
+    "param shadowing its helper, non-helper argument"
+    (shadowing_call (int 1))
 
 let test_same_defs_nested_helpers_linear () =
   (* Comparing two helper scopes also compares each helper's definition scope.
