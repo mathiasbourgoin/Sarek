@@ -231,10 +231,7 @@ let test_cuda_hip () =
   has "cuda sat call" s "= sarek_f32_to_i32(a[0])" ;
   lacks "cuda raw has no helper" r "sarek_f32_to_i32" ;
   has "cuda raw comment" r "Raw_float_to_int_cast" ;
-  Alcotest.(check bool)
-    "raw cast kept"
-    true
-    (contains r "(int)(a[0])" || contains r "(int)a[0]" || contains r "(int)") ;
+  Alcotest.(check bool) "raw cast kept" true (contains r "(int)(a[0])") ;
   (* f64 intrinsic, ECast from f32, f64 and f16, and an int source *)
   let s64 =
     gen_cuda
@@ -365,7 +362,7 @@ let test_grant_is_per_kernel () =
   lacks "granted kernel" (gen_cuda a) "sarek_f32_to_i32" ;
   has "other kernel" (gen_cuda b) "sarek_f32_to_i32(a[0])"
 
-(* SAREK_OPT_DISABLE can revoke the grant: it then has no effect. *)
+(* Revocation by SAREK_OPT_DISABLE is covered in sarek/tests/policy_env. *)
 let test_grant_name () =
   Alcotest.(check string)
     "stable name"
