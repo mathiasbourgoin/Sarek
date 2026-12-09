@@ -128,13 +128,14 @@ The sections below list the changes month by month.
   `sarek/tests/unit/test_ptx_for_max.ml` (Interpreter oracle at both bounds and for mutable and
   aliased bounds, and PTX checks for the bound guard and the bound copy). The run-time unroller of
   a body that reads global memory had the same wrap: its main loop could advance the counter to
-  `max_int + 1` and its remainder loop then never stopped. For that one bound the main loop now
-  stops one iteration earlier, leaving at least one to the remainder, which is an `SFor` with the
-  fixed lowering; other bounds keep their full batching. Tests run the rewritten IR in the
-  Interpreter at `max_int`/`min_int` for 16 trip counts around the unroll factor, and pin the main
-  loop limit. Generated PTX was not assembled or run (no GPU or `ptxas` available). The CUDA C,
-  OpenCL C, Metal, GLSL and WGSL
-  generators still emit `i <= max` with `++`, so their runtime `max_int` bound remains out of
+  `max_int + 1` and its remainder loop then never stopped. Only when the bound is that extreme is
+  the main loop's limit now lowered by one more iteration, so the counter never passes it: the main
+  loop may then skip one whole batch and the remainder (an `SFor` with the fixed lowering) runs up
+  to `u` iterations. Other bounds keep their full batching. Tests run the rewritten IR in the
+  Interpreter at and next to `max_int`/`min_int` for trip counts around the unroll factor, and pin
+  the main loop limit and its extreme-bound condition. Generated PTX was not assembled or run (no
+  GPU or `ptxas` available). The CUDA C, OpenCL C, Metal, GLSL and WGSL generators still emit
+  `i <= max` with `++`, so their runtime `max_int` bound remains out of
   contract.
 
 - CPU pools: the worker pools never ask the OCaml runtime for more domains than
