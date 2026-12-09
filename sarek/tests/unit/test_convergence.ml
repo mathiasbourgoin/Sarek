@@ -889,8 +889,9 @@ let test_strict_barrier_helper_argument_sync () =
     "result position, uniform helper argument"
     (result_position (helper_ref "u"))
 
-(* The recursion guard must still unfold a body a second time when it is
-   reached under other parameter bindings: f k n = if n > 0 then k 0 else
+(* Regression guard (it also passes on the parent: the name-keyed guard unfolds
+   this too). The recursion guard must still unfold a body a second time when
+   it is reached under other parameter bindings: f k n = if n > 0 then k 0 else
    (let s = f in s h 1); f u 0 equals h 0, which is thread-dependent. *)
 let test_strict_barrier_second_unfolding () =
   let kernel inner_arg =
@@ -944,6 +945,74 @@ let test_unfolding_terminates () =
           (if_
              (gt (call "f" [helper_ref "f"; helper_ref "h"]) (int 0))
              barrier_call)))
+
+(* Guard-regression counterexample: the same unfolding (body and argument
+   bodies) is reached under ANOTHER NAME (the alias s of f), where the argument
+   n varies: f w 0 -> w tid_x -> f w tid_x writes m per thread. A guard keyed
+   only on the unfolding would stop at the alias and accept. *)
+let test_strict_barrier_alias_reentry () =
+  let m_assign = mk_texpr (TEAssign ("m", 5, int 1)) typ_unit in
+  let kernel =
+    mk_texpr
+      (TELetMut
+         ( "m",
+           5,
+           int 0,
+           let_rec
+             "f"
+             [tparam "k" 4; tparam "n" 5]
+             (mk_texpr
+                (TEIf (gt (var "n") (int 0), m_assign, Some (call "k" [tid_x])))
+                typ_unit)
+             (let_rec
+                "w"
+                [tparam "n" 6]
+                (mk_texpr
+                   (TELet
+                      ( "s",
+                        7,
+                        helper_ref "f",
+                        call "s" [helper_ref "w"; var "n"] ))
+                   typ_int32)
+                (seq
+                   [
+                     call "f" [helper_ref "w"; int 0];
+                     if_ (gt (var "m") (int 0)) barrier_call;
+                   ])) ))
+      typ_unit
+  in
+  barrier_refused "same unfolding reached under another name" kernel
+
+(* Cost probe: f a0..a4 = a0 0; f (rotated a); f (a1 a0 a2 a3 a4). The guard
+   keys are finite, but a stack walks every simple path through them; the depth
+   cap keeps this fast (the parent stops at once on the name). *)
+let test_unfolding_cost_bounded () =
+  let n = 5 in
+  let names = List.init n (fun i -> "a" ^ string_of_int i) in
+  let params = List.mapi (fun i nm -> tparam nm (10 + i)) names in
+  let refs = List.map helper_ref names in
+  let rotated = List.tl refs @ [List.hd refs] in
+  let swapped =
+    match refs with a0 :: a1 :: rest -> a1 :: a0 :: rest | l -> l
+  in
+  let body =
+    seq [call (List.hd names) [int 0]; call "f" rotated; call "f" swapped]
+  in
+  let hs = List.init n (fun i -> "h" ^ string_of_int i) in
+  let kernel =
+    List.fold_right
+      (fun (i, h) cont -> let_rec h [tparam "x" 3] (int i) cont)
+      (List.mapi (fun i h -> (i, h)) hs)
+      (let_rec
+         "f"
+         params
+         body
+         (if_ (gt (call "f" (List.map helper_ref hs)) (int 0)) barrier_call))
+  in
+  let t0 = Sys.time () in
+  ignore (check_all kernel) ;
+  let dt = Sys.time () -. t0 in
+  if dt > 20.0 then Alcotest.failf "unfolding guard cost: %.1fs" dt
 
 let test_same_defs_nested_helpers_linear () =
   (* Comparing two helper scopes also compares each helper's definition scope.
@@ -1755,7 +1824,15 @@ let () =
             `Quick
             test_strict_barrier_helper_argument_sync;
           test_case
-            "second unfolding under other bindings"
+            "same unfolding reached under another name"
+            `Quick
+            test_strict_barrier_alias_reentry;
+          test_case
+            "unfolding cost is bounded"
+            `Quick
+            test_unfolding_cost_bounded;
+          test_case
+            "second unfolding under other bindings (regression guard)"
             `Quick
             test_strict_barrier_second_unfolding;
           test_case

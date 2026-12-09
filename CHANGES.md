@@ -72,11 +72,14 @@ The sections below list the changes month by month.
 ### Fixed
 
 - Convergence: a helper parameter that shadows the helper's own name no longer hides a
-  thread-dependent write (#582). The strict analysis keyed its recursion guard on the callee name,
-  so in `let f f = m := f 0`, `f h` read the inner `f 0` as uniform; the guard now keys on the
-  resolved definition and what its parameters are bound to, in the variance analysis and in the synchronisation re-check of helper calls.
-  A call whose argument is a helper with a thread-dependent result is also re-checked for
-  synchronisation errors in the callee body (`f h` with `f g = if g 0 > 16 then barrier`).
+  thread-dependent write (#582). The strict analysis stopped unfolding a call whenever its callee
+  name was already being unfolded, so in `let f f = m := f 0`, `f h` read the inner `f 0` as
+  uniform. The guard now stops only when the callee name AND the unfolding (definition and the
+  helpers bound to its parameters) match, so it stops strictly less often than before. A call whose
+  argument is a helper with a thread-dependent result is also re-checked for synchronisation
+  errors in the callee body (`f h` with `f g = if g 0 > 16 then barrier`). Unfoldings are limited
+  to a budget per kernel; once it is spent further helper calls count as thread-dependent, so a
+  pathological recursive-through-parameters program can be refused where it was accepted.
 - Backends: the backend-level `Memory.device_to_device` no longer truncates or overruns a copy
   between buffers of different sizes (#134). Metal, Native and Interpreter copied the smaller of
   the two sizes, silently dropping the tail of a larger source; CUDA and HIP copied the whole

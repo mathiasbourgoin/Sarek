@@ -65,18 +65,20 @@ type helper_def = {
     and a mutable assigned under thread-varying control flow
     (specs/convergence-semantics.md section 3). *)
 type unfolding = {
+  uf_name : string;  (** the callee name at the call *)
   uf_body : texpr;  (** the helper's body *)
   uf_bound : texpr option list;
       (** the body of the helper each argument names, if any *)
 }
-(** One unfolding of a helper: its definition AND what its parameters are bound
-    to. Keyed this way (physical identity), the recursion guard is not fooled by
-    a parameter shadowing the helper's name (#582), yet a second unfolding of
-    the same body under other bindings is still analysed. The set is finite, so
-    unfolding terminates. *)
+(** One unfolding of a helper: the callee name, its definition AND what its
+    parameters are bound to (bodies compared physically). The recursion guard
+    stops a re-entry only when the name AND the unfolding match, so it stops
+    strictly less often than a guard on the name alone (#582: a parameter named
+    like the helper but bound to another body is still unfolded). *)
 
 let same_unfolding a b =
-  a.uf_body == b.uf_body
+  String.equal a.uf_name b.uf_name
+  && a.uf_body == b.uf_body
   && List.equal (Option.equal ( == )) a.uf_bound b.uf_bound
 
 type variance = {
@@ -307,8 +309,9 @@ let body_defs (def : helper_def) =
 
 (** The unfolding a call of [def] with [args] performs, resolving each argument
     that names a helper of [defs]. *)
-let unfolding_of defs (def : helper_def) (args : texpr list) : unfolding =
+let unfolding_of defs name (def : helper_def) (args : texpr list) : unfolding =
   {
+    uf_name = name;
     uf_body = def.hd_body;
     uf_bound =
       List.map
@@ -317,6 +320,29 @@ let unfolding_of defs (def : helper_def) (args : texpr list) : unfolding =
               Option.map (fun d -> d.hd_body) (List.assoc_opt g defs)))
         args;
   }
+
+(** Unfoldings the variance analysis may perform per checked kernel. The guard
+    keys are finite, but one stack walks every simple path through them (k!
+    paths for k helper parameters), so the total work is bounded by a budget;
+    once it is spent every further unfolding answers conservatively
+    (thread-dependent), never "uniform". *)
+let unfolding_budget = 20_000
+
+let unfolding_fuel = ref unfolding_budget
+
+type unfold_decision =
+  | Stop  (** the same unfolding is already in progress: recursion *)
+  | Too_deep  (** the budget is spent: answer conservatively *)
+  | Go of unfolding
+
+let unfold_decision visiting defs name def args =
+  let u = unfolding_of defs name def args in
+  if List.exists (same_unfolding u) visiting then Stop
+  else if !unfolding_fuel <= 0 then Too_deep
+  else begin
+    decr unfolding_fuel ;
+    Go u
+  end
 
 (** The environment a helper body is evaluated in at a call: what it captured,
     minus its own parameters, plus the parameters whose argument is varying. *)
@@ -493,23 +519,29 @@ and call_defs (vi : variance) (def : helper_def) (args : texpr list) :
     base_defs
     (zip def.hd_params args)
 
-(* The recursion guard is keyed on the resolved definition, not on the callee
-   name: in [let f f = m := f 0 in f h] the inner [f 0] is the parameter, bound
-   by [call_defs] to [h]'s definition (#582). *)
+(* The recursion guard stops only on the same callee name AND the same unfolding
+   (definition and parameter bindings): in [let f f = m := f 0 in f h] the inner
+   [f 0] is the parameter, bound by [call_defs] to [h]'s definition (#582). *)
 and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
-  match Option.bind (helper_name f) (fun n -> List.assoc_opt n vi.defs) with
-  | Some def when not (is_unfolding vi.visiting (unfolding_of vi.defs def args))
-    ->
-      let flags = List.map (varying vi env) args in
-      let vi' =
-        {
-          vi with
-          visiting = unfolding_of vi.defs def args :: vi.visiting;
-          defs = call_defs vi def args;
-        }
-      in
-      varying vi' (helper_call_env def flags) def.hd_body
-  | _ -> false
+  match helper_name f with
+  | None -> false
+  | Some name -> (
+      match List.assoc_opt name vi.defs with
+      | None -> false
+      | Some def -> (
+          match unfold_decision vi.visiting vi.defs name def args with
+          | Stop -> false
+          | Too_deep -> true
+          | Go u ->
+              let flags = List.map (varying vi env) args in
+              let vi' =
+                {
+                  vi with
+                  visiting = u :: vi.visiting;
+                  defs = call_defs vi def args;
+                }
+              in
+              varying vi' (helper_call_env def flags) def.hd_body))
 
 (** Strict analysis: is the mutable [name] assigned, anywhere in [body], a
     thread-varying value or under thread-varying control flow? Then its value
@@ -621,21 +653,24 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
             param's write uniform, so safe kernels stay accepted. *)
         let via_helper =
           match
-            Option.bind (helper_name f) (fun h -> List.assoc_opt h vi.defs)
+            Option.bind (helper_name f) (fun h ->
+                Option.map (fun d -> (h, d)) (List.assoc_opt h vi.defs))
           with
-          | Some def
-            when not (is_unfolding vi.visiting (unfolding_of vi.defs def args))
-            ->
-              let flags = List.map (varying vi env) args in
-              let vi_call =
-                {
-                  vi with
-                  visiting = unfolding_of vi.defs def args :: vi.visiting;
-                  defs = call_defs vi def args;
-                }
-              in
-              scan mode vi_call (helper_call_env def flags) def.hd_body
-          | _ -> false
+          | None -> false
+          | Some (h, def) -> (
+              match unfold_decision vi.visiting vi.defs h def args with
+              | Stop -> false
+              | Too_deep -> true
+              | Go u ->
+                  let flags = List.map (varying vi env) args in
+                  let vi_call =
+                    {
+                      vi with
+                      visiting = u :: vi.visiting;
+                      defs = call_defs vi def args;
+                    }
+                  in
+                  scan mode vi_call (helper_call_env def flags) def.hd_body)
         in
         via_helper || List.exists (scan mode vi env) (sub_exprs e)
     | _ -> List.exists (scan mode vi env) (sub_exprs e)
@@ -933,15 +968,16 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
   in
   let callee =
     if strict_call then
-      Option.bind (helper_name f) (fun n -> List.assoc_opt n ctx.variance.defs)
+      Option.bind (helper_name f) (fun n ->
+          Option.map (fun d -> (n, d)) (List.assoc_opt n ctx.variance.defs))
     else None
   in
   match callee with
-  | Some def
+  | Some (name, def)
     when not
            (is_unfolding
               ctx.call_stack
-              (unfolding_of ctx.variance.defs def args)) ->
+              (unfolding_of ctx.variance.defs name def args)) ->
       let flags = List.map (varying ctx.variance ctx.varying_vars) args in
       (* A helper-reference argument is not "varying" as a scalar, but a
          thread-dependent one still changes what the body does when the
@@ -964,7 +1000,7 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
             variance =
               {ctx.variance with defs = call_defs ctx.variance def args};
             call_stack =
-              unfolding_of ctx.variance.defs def args :: ctx.call_stack;
+              unfolding_of ctx.variance.defs name def args :: ctx.call_stack;
           }
         in
         List.filter is_sync_error (check_expr ctx_body def.hd_body)
@@ -1017,6 +1053,7 @@ let rec has_sync_point (te : texpr) : bool =
 let check_toplevel_expr (te : texpr) : Sarek_error.error list =
   Hashtbl.reset assigned_memo ;
   Def_pair_tbl.reset same_defs_memo ;
+  unfolding_fuel := unfolding_budget ;
   add_strict_sync_errors
     ~legacy:(check_expr init_ctx te)
     ~strict:
@@ -1028,6 +1065,7 @@ let check_toplevel_expr (te : texpr) : Sarek_error.error list =
 let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
   Hashtbl.reset assigned_memo ;
   Def_pair_tbl.reset same_defs_memo ;
+  unfolding_fuel := unfolding_budget ;
   (* Module functions that contain a synchronisation point, in definition order
      so a later one sees an earlier one. *)
   let sync_helpers =
