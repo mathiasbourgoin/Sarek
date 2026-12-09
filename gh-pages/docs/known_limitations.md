@@ -13,11 +13,6 @@ each backend is tested is in the [backend matrix](backends.html#how-each-backend
 
 ## Kernel language and numerics
 
-- **`let%shared` without a size** ([#450](https://github.com/mathiasbourgoin/Sarek/issues/450)).
-  `let%shared (tile : float32) = () in` takes its size from the block dimension. On OpenCL the
-  generated `__local float tile[get_local_size(0)]` is not a constant size and is rejected by
-  OpenCL C compilers; on WGSL the size is silently 256, which is wrong for a larger block. The
-  forms with an explicit constant size (`let%shared (tile : float32) = 256l`) are not affected.
 - **Bare `float`** ([#129](https://github.com/mathiasbourgoin/Sarek/issues/129)). The issue
   reports that a bare `float` in kernel source does not have one meaning in every compiler
   stage (`float64` in the type checker, four bytes in runtime type registration), and that the

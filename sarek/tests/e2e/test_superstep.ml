@@ -7,8 +7,7 @@
    These should all compile successfully.
 
    Syntax:
-   - let%shared (name : elem_type) = () in body      -- shared array, default size
-   - let%shared (name : elem_type) = size in body    -- shared array, explicit size
+   - let%shared (name : elem_type) = size in body    -- shared array, constant size
    - let%superstep name = body in cont               -- superstep with implicit barrier
    - let%superstep [@divergent] name = body in cont  -- accepted, no effect
 
@@ -23,7 +22,7 @@
 let kernel_shared_basic =
   [%kernel
     fun (input : float32 vector) (output : float32 vector) ->
-      let%shared (tile : float32) = () in
+      let%shared (tile : float32) = 256l in
       tile.(thread_idx_x) <- input.(global_thread_id) ;
       block_barrier () ;
       output.(global_thread_id) <- tile.(thread_idx_x)]
@@ -41,7 +40,7 @@ let kernel_shared_sized =
 let kernel_superstep_basic =
   [%kernel
     fun (input : float32 vector) (output : float32 vector) ->
-      let%shared (tile : float32) = () in
+      let%shared (tile : float32) = 256l in
       let%superstep load = tile.(thread_idx_x) <- input.(global_thread_id) in
       output.(global_thread_id) <- tile.(thread_idx_x)]
 
@@ -49,7 +48,7 @@ let kernel_superstep_basic =
 let kernel_superstep_chain =
   [%kernel
     fun (input : float32 vector) (output : float32 vector) ->
-      let%shared (tile : float32) = () in
+      let%shared (tile : float32) = 256l in
       let%superstep load = tile.(thread_idx_x) <- input.(global_thread_id) in
       let%superstep process =
         let v = tile.(thread_idx_x) +. 1.0 in
@@ -61,7 +60,7 @@ let kernel_superstep_chain =
 let kernel_superstep_divergent =
   [%kernel
     fun (input : float32 vector) (output : float32 vector) ->
-      let%shared (tile : float32) = () in
+      let%shared (tile : float32) = 256l in
       let%superstep load = tile.(thread_idx_x) <- input.(global_thread_id) in
       let%superstep[@divergent] finalize =
         if thread_idx_x = 0l then output.(0l) <- tile.(0l)
@@ -77,7 +76,7 @@ let kernel_superstep_divergent =
 let kernel_superstep_varying_if =
   [%kernel
     fun (input : float32 vector) (output : float32 vector) ->
-      let%shared (tile : float32) = () in
+      let%shared (tile : float32) = 256l in
       let%superstep step =
         if thread_idx_x > 16l then
           tile.(thread_idx_x) <- input.(global_thread_id)
@@ -89,7 +88,7 @@ let kernel_superstep_varying_if =
 let kernel_superstep_uniform_condition =
   [%kernel
     fun (input : float32 vector) (output : float32 vector) ->
-      let%shared (tile : float32) = () in
+      let%shared (tile : float32) = 256l in
       let%superstep load =
         if block_idx_x > 0l then tile.(thread_idx_x) <- input.(global_thread_id)
         else tile.(thread_idx_x) <- 0.0
@@ -100,7 +99,7 @@ let kernel_superstep_uniform_condition =
 let kernel_multi_shared =
   [%kernel
     fun (input : float32 vector) (output : float32 vector) ->
-      let%shared (tile1 : float32) = () in
+      let%shared (tile1 : float32) = 256l in
       let%shared (tile2 : float32) = 32l in
       let%superstep load =
         tile1.(thread_idx_x) <- input.(global_thread_id) ;

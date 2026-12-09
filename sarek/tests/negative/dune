@@ -46,6 +46,7 @@
 ; - test_create_array_runtime_size: "create_array size must be a positive compile-time constant"
 ; - test_create_array_shared_runtime_size: same message (Shared memory space)
 ; - test_let_shared_runtime_size: "let%shared size must be a positive compile-time constant"
+; - test_let_shared_no_size: "let%shared without a size"
 ; - test_unbound_function: "Unbound variable"
 ; - test_unlinked_intrinsic: "Unknown kernel function or constant Bits.float_of_bits"
 ;   AND "(pps sarek.ppx <library>)" (an intrinsic from a library the PPX
@@ -1076,6 +1077,17 @@
 (library
  (name neg_test_let_shared_runtime_size)
  (modules test_let_shared_runtime_size)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_let_shared_no_size)
+ (modules test_let_shared_no_size)
  (libraries sarek sarek.stdlib sarek.ppx.lib)
  (preprocess
   (pps sarek_ppx))

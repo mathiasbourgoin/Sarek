@@ -217,6 +217,10 @@ The sections below list the changes month by month.
   `test_ray_ppx` writes its image to the temporary directory instead of `/tmp`, which the opam
   sandbox mounts read-only.
 
+### Fixed (let%shared size, #450)
+
+- `let%shared (t : ty) = ()` (no size) lowered its size to `block_dim_x`: invalid OpenCL C (`__local float t[get_local_size(0)]`) and a silent 256 in WGSL. It is now a located compile error on every backend, Native and Interpreter included. **Migration**: give a constant size, e.g. `let%shared (t : ty) = 256l`, and index only the first `block_dim_x` slots.
+
 ### Changed
 
 - New package `sarek-web` (#596). The WebGPU browser runtime moves out of

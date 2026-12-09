@@ -1074,7 +1074,19 @@ let rec infer (env : t) (expr : expr) : (texpr * t) result =
       (* Type the optional size expression *)
       let* tsize_opt, env =
         match size_opt with
-        | None -> Ok (None, env)
+        | None ->
+            Error
+              [
+                Invalid_kernel
+                  ( "let%shared without a size (`let%shared (t : ty) = ()`) is \
+                     not supported: its size would be the block dimension, \
+                     which is not a compile-time constant (OpenCL C and Metal \
+                     reject the variable-length array, PTX and WGSL need a \
+                     literal extent). Give a constant size, e.g. `let%shared \
+                     (t : ty) = 256l`, and index only the first block_dim_x \
+                     slots.",
+                    loc );
+              ]
         | Some size ->
             let* tsize, env = infer env size in
             let* () = unify_or_error tsize.ty t_int32 size.expr_loc in

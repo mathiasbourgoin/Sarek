@@ -16,7 +16,7 @@ let () =
   let _bad_kernel =
     [%kernel
       fun (input : float32 vector) (output : float32 vector) ->
-        let%shared (tile : float32) = () in
+        let%shared (tile : float32) = 256l in
         if thread_idx_x > 16l then begin
           let%superstep[@divergent] load =
             tile.(thread_idx_x) <- input.(global_thread_id)

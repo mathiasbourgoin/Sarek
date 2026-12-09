@@ -1443,7 +1443,10 @@ and lower_stmt (state : state) (te : texpr) : Ir.stmt =
       let size_ir =
         match size_opt with
         | Some size -> lower_expr state size
-        | None -> Ir.EIntrinsic (["Sarek_stdlib"; "Gpu"], "block_dim_x", [])
+        | None ->
+            (* Refused by the typer (#450); a size-less shared array has no
+               constant extent. *)
+            invalid_arg "Sarek_lower_ir: let%shared without a size"
       in
       let v = make_var name id (TArr (elem_ty, Sarek_types.Shared)) false in
       (* Sibling of the helper-return wrong-width fix, REJECTED (round 2). A
