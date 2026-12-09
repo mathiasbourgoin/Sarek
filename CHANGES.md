@@ -71,6 +71,7 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- **Breaking** (#450): `let%shared (t : ty) = ()` (no size, or the shorthand `name : ty in`) lowered its size to `block_dim_x`: invalid OpenCL C (`__local float t[get_local_size(0)]`) and a silent 256 in WGSL. It is now a located compile error on every backend, Native and Interpreter included. **Migration**: give a constant size, e.g. `let%shared (t : ty) = 256l`, and index only the first `block_dim_x` slots.
 - Backends: the backend-level `Memory.device_to_device` no longer truncates or overruns a copy
   between buffers of different sizes (#134). Metal, Native and Interpreter copied the smaller of
   the two sizes, silently dropping the tail of a larger source; CUDA and HIP copied the whole
@@ -216,8 +217,6 @@ The sections below list the changes month by month.
   switch (it conflicted with the in-tree `sarek.core`).
   `test_ray_ppx` writes its image to the temporary directory instead of `/tmp`, which the opam
   sandbox mounts read-only.
-
-- **Breaking** (#450): `let%shared (t : ty) = ()` (no size, or the shorthand `name : ty in`) lowered its size to `block_dim_x`: invalid OpenCL C (`__local float t[get_local_size(0)]`) and a silent 256 in WGSL. It is now a located compile error on every backend, Native and Interpreter included. **Migration**: give a constant size, e.g. `let%shared (t : ty) = 256l`, and index only the first `block_dim_x` slots.
 
 ### Changed
 

@@ -189,7 +189,8 @@ and expr_desc =
   | EOpen of string list * expr  (** let open M.N in e *)
   (* BSP superstep constructs *)
   | ELetShared of string * type_expr * expr option * expr
-      (** let%shared name : elem_type [= size] in body *)
+      (** let%shared (name : elem_type) = size in body. [None] is what the
+          parser yields for [= ()]; the typer refuses it (#450). *)
   | ESuperstep of string * bool * expr * expr
       (** let%superstep[@divergent] name = body in cont; the flag records
           [@divergent], which is inert (specs/convergence-semantics.md SS-4) *)

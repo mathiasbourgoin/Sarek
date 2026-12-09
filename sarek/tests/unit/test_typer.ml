@@ -642,7 +642,11 @@ let test_let_shared_size_rules () =
   in
   check_infer_ok_any "constant" env (shared (int32_expr 64l)) ;
   check_infer_error "runtime" env (shared (var_expr "thread_idx_x")) ;
-  check_infer_error "zero" env (shared (int32_expr 0l))
+  check_infer_error "zero" env (shared (int32_expr 0l)) ;
+  check_infer_error
+    "no size (#450)"
+    env
+    (mk_expr (ELetShared ("tile", TEConstr ("int32", []), None, mk_expr EUnit)))
 
 (* Test binary operation type inference *)
 let test_binop_add_int () =

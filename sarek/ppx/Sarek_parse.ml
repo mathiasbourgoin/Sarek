@@ -278,8 +278,9 @@ let binding_result_type (vb : value_binding) (nparams : int) :
               ...`.",
              vb.pvb_pat.ppat_loc ))
 
-(** Parse let%shared: let%shared name : type [= size] in body Syntax: let%shared
-    tile : float32 array in body let%shared tile : float32 array = 64 in body *)
+(** Parse let%shared: [let%shared (name : type) = size in body]. The size must
+    be a compile-time constant; the typer refuses [= ()] (no size, #450). The
+    shorthand without a size is refused here. *)
 let rec parse_let_shared parse_expr (expr : expression) : Sarek_ast.expr_desc =
   match expr.pexp_desc with
   (* Pattern: let name : type = size in body
@@ -310,14 +311,16 @@ let rec parse_let_shared parse_expr (expr : expression) : Sarek_ast.expr_desc =
       in
       let body = parse_expr body_expr in
       Sarek_ast.ELetShared (name, elem_ty, size, body)
-  (* Shorthand: name : type in body (no explicit let) *)
-  | Pexp_constraint
-      ({pexp_desc = Pexp_sequence (name_expr, body_expr); _}, elem_type) -> (
+  (* Shorthand: name : type in body (no size; refused, #450) *)
+  | Pexp_constraint ({pexp_desc = Pexp_sequence (name_expr, _); _}, _) -> (
       match name_expr.pexp_desc with
-      | Pexp_ident {txt = Lident name; _} ->
-          let elem_ty = parse_type elem_type in
-          let body = parse_expr body_expr in
-          Sarek_ast.ELetShared (name, elem_ty, None, body)
+      | Pexp_ident {txt = Lident _; _} ->
+          raise
+            (Parse_error_exn
+               ( "let%shared without a size is not supported: write \
+                  'let%shared (name : type) = size in body' with a constant \
+                  size",
+                 expr.pexp_loc ))
       | _ ->
           raise
             (Parse_error_exn
@@ -325,7 +328,7 @@ let rec parse_let_shared parse_expr (expr : expression) : Sarek_ast.expr_desc =
   | _ ->
       raise
         (Parse_error_exn
-           ("Expected 'let%shared name : type [= size] in body'", expr.pexp_loc))
+           ("Expected 'let%shared (name : type) = size in body'", expr.pexp_loc))
 
 (** Parse let%superstep: [let%superstep[@divergent] name = body in cont], the
     attribute optional. [@divergent] is accepted for source compatibility and
@@ -646,7 +649,7 @@ and parse_expression (expr : expression) : Sarek_ast.expr =
               (Parse_error_exn
                  ( "[%native] requires a tuple: (fun dev -> ..., ocaml_fallback)",
                    expr.pexp_loc )))
-    (* Extension: let%shared name : type [= size] in body *)
+    (* Extension: let%shared (name : type) = size in body *)
     | Pexp_extension
         ({txt = "shared"; _}, PStr [{pstr_desc = Pstr_eval (inner_expr, _); _}])
       ->
