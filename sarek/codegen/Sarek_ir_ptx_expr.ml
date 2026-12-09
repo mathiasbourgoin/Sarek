@@ -2505,8 +2505,9 @@ and convert_intrinsic_handlers () : (string list * intrinsic_handler) list =
     (* [to_float32] is deliberately NOT here, and this is the one place PTX and
        GLSL disagree: Sarek_ir_glsl's [glsl_conversions] omits BOTH [to_int] and
        [to_float32] because their device templates round/truncate while the
-       [ocaml] field Native mirrors is [Stdlib.int_of_float] (63-bit) and the
-       IDENTITY respectively — three implementations already disagree. PTX has
+       [ocaml] field Native mirrors was [Stdlib.int_of_float] (63-bit, now the
+       saturating int32 conversion of issue 531) and is the IDENTITY for
+       [to_float32] — implementations already disagree on the latter. PTX has
        accepted [to_int] since this table existed, so that half of the
        disagreement is already reachable here; do not read the [to_int] arm as an
        endorsement. Deciding the two semantics stays a separate item; this change

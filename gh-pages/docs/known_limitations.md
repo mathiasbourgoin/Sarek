@@ -22,10 +22,12 @@ each backend is tested is in the [backend matrix](backends.html#how-each-backend
   reports that a bare `float` in kernel source does not have one meaning in every compiler
   stage (`float64` in the type checker, four bytes in runtime type registration), and that the
   memory space of an array type is ignored when types are unified.
-- **Float to `int32` conversion of infinity and NaN**
-  ([#531](https://github.com/mathiasbourgoin/Sarek/issues/531)). The result is unspecified
-  in OCaml (Interpreter), saturating on PTX, and undefined behaviour in the C-family
-  backends (CUDA/C, OpenCL, HIP, Metal). The differential tests cover finite values only.
+- **Float to integer conversion, remaining gaps**
+  ([#531](https://github.com/mathiasbourgoin/Sarek/issues/531)). The conversion saturates
+  (NaN gives 0) on every backend unless a kernel holds `Raw_float_to_int_cast`. Not yet
+  covered: `ECast` of a float on GLSL and WGSL, an `ECast` whose operand type the C-family
+  emitters cannot determine, the `Math.pow` int32 template (`(int)powf(...)`), and the
+  generated Metal, GLSL and WGSL helpers have not been run on a device.
 - **`Int32.abs` and `Int64.abs` on the minimum value**
   ([#580](https://github.com/mathiasbourgoin/Sarek/issues/580)). The Interpreter and Native
   wrap like OCaml. CUDA C and HIP print C `abs`/`llabs`, which is undefined for the minimum

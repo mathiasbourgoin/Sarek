@@ -14,7 +14,8 @@
    - baseline: no variable; every default, to compare the others against.
    - window, epilogue, matrix, narrowing-proof, unroll: that optimisation is
      taken away and no other.
-   - single-rounding, cross-kernel-contraction, automatic-float-rewrite: the
+   - single-rounding, cross-kernel-contraction, raw-float-to-int-cast,
+     automatic-float-rewrite: the
      grant is revoked; a program that grants it is recorded but not obeyed.
    - unknown: an unknown item warns (stderr is compared with a golden) and the
      rest applies.
@@ -141,6 +142,55 @@ let test_single_rounding () =
     (List.mem
        "sarek-explain q4k_like - policy refused grant-revoked single-rounding"
        lines)
+
+(* The program grants the raw float -> int cast for a kernel; the process revokes
+   it: the generated source keeps the saturating function. *)
+let test_raw_float_to_int () =
+  let raw = Sarek_policy.Deviation Sarek_policy.Raw_float_to_int_cast in
+  let var name ty =
+    {var_name = name; var_id = 0; var_type = ty; var_mutable = false}
+  in
+  let a = var "a" (TVec TFloat32) and c = var "c" (TVec TInt32) in
+  let zero = EConst (CInt32 0l) in
+  let kernel =
+    {
+      default_kernel with
+      kern_name = "env_raw_cast";
+      kern_params =
+        [
+          DParam (a, Some {arr_elttype = TFloat32; arr_memspace = Global});
+          DParam (c, Some {arr_elttype = TInt32; arr_memspace = Global});
+        ];
+      kern_body =
+        SAssign (LArrayElem ("c", zero), ECast (TInt32, EArrayRead ("a", zero)));
+    }
+  in
+  ok_or_fail
+    (Sarek_policy.grant
+       (Sarek_policy.Kernel "env_raw_cast")
+       raw
+       ~reason:"the program wants the raw cast") ;
+  Alcotest.(check bool) "revoked" true (Sarek_policy.revoked raw) ;
+  Alcotest.(check bool)
+    "the budget holds none"
+    false
+    (Sarek_policy.Budget.permits
+       (Sarek_policy.budget ~kernels:["env_raw_cast"])
+       raw) ;
+  let source = Sarek_codegen.Sarek_ir_cuda.generate kernel in
+  let contains sub =
+    let n = String.length sub and m = String.length source in
+    let rec go i = i + n <= m && (String.sub source i n = sub || go (i + 1)) in
+    go 0
+  in
+  Alcotest.(check bool)
+    "saturating call"
+    true
+    (contains "sarek_f32_to_i32(a[0])") ;
+  Alcotest.(check bool)
+    "no raw-cast comment"
+    false
+    (contains "Raw_float_to_int_cast")
 
 let test_contraction () =
   ok_or_fail
@@ -401,6 +451,8 @@ let scenarios =
     ("single-rounding", [case "single-rounding revoked" test_single_rounding]);
     ( "cross-kernel-contraction",
       [case "cross-kernel-contraction revoked" test_contraction] );
+    ( "raw-float-to-int-cast",
+      [case "raw-float-to-int-cast revoked" test_raw_float_to_int] );
     ( "automatic-float-rewrite",
       [case "automatic-float-rewrite revoked" test_automatic_float_rewrite] );
     ( "accumulation-order",

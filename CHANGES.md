@@ -237,8 +237,8 @@ The sections below list the changes month by month.
   range, and Native wrapped modulo 2^32); OpenCL C emits `convert_int_sat_rtz`
   (`convert_long_sat_rtz`); CUDA C (so HIP), Metal, GLSL and WGSL emit a small
   `sarek_<f32|f64>_to_<i32|i64>` function, declared only when used. Metal,
-  GLSL and WGSL test NaN on the bit pattern, so a fast-math compilation cannot
-  fold it away. New named grant `Sarek_policy.Deviation
+  GLSL and WGSL (f32) test NaN on the bit pattern, so a fast-math compilation
+  cannot fold it away (the GLSL f64 helper uses `isnan`). New named grant `Sarek_policy.Deviation
   Raw_float_to_int_cast` (`raw-float-to-int-cast`; `SAREK_OPT_DISABLE` revokes
   it): a kernel holding it keeps the backend's raw cast (undefined for NaN and
   out-of-range values) and its source says so. The grant only permits the raw

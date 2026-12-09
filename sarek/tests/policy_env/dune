@@ -160,6 +160,18 @@
  (action
   (setenv
    SAREK_OPT_DISABLE
+   "raw-float-to-int-cast"
+   (setenv
+    SAREK_EXPLAIN
+    ""
+    (run %{exe:test_policy_env.exe} raw-float-to-int-cast)))))
+
+(rule
+ (alias runtest)
+ (package sarek)
+ (action
+  (setenv
+   SAREK_OPT_DISABLE
    "cross-kernel-contraction"
    (setenv
     SAREK_EXPLAIN
