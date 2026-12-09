@@ -128,10 +128,12 @@ The sections below list the changes month by month.
   `sarek/tests/unit/test_ptx_for_max.ml` (Interpreter oracle at both bounds and for mutable and
   aliased bounds, and PTX checks for the bound guard and the bound copy). The run-time unroller of
   a body that reads global memory had the same wrap: its main loop could advance the counter to
-  `max_int + 1` and its remainder loop then never stopped. The main loop now always leaves at least
-  one iteration to the remainder, which is an `SFor` with the fixed lowering; tests run the
-  rewritten IR in the Interpreter at `max_int`/`min_int` for 16 trip counts around the unroll
-  factor. Generated PTX was not assembled or run (no GPU or `ptxas` available). The CUDA C, OpenCL C, Metal, GLSL and WGSL
+  `max_int + 1` and its remainder loop then never stopped. For that one bound the main loop now
+  stops one iteration earlier, leaving at least one to the remainder, which is an `SFor` with the
+  fixed lowering; other bounds keep their full batching. Tests run the rewritten IR in the
+  Interpreter at `max_int`/`min_int` for 16 trip counts around the unroll factor, and pin the main
+  loop limit. Generated PTX was not assembled or run (no GPU or `ptxas` available). The CUDA C,
+  OpenCL C, Metal, GLSL and WGSL
   generators still emit `i <= max` with `++`, so their runtime `max_int` bound remains out of
   contract.
 

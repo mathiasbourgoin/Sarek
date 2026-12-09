@@ -354,14 +354,24 @@ let unroll_for ctx (v : var) start stop dir body =
         let stop_v = fresh_var ctx "stop" TInt32 in
         let lim = fresh_var ctx "lim" TInt64 in
         let counter = {v with var_mutable = true} in
-        (* The main loop runs while [counter + (u - 1) <= stop - 1], i.e. it
-           leaves at least one iteration to the remainder. Its last advance of
-           [u] then lands on a value [<= stop], so the 32-bit counter never
-           steps past a bound of [max_int] ([min_int] going down) and wraps
-           (#573). The remainder is an [SFor], whose lowering exits at the bound
-           without stepping past it. *)
-        let main_cmp, delta =
-          match dir with Upto -> (Le, -u) | Downto -> (Ge, u)
+        (* The main loop runs while [counter + (u - 1) <= stop], so a loop of
+           [u] or [k * u] trips is fully batched. Its last advance would step
+           the 32-bit counter to [stop + 1], which wraps when [stop] is
+           [max_int] ([min_int] going down) and re-enters the loop (#573). For
+           that one bound the limit is lowered by one more, leaving at least one
+           iteration to the remainder, so the counter never passes [stop]. The
+           remainder is an [SFor], whose lowering exits at the bound without
+           stepping past it. *)
+        let main_cmp, extreme, near, far =
+          match dir with
+          | Upto -> (Le, Int32.max_int, -(u - 1), -u)
+          | Downto -> (Ge, Int32.min_int, u - 1, u)
+        in
+        let delta =
+          EIf
+            ( EBinop (Eq, EVar stop_v, EConst (CInt32 extreme)),
+              i64_const far,
+              i64_const near )
         in
         ctx.rewritten <- ctx.rewritten + 1 ;
         Some
@@ -373,7 +383,7 @@ let unroll_for ctx (v : var) start stop dir body =
                    stop,
                    SLet
                      ( lim,
-                       EBinop (Add, i64 (EVar stop_v), i64_const delta),
+                       EBinop (Add, i64 (EVar stop_v), delta),
                        SLetMut
                          ( counter,
                            EVar start_v,
