@@ -79,10 +79,13 @@ forms with an explicit constant size (<code class="language-plaintext highlighte
 reports that a bare <code class="language-plaintext highlighter-rouge">float</code> in kernel source does not have one meaning in every compiler
 stage (<code class="language-plaintext highlighter-rouge">float64</code> in the type checker, four bytes in runtime type registration), and that the
 memory space of an array type is ignored when types are unified.</li>
-  <li><strong>Float to <code class="language-plaintext highlighter-rouge">int32</code> conversion of infinity and NaN</strong>
-(<a href="https://github.com/mathiasbourgoin/Sarek/issues/531">#531</a>). The result is unspecified
-in OCaml (Interpreter), saturating on PTX, and undefined behaviour in the C-family
-backends (CUDA/C, OpenCL, HIP, Metal). The differential tests cover finite values only.</li>
+  <li><strong>Float to integer conversion, remaining gaps</strong>
+(<a href="https://github.com/mathiasbourgoin/Sarek/issues/531">#531</a>). The conversion saturates
+(NaN gives 0) on every backend unless a kernel holds <code class="language-plaintext highlighter-rouge">Raw_float_to_int_cast</code>. Not yet
+covered: <code class="language-plaintext highlighter-rouge">ECast</code> of a float on GLSL and WGSL (unspecified there), an <code class="language-plaintext highlighter-rouge">ECast</code> whose operand
+type the C-family emitters cannot determine (for instance an intrinsic result such as
+<code class="language-plaintext highlighter-rouge">(int)sqrtf(x)</code>, which stays a raw cast), the <code class="language-plaintext highlighter-rouge">Math.pow</code> int32 template (<code class="language-plaintext highlighter-rouge">(int)powf(...)</code>), and the
+generated Metal, GLSL and WGSL helpers have not been run on a device.</li>
   <li><strong><code class="language-plaintext highlighter-rouge">Int32.abs</code> and <code class="language-plaintext highlighter-rouge">Int64.abs</code> on the minimum value</strong>
 (<a href="https://github.com/mathiasbourgoin/Sarek/issues/580">#580</a>). The Interpreter and Native
 wrap like OCaml. CUDA C and HIP print C <code class="language-plaintext highlighter-rouge">abs</code>/<code class="language-plaintext highlighter-rouge">llabs</code>, which is undefined for the minimum
