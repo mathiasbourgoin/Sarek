@@ -96,10 +96,10 @@
     In Sarek, shared memory is declared with the
     <code>let%shared</code> binding:
   </p>
-  <pre class="lesson-output" style="margin-bottom:1rem;">let%shared (tile : float32) = ()</pre>
+  <pre class="lesson-output" style="margin-bottom:1rem;">let%shared (tile : float32) = 256l</pre>
   <p>
-    The <code>()</code> means &ldquo;allocate one slot per thread in the
-    workgroup&rdquo; (the size comes from the dispatch configuration). The array
+    The <code>256l</code> is the number of slots, a constant: here one slot per
+    thread of a 256-thread workgroup. The array
     is then indexed by <code>thread_idx_x</code>, the <em>local</em> thread
     index within the workgroup.
   </p>
@@ -124,7 +124,7 @@
   <label class="lesson-editor-label" for="kernel-source">Kernel source</label>
   <textarea id="kernel-source">fun (input : float32 vector) (output : float32 vector) ->
   let open Std in
-  let%shared (tile : float32) = () in
+  let%shared (tile : float32) = 256l in
   tile.(thread_idx_x) <- input.(global_thread_id) ;
   (* TODO: add a barrier here *) () ;
   output.(global_thread_id) <- tile.(thread_idx_x)</textarea>
@@ -197,7 +197,7 @@ SarekLesson.init({
   starter:
     'fun (input : float32 vector) (output : float32 vector) ->\n' +
     '  let open Std in\n' +
-    '  let%shared (tile : float32) = () in\n' +
+    '  let%shared (tile : float32) = 256l in\n' +
     '  tile.(thread_idx_x) <- input.(global_thread_id) ;\n' +
     '  (* TODO: add a barrier here *) () ;\n' +
     '  output.(global_thread_id) <- tile.(thread_idx_x)',

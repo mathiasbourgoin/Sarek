@@ -70,11 +70,6 @@ each backend is tested is in the <a href="backends.html#how-each-backend-is-test
 <h2 id="kernel-language-and-numerics">Kernel language and numerics</h2>
 
 <ul>
-  <li><strong><code class="language-plaintext highlighter-rouge">let%shared</code> without a size</strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/450">#450</a>).
-<code class="language-plaintext highlighter-rouge">let%shared (tile : float32) = () in</code> takes its size from the block dimension. On OpenCL the
-generated <code class="language-plaintext highlighter-rouge">__local float tile[get_local_size(0)]</code> is not a constant size and is rejected by
-OpenCL C compilers; on WGSL the size is silently 256, which is wrong for a larger block. The
-forms with an explicit constant size (<code class="language-plaintext highlighter-rouge">let%shared (tile : float32) = 256l</code>) are not affected.</li>
   <li><strong>Bare <code class="language-plaintext highlighter-rouge">float</code></strong> (<a href="https://github.com/mathiasbourgoin/Sarek/issues/129">#129</a>). The issue
 reports that a bare <code class="language-plaintext highlighter-rouge">float</code> in kernel source does not have one meaning in every compiler
 stage (<code class="language-plaintext highlighter-rouge">float64</code> in the type checker, four bytes in runtime type registration), and that the
