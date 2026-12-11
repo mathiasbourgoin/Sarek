@@ -83,7 +83,13 @@ The sections below list the changes month by month.
   recursive call inside a helper resolves to the helper; `let f = if c then s else u` is a
   selection among helpers (a uniform `c` keeps it uniform; a thread-varying `c` is refused when a
   helper it may select synchronises); and an uncalled helper no longer affects the enclosing
-  mutables. Recursion guards and
+  mutables nor refuses the kernel for a barrier in its body. A widened closure or a computed function value is refused in diverged flow only if
+  some helper of the kernel can synchronise, never for a varying argument alone. A module
+  function that names a module function defined more than once, being itself one of its
+  definitions or preceding another one, now refuses the kernel: later passes could resolve the
+  call to the other definition. Remaining false refusals (closure
+  chains that exhaust the budget, opaque callees in divergence when any helper synchronises) are
+  listed under H-4 in `specs/convergence-semantics.md`. Recursion guards and
   memos are keyed on the callee's identity and on what its arguments denote, and helper results
   are a least fixpoint. The depth cap of 8 on re-checked helper calls, which accepted the call
   once reached, is replaced by a budget per kernel (20 000 helper unfoldings and mutable scans,

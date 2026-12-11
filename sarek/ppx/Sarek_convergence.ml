@@ -196,6 +196,29 @@ let fuel = ref default_fuel
     kernel is then refused as a whole (see {!budget_errors}). *)
 let budget_exhausted = ref false
 
+(** What the helper bodies of the kernel being checked can do, for a call whose
+    callee is unknown (an opaque function value, see {!target}): it can only be
+    one of these helpers. Computed by {!set_helper_facts} on the renamed tree;
+    the defaults are the conservative answers. *)
+type helper_facts = {
+  may_sync : bool;  (** some helper body contains a synchronisation point *)
+  reads_thread : bool;  (** some helper body reads a thread-varying intrinsic *)
+  reads : StringSet.t;  (** the names read in helper bodies *)
+  assigns : StringSet.t;  (** the mutables assigned in helper bodies *)
+  all_names : bool;  (** [reads] and [assigns] are unknown: any name *)
+}
+
+let conservative_facts =
+  {
+    may_sync = true;
+    reads_thread = true;
+    reads = StringSet.empty;
+    assigns = StringSet.empty;
+    all_names = true;
+  }
+
+let facts = ref conservative_facts
+
 (** Variance fixpoint state: answers (final or provisional), the keys of the
     fixpoint in progress with how to compute them, who read each provisional
     answer, the key being computed and the keys to compute again. *)
@@ -244,6 +267,7 @@ let reset_run () =
   v_solving := false ;
   v_exhausted := false ;
   budget_exhausted := false ;
+  facts := conservative_facts ;
   Hashtbl.reset reach_memo ;
   Hashtbl.reset check_memo ;
   fuel := default_fuel
@@ -727,6 +751,48 @@ let add_def vi env name (params : tparam list) body =
   in
   {vi with defs = (name, def) :: remove_def name vi.defs}
 
+(** Does the name [n] occur in [e]? *)
+let rec mentions n (e : texpr) =
+  match e.te with
+  | TEVar (m, _) -> m = n
+  | _ -> List.exists (mentions n) (sub_exprs e)
+
+(** The helper a selection denotes when every leaf names the same helper
+    ([if c then g else g]): then it is no selection at all. *)
+let single_candidate vi (value : texpr) : helper_def option =
+  let rec leaves (e : texpr) =
+    match e.te with
+    | TEVar _ -> Some [e]
+    | TEIf (_, t, Some el) -> (
+        match (leaves t, leaves el) with
+        | Some a, Some b -> Some (a @ b)
+        | _ -> None)
+    | TEMatch (_, cases) ->
+        List.fold_left
+          (fun acc (_, b) ->
+            match (acc, leaves b) with
+            | Some a, Some l -> Some (a @ l)
+            | _ -> None)
+          (Some [])
+          cases
+    | TELet (_, _, _, b) -> leaves b
+    | TESeq es when es <> [] -> leaves (List.nth es (List.length es - 1))
+    | _ -> None
+  in
+  match leaves value with
+  | Some (first :: rest) -> (
+      match arg_binding vi first with
+      | Bound d
+        when List.for_all
+               (fun l ->
+                 match arg_binding vi l with
+                 | Bound d' -> d'.hd_uid = d.hd_uid
+                 | _ -> false)
+               rest ->
+          Some d
+      | _ -> None)
+  | _ -> None
+
 (** The body of the helper that a selected function value denotes:
     [let f = if c then a else b] is [let rec f p = if c' then a p else b p],
     where [c'] is a uniform placeholder, or [thread_idx_x] when the value is
@@ -773,6 +839,13 @@ let choice_body name ~varies (value : texpr) : (tparam list * texpr) option =
             match (build t, build el) with
             | Some t, Some el -> mk (TEIf (cond, t, Some el))
             | _ -> None)
+        | TELet (n, id, v, b) ->
+            Option.bind (build b) (fun b -> mk (TELet (n, id, v, b)))
+        | TESeq es when es <> [] -> (
+            let rev = List.rev es in
+            match build (List.hd rev) with
+            | Some last -> mk (TESeq (List.rev (last :: List.tl rev)))
+            | None -> None)
         | TEMatch (_, cases) ->
             let built = List.map (fun (p, b) -> (p, build b)) cases in
             if List.exists (fun (_, b) -> b = None) built then None
@@ -803,14 +876,29 @@ let alias_def vi env ~varies name (value : texpr) =
     match arg_binding vi value with
     | Bound def -> {vi with defs = (name, def) :: remove_def name vi.defs}
     | Opaque -> (
-        match
-          if Option.is_none (helper_name value) then
-            choice_body name ~varies value
-          else None
-        with
-        | Some (params, body) -> add_def vi env name params body
-        | None -> {vi with opaque = StringSet.add name vi.opaque})
+        match single_candidate vi value with
+        | Some def -> {vi with defs = (name, def) :: remove_def name vi.defs}
+        | None -> (
+            match
+              if Option.is_none (helper_name value) then
+                choice_body name ~varies value
+              else None
+            with
+            | Some (params, body) -> add_def vi env name params body
+            | None -> {vi with opaque = StringSet.add name vi.opaque}))
     | Unbound -> vi
+
+(** Can an unknown callee (one of the kernel's helpers) return or write a
+    thread-dependent value, its arguments being uniform? Only if a helper reads
+    the thread or a variable that is thread-varying here. *)
+let unknown_reads_varying env =
+  let f = !facts in
+  f.reads_thread || f.all_names || not (StringSet.disjoint f.reads env)
+
+(** Can an unknown callee assign the mutable [name]? *)
+let unknown_assigns name =
+  let f = !facts in
+  f.all_names || StringSet.mem name f.assigns
 
 (** Check if an expression's value varies per-thread.
 
@@ -906,7 +994,7 @@ let rec varying (vi : variance) (env : StringSet.t) (te : texpr) : bool =
 and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
   match resolve vi f with
   | Unresolved -> false
-  | Unknown -> true
+  | Unknown -> unknown_reads_varying env
   | Helper def ->
       let flags = List.map (varying vi env) args in
       let bindings = List.map (arg_binding vi) args in
@@ -1061,11 +1149,15 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
                             def
                             (List.map (fun _ -> true) def.hd_params)
                             []
-                      | Opaque -> true
+                      | Opaque -> unknown_assigns name
                       | Unbound -> false)
                     args
               | _ -> false)
-          | Unknown -> true
+          | Unknown ->
+              unknown_assigns name
+              && (mode = Diverged
+                 || List.exists (varying vi env) args
+                 || unknown_reads_varying env)
           | Helper def ->
               unfold_call
                 mode
@@ -1189,7 +1281,7 @@ and body_sync ~stack ~helpers vi (te : texpr) : sync_kind option =
               vi
               d
               (List.map (arg_binding vi) args)
-        | Unknown -> Some Barrier_sync
+        | Unknown -> if !facts.may_sync then Some Barrier_sync else None
         | Unresolved ->
             Option.bind (helper_name f) (fun n -> List.assoc_opt n helpers)
       in
@@ -1305,7 +1397,10 @@ let rec check ctx (te : texpr) : Sarek_error.error list =
       @ List.concat_map (check ctx) args
   | TEAssign (_, _, e) -> check ctx e
   | TELet (name, _, value, body) ->
-      let value_errors = check ctx value @ selection_errors ctx value in
+      let value_errors =
+        check ctx value
+        @ if mentions name body then selection_errors ctx value else []
+      in
       let varies = varying ctx.variance ctx.varying_vars value in
       let ctx' =
         if varies then
@@ -1404,8 +1499,15 @@ let rec check ctx (te : texpr) : Sarek_error.error list =
       in
       (* The body is checked at its definition with its parameters unbound
          (uniform, no helper): every call is checked again with them bound.
-         Strictly, the helper sees itself, so a recursive call resolves. *)
-      check {ctx with variance} fn_body @ check {ctx' with variance} cont
+         Strictly, the helper sees itself, so a recursive call resolves. Names
+         are unique, so a helper the continuation never names is never called:
+         its body runs nowhere and is not checked (main checked it, and could
+         refuse a kernel for a barrier that never runs). *)
+      let body_errors =
+        if ctx.variance.strict && not (mentions name cont) then []
+        else check {ctx with variance} fn_body
+      in
+      body_errors @ check {ctx' with variance} cont
 
 (** H-2 at a call [call] reached in diverged flow. The legacy analysis looks the
     callee up by name. The strict analysis resolves it to its definition and
@@ -1438,7 +1540,10 @@ and call_errors ctx (call : texpr) (f : texpr) (args : texpr list) :
             with
             | Some kind -> [sync_error kind call.te_loc]
             | None -> [])
-        | Unknown -> [Sarek_error.Barrier_in_diverged_flow call.te_loc]
+        | Unknown ->
+            if !facts.may_sync then
+              [Sarek_error.Barrier_in_diverged_flow call.te_loc]
+            else []
         | Unresolved -> [])
 
 (** Strict analysis: [let f = if c then h1 else h2] with a thread-varying value
@@ -1450,7 +1555,8 @@ and selection_errors ctx (value : texpr) : Sarek_error.error list =
     not
       (vi.strict && is_fun_type value.ty
       && Option.is_none (helper_name value)
-      && varying vi ctx.varying_vars value)
+      && varying vi ctx.varying_vars value
+      && Option.is_none (single_candidate vi value))
   then []
   else
     let rec candidate_sync (e : texpr) =
@@ -1461,7 +1567,7 @@ and selection_errors ctx (value : texpr) : Sarek_error.error list =
           | None -> (
               match resolve vi e with
               | Helper d -> call_reaches_sync ~helpers:ctx.sync_helpers vi d []
-              | Unknown -> Some Barrier_sync
+              | Unknown -> if !facts.may_sync then Some Barrier_sync else None
               | Unresolved -> None))
       | _ -> List.find_map candidate_sync (sub_exprs e)
     in
@@ -1496,7 +1602,13 @@ and check_helper_call ctx (call : texpr) (f : texpr) (args : texpr list) :
         else
           match target with
           | Unresolved -> []
-          | Unknown -> [Sarek_error.Barrier_in_diverged_flow call.te_loc]
+          | Unknown ->
+              (* an unknown callee is one of the kernel's helpers: it can
+                 synchronise under a condition on its arguments only if one
+                 of them synchronises *)
+              if !facts.may_sync then
+                [Sarek_error.Barrier_in_diverged_flow call.te_loc]
+              else []
           | Helper def ->
               unfold
                 check_memo
@@ -1521,12 +1633,74 @@ and check_helper_call ctx (call : texpr) (f : texpr) (args : texpr list) :
                     compare
                     (List.filter is_sync_error (check ctx_body def.hd_body))))
 
+(** Compute {!facts} from the helper bodies of a renamed tree: the module
+    functions [items] and every [let rec] in them and in [body]. *)
+let set_helper_facts (items : texpr list) (body : texpr) =
+  let acc =
+    ref
+      {
+        conservative_facts with
+        may_sync = false;
+        reads_thread = false;
+        all_names = false;
+      }
+  in
+  let rec scan_helper (e : texpr) =
+    let a = !acc in
+    (match e.te with
+    | TEVar (n, _) ->
+        acc :=
+          {
+            a with
+            reads = StringSet.add n a.reads;
+            reads_thread =
+              a.reads_thread || Sarek_core_primitives.is_thread_varying n;
+          }
+    | TEIntrinsicConst r ->
+        if is_thread_varying_intrinsic r then
+          acc := {a with reads_thread = true}
+    | TEIntrinsicFun (r, conv, _) ->
+        acc :=
+          {
+            a with
+            reads_thread = a.reads_thread || is_thread_varying_intrinsic r;
+            may_sync =
+              (a.may_sync
+              ||
+              match conv with
+              | Some
+                  ( Sarek_core_primitives.ConvergencePoint
+                  | Sarek_core_primitives.WarpConvergence ) ->
+                  true
+              | _ -> false);
+          }
+    | TESuperstep _ -> acc := {a with may_sync = true}
+    | TEAssign (n, _, _) -> acc := {a with assigns = StringSet.add n a.assigns}
+    | _ -> ()) ;
+    List.iter scan_helper (sub_exprs e)
+  in
+  let rec find_helpers (e : texpr) =
+    (match e.te with
+    | TELetRec (_, _, _, fn_body, _) -> scan_helper fn_body
+    | TEVar (n, _) when (not (Ids.is_bound n)) && is_sync_name n ->
+        (* a synchronisation intrinsic used as a function value *)
+        acc := {!acc with may_sync = true}
+    | _ -> ()) ;
+    List.iter find_helpers (sub_exprs e)
+  in
+  List.iter scan_helper items ;
+  List.iter find_helpers items ;
+  find_helpers body ;
+  facts := !acc
+
 (** Collect errors from convergence analysis. The tree is renamed first (see
     {!Sarek_helper_ids}); names in [ctx] that the tree does not bind keep
     resolving. *)
 let check_expr ctx (te : texpr) : Sarek_error.error list =
   reset_run () ;
-  check ctx (Ids.rename_expr te)
+  let te = Ids.rename_expr te in
+  set_helper_facts [] te ;
+  check ctx te
 
 (** Check a module item *)
 let check_module_item ctx (item : tmodule_item) : Sarek_error.error list =
@@ -1591,6 +1765,7 @@ let budget_errors loc =
 let check_toplevel_expr (te : texpr) : Sarek_error.error list =
   reset_run () ;
   let te = Ids.rename_expr te in
+  set_helper_facts [] te ;
   let errors =
     add_strict_sync_errors
       ~legacy:(check init_ctx te)
@@ -1601,10 +1776,62 @@ let check_toplevel_expr (te : texpr) : Sarek_error.error list =
   in
   errors @ budget_errors te.te_loc
 
+(** A module function [g] that names a module function [f] defined more than
+    once, where [g] is itself a definition of [f] or [f] is defined again after
+    [g]: the typer resolves the name to the definition before [g], but
+    tail-recursion elimination may read it as a self-call of [g] and the code
+    generators may resolve it to the later definition. The analysis cannot tell
+    which body runs, so the kernel is refused. A name resolved after the last
+    definition (or a self-call of a [let rec]) is not ambiguous. [kernel] is
+    renamed. *)
+let duplicate_helper_errors (kernel : tkernel) : Sarek_error.error list =
+  let funs =
+    List.filter_map
+      (function TMFun (n, _, _, body) -> Some (n, body) | TMConst _ -> None)
+      kernel.tkern_module_items
+  in
+  let source = Ids.source_name in
+  let rec ambiguous_at own later (e : texpr) =
+    match e.te with
+    | TEVar (n, _)
+      when n <> own && List.mem_assoc n funs
+           && List.exists (fun (m, _) -> m <> n && source m = source n) funs
+           && (source n = source own
+              || List.exists (fun m -> source m = source n) later) ->
+        Some n
+    | _ -> List.find_map (ambiguous_at own later) (sub_exprs e)
+  in
+  let rec go acc = function
+    | [] -> List.rev acc
+    | (own, body) :: rest -> (
+        match ambiguous_at own (List.map fst rest) body with
+        | Some n ->
+            let err =
+              Sarek_error.Invalid_kernel
+                ( Printf.sprintf
+                    "module function '%s' is defined more than once and is \
+                     called from module function '%s', which is a definition \
+                     of it or precedes another one: the convergence analysis \
+                     cannot tell which definition the call runs (rename one of \
+                     them)"
+                    (source n)
+                    (source own),
+                  body.te_loc )
+            in
+            go (err :: acc) rest
+        | None -> go acc rest)
+  in
+  go [] funs
+
 (** Check a kernel for convergence safety *)
 let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
   reset_run () ;
   let kernel = Ids.rename_kernel kernel in
+  set_helper_facts
+    (List.map
+       (function TMFun (_, _, _, b) | TMConst (_, _, _, b) -> b)
+       kernel.tkern_module_items)
+    kernel.tkern_body ;
   (* Module functions that contain a synchronisation point, in definition order
      so a later one sees an earlier one. *)
   let sync_helpers =
@@ -1660,7 +1887,9 @@ let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
          then check_kernel_with strict_ctx kernel
          else [])
   in
-  let all_errors = all_errors @ budget_errors kernel.tkern_loc in
+  let all_errors =
+    duplicate_helper_errors kernel @ all_errors @ budget_errors kernel.tkern_loc
+  in
   if all_errors = [] then Ok () else Error all_errors
 
 (** Check if a kernel uses any barriers (explicit or implicit). Used for
