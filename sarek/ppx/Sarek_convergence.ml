@@ -1119,7 +1119,7 @@ let rec check ctx (te : texpr) : Sarek_error.error list =
       @ List.concat_map (check ctx) args
   | TEAssign (_, _, e) -> check ctx e
   | TELet (name, _, value, body) ->
-      let value_errors = check ctx value in
+      let value_errors = check ctx value @ selection_errors ctx value in
       let ctx' =
         if varying ctx.variance ctx.varying_vars value then
           {ctx with varying_vars = StringSet.add (src name) ctx.varying_vars}
@@ -1248,6 +1248,34 @@ and call_errors ctx (call : texpr) (f : texpr) (args : texpr list) :
             | None -> [])
         | Unknown -> [Sarek_error.Barrier_in_diverged_flow call.te_loc]
         | Unresolved -> [])
+
+(** Strict analysis: [let f = if c then h1 else h2] with a thread-varying value
+    selects the callee per thread, so a call of [f] is a divergent call. Refused
+    when a helper the value may denote synchronises (or is unknown). *)
+and selection_errors ctx (value : texpr) : Sarek_error.error list =
+  let vi = ctx.variance in
+  if
+    not
+      (vi.strict && is_fun_type value.ty
+      && Option.is_none (helper_name value)
+      && varying vi ctx.varying_vars value)
+  then []
+  else
+    let rec candidate_sync (e : texpr) =
+      match helper_name e with
+      | Some name when is_fun_type e.ty -> (
+          match List.assoc_opt name ctx.sync_helpers with
+          | Some kind -> Some kind
+          | None -> (
+              match resolve vi e with
+              | Helper d -> call_reaches_sync ~helpers:ctx.sync_helpers vi d []
+              | Unknown -> Some Barrier_sync
+              | Unresolved -> None))
+      | _ -> List.find_map candidate_sync (sub_exprs e)
+    in
+    match candidate_sync value with
+    | Some kind -> [sync_error kind value.te_loc]
+    | None -> []
 
 (** Strict analysis: a call to a helper whose body is checked with the
     parameters that the call makes thread-varying, and the function-valued ones

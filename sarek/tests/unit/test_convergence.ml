@@ -1438,12 +1438,53 @@ let test_cost_deep_nesting () =
       barrier_refused "deep nesting, thread-dependent leaf" (kernel tid_x) ;
       accepted "deep nesting, uniform leaf" (kernel (int 0)))
 
+let test_callee_selected_per_thread () =
+  (* let f = if c then a else b in f 0: c thread-varying selects the callee per
+     thread *)
+  let selected cond a b =
+    with_sus
+      (let_
+         "f"
+         (mk_texpr (TEIf (cond, helper_ref a, Some (helper_ref b))) helper_ty)
+         (seq [call "f" [int 0]]))
+  in
+  let block_x = mk_texpr (TEVar ("block_idx_x", 0)) typ_int32 in
+  barrier_refused
+    "varying selection of a synchronising helper"
+    (selected (gt tid_x (int 16)) "s" "u") ;
+  accepted
+    "uniform selection of a synchronising helper"
+    (selected (gt block_x (int 16)) "s" "u") ;
+  accepted
+    "varying selection of uniform helpers"
+    (selected (gt tid_x (int 16)) "h" "u")
+
+let test_pattern_var_named_like_helper () =
+  (* match e with x -> if x > 16 then barrier: the pattern variable is the
+     scrutinee, whatever helper shares its name *)
+  let match_on scrutinee name =
+    let pat =
+      {tpat = TPVar (name, 7); tpat_ty = typ_int32; tpat_loc = dummy_loc}
+    in
+    with_sus
+      (mk_texpr
+         (TEMatch (scrutinee, [(pat, if_ (gt (var name) (int 16)) barrier_call)]))
+         typ_unit)
+  in
+  let block_x = mk_texpr (TEVar ("block_idx_x", 0)) typ_int32 in
+  accepted
+    "uniform pattern variable named like a thread-dependent helper"
+    (match_on block_x "h") ;
+  barrier_refused
+    "varying pattern variable named like a uniform helper"
+    (match_on tid_x "u")
+
 let test_same_defs_nested_helpers_linear () =
   (* Comparing two helper scopes also compares each helper's definition scope.
      Compare the pair of lists and then their tails, and the same nested helper
      is reached twice per level, so comparing freshly registered chains used to
-     double per nesting level: at this depth the pre-memo comparison takes
-     about two minutes, while the memo keeps it far under a second. *)
+     double per nesting level: at this depth the structural comparison took
+     about two minutes; interned identities keep it far under a second. *)
   let depth = 32 in
   let last = "h" ^ string_of_int (depth - 1) in
   let assign v = mk_texpr (TEAssign ("m", 5, v)) typ_unit in
@@ -2270,6 +2311,14 @@ let () =
           test_case "cost: long chain" `Quick test_cost_long_chain;
           test_case "cost: diamond fan-out" `Quick test_cost_diamond;
           test_case "cost: deep nesting" `Quick test_cost_deep_nesting;
+          test_case
+            "callee selected per thread"
+            `Quick
+            test_callee_selected_per_thread;
+          test_case
+            "pattern variable named like a helper"
+            `Quick
+            test_pattern_var_named_like_helper;
         ] );
       ( "helper_argument_sync",
         [

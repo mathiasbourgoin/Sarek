@@ -77,11 +77,13 @@ The sections below list the changes month by month.
   helper parameter named like a helper no longer hides a thread-dependent write (#582), a barrier
   reached through a helper-valued argument is refused in diverged flow (#636), and a parameter
   that shadows a synchronising helper is no longer refused when it is bound to a uniform one (#636).
-  A call with a helper-valued argument is re-checked with the parameter bound to that helper, and a
-  recursive call inside a helper resolves to the helper. Recursion guards and memos are keyed on the
-  callee's identity and on what its arguments denote; helper results are a least fixpoint. The
-  depth cap of 8 on re-checked helper calls, which accepted the call once reached, is replaced by a
-  budget (20 000 unfoldings, nesting 1 000) whose exhaustion refuses the kernel.
+  A call with a helper-valued argument is re-checked with the parameter bound to that helper; a
+  recursive call inside a helper resolves to the helper; and `let f = if c then s else u` with a
+  thread-varying `c` is refused when a helper it may select synchronises. Recursion guards and
+  memos are keyed on the callee's identity and on what its arguments denote, and helper results
+  are a least fixpoint. The depth cap of 8 on re-checked helper calls, which accepted the call
+  once reached, is replaced by a budget (20 000 unfoldings, nesting 1 000) whose exhaustion
+  refuses the kernel.
 - **Breaking** (#450): `let%shared (t : ty) = ()` (no size, or the shorthand `name : ty in`) lowered its size to `block_dim_x`: invalid OpenCL C (`__local float t[get_local_size(0)]`) and a silent 256 in WGSL. It is now a located compile error on every backend, Native and Interpreter included. **Migration**: give a constant size, e.g. `let%shared (t : ty) = 256l`, and make the constant at least `block_dim_x` for every launch the kernel supports (otherwise indexing by thread id goes out of bounds).
 - Backends: the backend-level `Memory.device_to_device` no longer truncates or overruns a copy
   between buffers of different sizes (#134). Metal, Native and Interpreter copied the smaller of
