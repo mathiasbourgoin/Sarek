@@ -751,12 +751,6 @@ let add_def vi env name (params : tparam list) body =
   in
   {vi with defs = (name, def) :: remove_def name vi.defs}
 
-(** Does the name [n] occur in [e]? *)
-let rec mentions n (e : texpr) =
-  match e.te with
-  | TEVar (m, _) -> m = n
-  | _ -> List.exists (mentions n) (sub_exprs e)
-
 (** The helper a selection denotes when every leaf names the same helper
     ([if c then g else g]): then it is no selection at all. *)
 let single_candidate vi (value : texpr) : helper_def option =
@@ -1397,10 +1391,7 @@ let rec check ctx (te : texpr) : Sarek_error.error list =
       @ List.concat_map (check ctx) args
   | TEAssign (_, _, e) -> check ctx e
   | TELet (name, _, value, body) ->
-      let value_errors =
-        check ctx value
-        @ if mentions name body then selection_errors ctx value else []
-      in
+      let value_errors = check ctx value @ selection_errors ctx value in
       let varies = varying ctx.variance ctx.varying_vars value in
       let ctx' =
         if varies then
@@ -1499,15 +1490,11 @@ let rec check ctx (te : texpr) : Sarek_error.error list =
       in
       (* The body is checked at its definition with its parameters unbound
          (uniform, no helper): every call is checked again with them bound.
-         Strictly, the helper sees itself, so a recursive call resolves. Names
-         are unique, so a helper the continuation never names is never called:
-         its body runs nowhere and is not checked (main checked it, and could
-         refuse a kernel for a barrier that never runs). *)
-      let body_errors =
-        if ctx.variance.strict && not (mentions name cont) then []
-        else check {ctx with variance} fn_body
-      in
-      body_errors @ check {ctx' with variance} cont
+         Strictly, the helper sees itself, so a recursive call resolves. The
+         body is checked even if the helper is never named: unique names hold
+         inside this analysis only, and the code generator may still resolve
+         a call by source name to this helper (#640). *)
+      check {ctx with variance} fn_body @ check {ctx' with variance} cont
 
 (** H-2 at a call [call] reached in diverged flow. The legacy analysis looks the
     callee up by name. The strict analysis resolves it to its definition and

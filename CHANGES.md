@@ -82,8 +82,9 @@ The sections below list the changes month by month.
   A call with a helper-valued argument is re-checked with the parameter bound to that helper; a
   recursive call inside a helper resolves to the helper; `let f = if c then s else u` is a
   selection among helpers (a uniform `c` keeps it uniform; a thread-varying `c` is refused when a
-  helper it may select synchronises); and an uncalled helper no longer affects the enclosing
-  mutables nor refuses the kernel for a barrier in its body. A widened closure or a computed function value is refused in diverged flow only if
+  helper it may select synchronises); and an uncalled helper no longer makes the enclosing
+  mutables thread-varying (its body is still checked: unique names hold inside the analysis
+  only, the code generator still resolves helpers by source name, #640). A widened closure or a computed function value is refused in diverged flow only if
   some helper of the kernel can synchronise, never for a varying argument alone. A module
   function that names a module function defined more than once, being itself one of its
   definitions or preceding another one, now refuses the kernel: later passes could resolve the

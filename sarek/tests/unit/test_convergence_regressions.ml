@@ -214,6 +214,65 @@ let test_uncalled_helper () =
   if xx > 5l then block_barrier () ;
   v.(thread_idx_x) <- 0l|})
 
+(** {2 An uncalled helper's body is still checked}
+
+    Unique names hold inside the analysis only: the code generator resolves a
+    local helper by its source name and may call an inner [f] that the analysis
+    sees as never named in place of an outer one (#640). *)
+
+let g_def =
+  "let g (k : int32) : int32 = (if k > 17l then block_barrier ()) ; k in"
+
+let test_unnamed_helper_checked () =
+  expect
+    "inner f in a local helper, never named"
+    Refuse
+    (Printf.sprintf
+       {|fun (v : int32 vector) ->
+  %s
+  let f (x : int32) : int32 = x in
+  let h (x : int32) : int32 = (let f (y : int32) : int32 = g thread_idx_x in x) in
+  v.(0) <- h 1l ;
+  v.(thread_idx_x) <- f 2l|}
+       g_def) ;
+  expect
+    "inner f in a module function, never named"
+    Refuse
+    (Printf.sprintf
+       {|%s
+let f (x : int32) : int32 = x in
+let h (x : int32) : int32 = (let f (y : int32) : int32 = g thread_idx_x in x) in
+fun (v : int32 vector) ->
+  v.(0) <- h 1l ;
+  v.(thread_idx_x) <- f 2l|}
+       g_def) ;
+  expect
+    "inner f in the kernel body, never named"
+    Refuse
+    (Printf.sprintf
+       {|%s
+let f (x : int32) : int32 = x in
+fun (v : int32 vector) ->
+  v.(0) <- (let f (y : int32) : int32 = g thread_idx_x in 1l) ;
+  v.(thread_idx_x) <- f 2l|}
+       g_def) ;
+  expect
+    "inner f in a sequence, never named"
+    Refuse
+    (Printf.sprintf
+       {|fun (v : int32 vector) ->
+  %s
+  let f (x : int32) : int32 = x in
+  (let f (y : int32) : int32 = g thread_idx_x in ()) ;
+  v.(thread_idx_x) <- f 2l|}
+       g_def) ;
+  expect
+    "uncalled helper with a barrier under a thread test"
+    Refuse
+    {|fun (v : int32 vector) ->
+  let u (x : int32) = if thread_idx_x > 0l then block_barrier () in
+  v.(thread_idx_x) <- 0l|}
+
 (** {2 Module functions defined twice (F1)}
 
     The typer reads [f] inside the second [f] as the first one; tail-recursion
@@ -579,6 +638,10 @@ let () =
             "uncalled helper"
             `Quick
             (cases test_uncalled_helper);
+          Alcotest.test_case
+            "unnamed helper checked"
+            `Quick
+            (cases test_unnamed_helper_checked);
           Alcotest.test_case "opaque callees" `Quick (cases test_opaque_callees);
         ] );
       ( "soundness",
