@@ -28,9 +28,11 @@
  * tracked yet.
  *
  * Helper identities (#582, #636): the tree is first renamed so that every
- * binder has a unique name (Sarek_helper_ids). Helpers are then resolved,
- * guarded and memoised on their definition identity and on what their
- * arguments denote, never on a source name; variance sets keep source names.
+ * binder has a unique name (Sarek_helper_ids). The analysis works on these
+ * names only: helpers are resolved, guarded and memoised on their definition
+ * identity and on what their arguments denote, and variance sets hold unique
+ * names, so the verdict does not depend on how binders are named. The typer and
+ * the code generators still resolve names their own way (not changed here).
  ******************************************************************************)
 
 open Sarek_typed_ast
@@ -97,10 +99,6 @@ type variance = {
 
 let legacy_variance = {strict = false; defs = []; opaque = StringSet.empty}
 
-(** Variance sets are kept on SOURCE names, as before the renaming pre-pass:
-    only helper resolution uses the unique names. *)
-let src = Ids.source_name
-
 (** Memo of [assigned_varying], per mutable name: the scan of an inner [let mut]
     body is repeated by every enclosing [let mut], which is exponential in their
     nesting. An entry is valid for one body (physical equality), one variance
@@ -114,7 +112,7 @@ type assigned_entry = {
   ae_vi : variance;
   ae_result : bool;
   ae_epoch : int;
-  ae_reads : string list;
+  ae_reads : StringSet.t;
       (** the provisional answers it read, re-read by every reuse *)
 }
 
@@ -130,6 +128,10 @@ let same_defs a b =
   a == b
   || List.equal (fun (n1, d1) (n2, d2) -> n1 = n2 && d1.hd_uid = d2.hd_uid) a b
 
+(** Entries are filed per mutable and environment, so a lookup scans only the
+    entries that can match. *)
+let memo_key name env = String.concat "," (name :: StringSet.elements env)
+
 let find_assigned vi env name body =
   List.find_opt
     (fun e ->
@@ -139,7 +141,9 @@ let find_assigned vi env name body =
       && StringSet.equal e.ae_vi.opaque vi.opaque
       && e.ae_vi.strict = vi.strict
       && (e.ae_epoch < 0 || e.ae_epoch = !epoch))
-    (Option.value ~default:[] (Hashtbl.find_opt assigned_memo name))
+    (Option.value
+       ~default:[]
+       (Hashtbl.find_opt assigned_memo (memo_key name env)))
 
 (** Interned definitions (see {!intern_def}). *)
 let def_table : (string, helper_def list) Hashtbl.t = Hashtbl.create 64
@@ -148,6 +152,15 @@ let last_uid = ref 0
 
 (** The (unique) names occurring in a helper body, per defined name. *)
 let body_names : (string, StringSet.t) Hashtbl.t = Hashtbl.create 64
+
+module StringMap = Map.Make (String)
+
+(** Memo of {!site_counts}, per identity. *)
+let site_counts_memo : (int, int StringMap.t) Hashtbl.t = Hashtbl.create 64
+
+(** The helper body built for a selected function value, per [let] name and
+    variance (see {!choice_def}). *)
+let choice_bodies : (string * bool, texpr option) Hashtbl.t = Hashtbl.create 16
 
 (** {2 Unfolding: memo, recursion guard, fuel}
 
@@ -179,6 +192,10 @@ let max_depth = 1_000
 
 let fuel = ref default_fuel
 
+(** Set when the budget ran out anywhere in the analysis (fuel or nesting): the
+    kernel is then refused as a whole (see {!budget_errors}). *)
+let budget_exhausted = ref false
+
 (** Variance fixpoint state: answers (final or provisional), the keys of the
     fixpoint in progress with how to compute them, who read each provisional
     answer, the key being computed and the keys to compute again. *)
@@ -198,7 +215,7 @@ let v_depth = ref 0
 
 (** The provisional answers read since the last mark (see {!assigned_varying}).
 *)
-let v_reads : string list ref = ref []
+let v_reads : StringSet.t ref = ref StringSet.empty
 
 let v_solving = ref false
 
@@ -214,16 +231,19 @@ let reset_run () =
   Hashtbl.reset assigned_memo ;
   Hashtbl.reset def_table ;
   Hashtbl.reset body_names ;
+  Hashtbl.reset site_counts_memo ;
+  Hashtbl.reset choice_bodies ;
   Hashtbl.reset v_value ;
   Hashtbl.reset v_final ;
   Hashtbl.reset v_thunk ;
   Hashtbl.reset v_readers ;
   Queue.clear v_worklist ;
   v_current := None ;
-  v_reads := [] ;
+  v_reads := StringSet.empty ;
   v_depth := 0 ;
   v_solving := false ;
   v_exhausted := false ;
+  budget_exhausted := false ;
   Hashtbl.reset reach_memo ;
   Hashtbl.reset check_memo ;
   fuel := default_fuel
@@ -232,7 +252,7 @@ let reset_run () =
     again if that answer changes. *)
 let v_note_read key =
   if not (Hashtbl.mem v_final key) then begin
-    v_reads := key :: !v_reads ;
+    v_reads := StringSet.add key !v_reads ;
     Option.iter
       (fun r ->
         let readers =
@@ -253,6 +273,7 @@ let v_eval key =
   | Some _ when Hashtbl.find v_value key -> () (* final once true *)
   | Some _ when out_of_fuel () ->
       v_exhausted := true ;
+      budget_exhausted := true ;
       incr epoch
   | Some thunk ->
       decr fuel ;
@@ -311,6 +332,7 @@ let unfold memo ~stack ~key ~on_hit ~on_fuel compute =
     match Hashtbl.find_opt memo key with
     | Some result -> result
     | None when !fuel <= 0 || List.compare_length_with stack max_depth >= 0 ->
+        budget_exhausted := true ;
         on_fuel
     | None ->
         decr fuel ;
@@ -426,9 +448,7 @@ let sub_exprs (te : texpr) : texpr list =
 
 (** Every variable (source) name occurring in [e]. *)
 let rec vars_of acc (e : texpr) : StringSet.t =
-  let acc =
-    match e.te with TEVar (n, _) -> StringSet.add (src n) acc | _ -> acc
-  in
+  let acc = match e.te with TEVar (n, _) -> StringSet.add n acc | _ -> acc in
   List.fold_left vars_of acc (sub_exprs e)
 
 (** {2 Definition identities}
@@ -453,14 +473,76 @@ let names_in (d : helper_def) =
       Hashtbl.replace body_names d.hd_self names ;
       names
 
+(** How many definitions of the site [site] (a defined name) the helper [d]
+    nests through the helpers its body can name, [d] included. *)
+let rec site_counts (d : helper_def) : int StringMap.t =
+  match Hashtbl.find_opt site_counts_memo d.hd_uid with
+  | Some m -> m
+  | None ->
+      let names = names_in d in
+      let inner =
+        List.fold_left
+          (fun acc (n, e) ->
+            if StringSet.mem n names && e.hd_uid <> d.hd_uid then
+              StringMap.union (fun _ a b -> Some (max a b)) acc (site_counts e)
+            else acc)
+          StringMap.empty
+          d.hd_defs
+      in
+      let m =
+        StringMap.update
+          d.hd_self
+          (fun c -> Some (1 + Option.value ~default:0 c))
+          inner
+      in
+      Hashtbl.replace site_counts_memo d.hd_uid m ;
+      m
+
+let site_depth site d =
+  Option.value ~default:0 (StringMap.find_opt site (site_counts d))
+
+(** A definition site may nest itself at most this many times through the
+    helpers it names; a deeper binding is widened to an opaque function. *)
+let max_site_nesting = 2
+
 let intern_def (d : helper_def) : helper_def =
   (* The defined name is unique per definition node, so it determines the body
      and parameters (they are compared anyway). Of the definition's
-     environment, only what the body can name matters: a nested helper that a
-     recursive helper passes to itself is otherwise a new identity at every
-     unfolding, and the unfolding never closes. *)
+     environment, only what the body can name matters, and the key does not
+     depend on the order of the scope. A helper that passes a closure over its
+     own parameter to itself ([h k x = let g y = k y in h g x]) builds [g] over
+     [g] over ... at every unfolding: past [max_site_nesting] nested
+     definitions of the same site, the binding is widened to an opaque function
+     (thread-dependent result, may synchronise, may write), so the number of
+     identities is finite. *)
   let names = names_in d in
-  let srcs = StringSet.map src names in
+  let d =
+    let deep, kept =
+      List.partition
+        (fun (n, e) ->
+          StringSet.mem n names && site_depth d.hd_self e >= max_site_nesting)
+        d.hd_defs
+    in
+    if deep = [] then d
+    else
+      {
+        d with
+        hd_defs = kept;
+        hd_opaque =
+          List.fold_left (fun s (n, _) -> StringSet.add n s) d.hd_opaque deep;
+      }
+  in
+  let visible =
+    (* the first binding of each name the body can see, in name order *)
+    List.fold_left
+      (fun acc (n, e) ->
+        if StringSet.mem n names && not (List.mem_assoc n acc) then
+          (n, e) :: acc
+        else acc)
+      []
+      d.hd_defs
+    |> List.sort (fun (a, _) (b, _) -> compare a b)
+  in
   let key =
     String.concat
       "|"
@@ -468,18 +550,13 @@ let intern_def (d : helper_def) : helper_def =
         d.hd_self;
         String.concat
           ","
-          (StringSet.elements (StringSet.inter srcs d.hd_captured));
+          (StringSet.elements (StringSet.inter names d.hd_captured));
         String.concat
           ","
           (StringSet.elements (StringSet.inter names d.hd_opaque));
         String.concat
           ","
-          (List.filter_map
-             (fun (n, e) ->
-               if StringSet.mem n names then
-                 Some (n ^ ":" ^ string_of_int e.hd_uid)
-               else None)
-             d.hd_defs);
+          (List.map (fun (n, e) -> n ^ ":" ^ string_of_int e.hd_uid) visible);
       ]
   in
   let known = Option.value ~default:[] (Hashtbl.find_opt def_table key) in
@@ -504,13 +581,11 @@ let intern_def (d : helper_def) : helper_def =
     [has_varying_return_with] on every statement of a sequence). The values
     assigned to a mutable bound outside [body], and every other operand (for
     instance what is stored into an array), are never asked about, so a name
-    that occurs only there does not matter. Names are source names. *)
+    that occurs only there does not matter. *)
 let relevant_reads name (body : texpr) : StringSet.t =
   let rec bound acc (e : texpr) =
     let acc =
-      match e.te with
-      | TELetMut (n, _, _, _) -> StringSet.add (src n) acc
-      | _ -> acc
+      match e.te with TELetMut (n, _, _, _) -> StringSet.add n acc | _ -> acc
     in
     List.fold_left bound acc (sub_exprs e)
   in
@@ -518,7 +593,7 @@ let relevant_reads name (body : texpr) : StringSet.t =
   let rec go acc (e : texpr) =
     let acc =
       match e.te with
-      | TEAssign (n, _, v) when src n = name || StringSet.mem (src n) inner ->
+      | TEAssign (n, _, v) when n = name || StringSet.mem n inner ->
           vars_of acc v
       | TEIf (c, _, _) | TEWhile (c, _) | TEMatch (c, _) -> vars_of acc c
       | TEFor (_, _, lo, hi, _, _) -> vars_of (vars_of acc lo) hi
@@ -553,13 +628,13 @@ let helper_call_env (def : helper_def) (varying_args : bool list) : StringSet.t
     =
   let base =
     List.fold_left
-      (fun s p -> StringSet.remove (src p) s)
+      (fun s p -> StringSet.remove p s)
       def.hd_captured
       def.hd_params
   in
   let rec bind env params flags =
     match (params, flags) with
-    | p :: ps, true :: fs -> bind (StringSet.add (src p) env) ps fs
+    | p :: ps, true :: fs -> bind (StringSet.add p env) ps fs
     | _ :: ps, false :: fs -> bind env ps fs
     | _ -> env
   in
@@ -652,14 +727,89 @@ let add_def vi env name (params : tparam list) body =
   in
   {vi with defs = (name, def) :: remove_def name vi.defs}
 
+(** The body of the helper that a selected function value denotes:
+    [let f = if c then a else b] is [let rec f p = if c' then a p else b p],
+    where [c'] is a uniform placeholder, or [thread_idx_x] when the value is
+    thread-varying (the callee then differs per thread). [None] when a leaf is
+    not a name. Built once per [let] name and variance, so its definition is
+    interned. *)
+let choice_body name ~varies (value : texpr) : (tparam list * texpr) option =
+  match Sarek_types.repr value.ty with
+  | Sarek_types.TFun (arg_tys, ret_ty) ->
+      let params =
+        List.mapi
+          (fun i ty ->
+            {
+              tparam_name = Printf.sprintf "%s#a%d" name i;
+              tparam_type = ty;
+              tparam_index = i;
+              tparam_is_vec = false;
+              tparam_id = 0;
+            })
+          arg_tys
+      in
+      let args =
+        List.map
+          (fun p ->
+            {
+              te = TEVar (p.tparam_name, 0);
+              ty = p.tparam_type;
+              te_loc = value.te_loc;
+            })
+          params
+      in
+      let cond =
+        {
+          te = TEVar ((if varies then "thread_idx_x" else "block_idx_x"), 0);
+          ty = Sarek_types.(TPrim TBool);
+          te_loc = value.te_loc;
+        }
+      in
+      let rec build (e : texpr) : texpr option =
+        let mk te = Some {te; ty = ret_ty; te_loc = e.te_loc} in
+        match e.te with
+        | TEVar _ when is_fun_type e.ty -> mk (TEApp (e, args))
+        | TEIf (_, t, Some el) -> (
+            match (build t, build el) with
+            | Some t, Some el -> mk (TEIf (cond, t, Some el))
+            | _ -> None)
+        | TEMatch (_, cases) ->
+            let built = List.map (fun (p, b) -> (p, build b)) cases in
+            if List.exists (fun (_, b) -> b = None) built then None
+            else
+              mk
+                (TEMatch (cond, List.map (fun (p, b) -> (p, Option.get b)) built))
+        | _ -> None
+      in
+      let key = (name, varies) in
+      let body =
+        match Hashtbl.find_opt choice_bodies key with
+        | Some b -> b
+        | None ->
+            let b = build value in
+            Hashtbl.replace choice_bodies key b ;
+            b
+      in
+      Option.map (fun b -> (params, b)) body
+  | _ -> None
+
 (** [let g = e] (strict analysis): [g] denotes what [e] denotes — another name
-    for a helper, or an opaque function value. *)
-let alias_def vi name (value : texpr) =
+    for a helper, a selection among function names (see {!choice_body}), or an
+    opaque function value. [varies]: is [e] thread-varying; [env]: the varying
+    variables at the [let]. *)
+let alias_def vi env ~varies name (value : texpr) =
   if not vi.strict then vi
   else
     match arg_binding vi value with
     | Bound def -> {vi with defs = (name, def) :: remove_def name vi.defs}
-    | Opaque -> {vi with opaque = StringSet.add name vi.opaque}
+    | Opaque -> (
+        match
+          if Option.is_none (helper_name value) then
+            choice_body name ~varies value
+          else None
+        with
+        | Some (params, body) -> add_def vi env name params body
+        | None -> {vi with opaque = StringSet.add name vi.opaque})
     | Unbound -> vi
 
 (** Check if an expression's value varies per-thread.
@@ -687,7 +837,6 @@ let rec varying (vi : variance) (env : StringSet.t) (te : texpr) : bool =
       false
   (* Variable: check static intrinsics table AND locally-inferred varying set *)
   | TEVar (name, _) ->
-      let name = src name in
       Sarek_core_primitives.is_thread_varying name || StringSet.mem name env
   (* Intrinsic constants - check if thread-varying *)
   | TEIntrinsicConst ref -> is_thread_varying_intrinsic ref
@@ -711,15 +860,16 @@ let rec varying (vi : variance) (env : StringSet.t) (te : texpr) : bool =
   (* Let binding: propagate variance of bound value into the body *)
   | TELet (name, _, value, body) ->
       let vv = v value in
-      let env' = if vv then StringSet.add (src name) env else env in
+      let env' = if vv then StringSet.add name env else env in
       (* Strict: the value of a [let] is that of its body, the bound value
          reaches it only through the name. *)
-      ((not vi.strict) && vv) || varying (alias_def vi name value) env' body
+      ((not vi.strict) && vv)
+      || varying (alias_def vi env ~varies:vv name value) env' body
   | TELetMut (name, _, value, body) ->
       let vv = v value in
       let env' =
         if vv || (vi.strict && assigned_varying vi env name body) then
-          StringSet.add (src name) env
+          StringSet.add name env
         else env
       in
       ((not vi.strict) && vv) || varying vi env' body
@@ -770,7 +920,6 @@ and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
     thread-varying value or under thread-varying control flow? Then its value
     after the assignment differs per thread. *)
 and assigned_varying vi env name (body : texpr) : bool =
-  let name = src name in
   (* The answer depends on [env] only through the names the scan can test, so
      restrict it to them before it keys the memo. Without that, the [env] of an
      inner mutable differs by which enclosing mutables are being analysed, and
@@ -778,18 +927,27 @@ and assigned_varying vi env name (body : texpr) : bool =
   let env = StringSet.inter env (relevant_reads name body) in
   match find_assigned vi env name body with
   | Some e ->
-      List.iter v_note_read e.ae_reads ;
+      StringSet.iter v_note_read e.ae_reads ;
       e.ae_result
   | None ->
       let entry_epoch = if !v_solving then !epoch else -1 in
       let saved = !v_reads in
-      v_reads := [] ;
-      let result = assigned_varying_scan vi env name body in
+      v_reads := StringSet.empty ;
+      let result =
+        if !fuel <= 0 then begin
+          budget_exhausted := true ;
+          true
+        end
+        else begin
+          decr fuel ;
+          assigned_varying_scan vi env name body
+        end
+      in
       let reads = !v_reads in
-      v_reads := List.rev_append reads saved ;
+      v_reads := StringSet.union reads saved ;
       Hashtbl.replace
         assigned_memo
-        name
+        (memo_key name env)
         ({
            ae_body = body;
            ae_env = env;
@@ -798,7 +956,9 @@ and assigned_varying vi env name (body : texpr) : bool =
            ae_epoch = entry_epoch;
            ae_reads = reads;
          }
-        :: Option.value ~default:[] (Hashtbl.find_opt assigned_memo name)) ;
+        :: Option.value
+             ~default:[]
+             (Hashtbl.find_opt assigned_memo (memo_key name env))) ;
       result
 
 and assigned_varying_scan vi env name (body : texpr) : bool =
@@ -808,7 +968,7 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
   let rec scan mode vi env (e : texpr) : bool =
     match e.te with
     | TEAssign (n, _, value) ->
-        (src n = name && (mode = Diverged || varying vi env value))
+        (n = name && (mode = Diverged || varying vi env value))
         || scan mode vi env value
     | TEIf (cond, t, el) -> (
         let inner = if varying vi env cond then Diverged else mode in
@@ -837,30 +997,32 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
         in
         go mode es
     | TELet (n, _, value, b) ->
+        let varies = varying vi env value in
         scan mode vi env value
         || scan
              mode
              (* [let g = h]: g is another name for h; the continuation's
                  assignments resolve through it. Without the alias, m := g 0
                  would be read as uniform. *)
-             (alias_def vi n value)
-             (if varying vi env value then StringSet.add (src n) env else env)
+             (alias_def vi env ~varies n value)
+             (if varies then StringSet.add n env else env)
              b
     | TELetRec (n, _, params, fn_body, cont) ->
-        (* Register the helper so calls to it in [cont] resolve; see #565. The
-            body itself is scanned too: it can assign a CAPTURED mutable. Its
-            parameters are unbound there (they are bound at each call, by the
-            [TEApp] arm). *)
+        (* Register the helper so calls to it in [cont] resolve; see #565. Its
+            body runs only where it is called: the [TEApp] arm unfolds it at
+            each call, with the call's control and bindings, so an assignment
+            to a CAPTURED mutable is seen there. An uncalled helper has no
+            effect (a helper value can only be called, never stored). *)
         let vi' = add_def vi env n params fn_body in
-        scan mode vi' env fn_body || scan mode vi' env cont
+        scan mode vi' env cont
     | TELetMut (n, _, value, b) ->
         scan mode vi env value
-        || src n <> name
+        || n <> name
            && scan
                 mode
                 vi
                 (if varying vi env value || assigned_varying vi env n b then
-                   StringSet.add (src n) env
+                   StringSet.add n env
                  else env)
                 b
     | TEApp (f, args) ->
@@ -869,25 +1031,47 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
             the parameters bound to what the arguments denote, as
             [helper_result_varying] does. An unknown function value may write
             it. *)
+        let unfold_call mode def flags bindings =
+          let mode_tag = if mode = Diverged then "d" else "c" in
+          v_query
+            (String.concat
+               "|"
+               ["a"; name; mode_tag; call_key def flags bindings])
+            (fun () ->
+              let defs, opaque = call_scope def bindings in
+              scan
+                mode
+                {vi with defs; opaque}
+                (helper_call_env def flags)
+                def.hd_body)
+        in
         let via_helper =
           match resolve vi f with
-          | Unresolved -> false
+          | Unresolved -> (
+              (* A helper passed to an external function may be called by it,
+                 with any arguments, under any control. *)
+              match helper_name f with
+              | Some n when not (Ids.is_bound n) ->
+                  List.exists
+                    (fun a ->
+                      match arg_binding vi a with
+                      | Bound def ->
+                          unfold_call
+                            Diverged
+                            def
+                            (List.map (fun _ -> true) def.hd_params)
+                            []
+                      | Opaque -> true
+                      | Unbound -> false)
+                    args
+              | _ -> false)
           | Unknown -> true
           | Helper def ->
-              let flags = List.map (varying vi env) args in
-              let bindings = List.map (arg_binding vi) args in
-              let mode_tag = if mode = Diverged then "d" else "c" in
-              v_query
-                (String.concat
-                   "|"
-                   ["a"; name; mode_tag; call_key def flags bindings])
-                (fun () ->
-                  let defs, opaque = call_scope def bindings in
-                  scan
-                    mode
-                    {vi with defs; opaque}
-                    (helper_call_env def flags)
-                    def.hd_body)
+              unfold_call
+                mode
+                def
+                (List.map (varying vi env) args)
+                (List.map (arg_binding vi) args)
         in
         via_helper || List.exists (scan mode vi env) (sub_exprs e)
     | _ -> List.exists (scan mode vi env) (sub_exprs e)
@@ -913,10 +1097,11 @@ and has_varying_return_with vi (env : StringSet.t) (e : texpr) : bool =
         | None -> false)
   | TESeq es -> List.exists (has_varying_return_with vi env) es
   | TELet (name, _, v, b) | TELetMut (name, _, v, b) ->
-      let env' =
-        if varying vi env v then StringSet.add (src name) env else env
+      let varies = varying vi env v in
+      let env' = if varies then StringSet.add name env else env in
+      let vi' =
+        match e.te with TELet _ -> alias_def vi env ~varies name v | _ -> vi
       in
-      let vi' = match e.te with TELet _ -> alias_def vi name v | _ -> vi in
       has_varying_return_with vi env v || has_varying_return_with vi' env' b
   | TEMatch (scrut, cases) ->
       if varying vi env scrut then
@@ -1013,7 +1198,8 @@ and body_sync ~stack ~helpers vi (te : texpr) : sync_kind option =
       let vi' = add_def vi StringSet.empty n params fn_body in
       first_some (walk vi' fn_body) (fun () -> walk vi' cont)
   | TELet (n, _, value, b) ->
-      first_some (walk vi value) (fun () -> walk (alias_def vi n value) b)
+      first_some (walk vi value) (fun () ->
+          walk (alias_def vi StringSet.empty ~varies:false n value) b)
   | _ -> first (sub_exprs te)
 
 and first_some a b = match a with Some _ -> a | None -> b ()
@@ -1120,12 +1306,18 @@ let rec check ctx (te : texpr) : Sarek_error.error list =
   | TEAssign (_, _, e) -> check ctx e
   | TELet (name, _, value, body) ->
       let value_errors = check ctx value @ selection_errors ctx value in
+      let varies = varying ctx.variance ctx.varying_vars value in
       let ctx' =
-        if varying ctx.variance ctx.varying_vars value then
-          {ctx with varying_vars = StringSet.add (src name) ctx.varying_vars}
+        if varies then
+          {ctx with varying_vars = StringSet.add name ctx.varying_vars}
         else ctx
       in
-      let ctx' = {ctx' with variance = alias_def ctx'.variance name value} in
+      let ctx' =
+        {
+          ctx' with
+          variance = alias_def ctx.variance ctx.varying_vars ~varies name value;
+        }
+      in
       (* [let g = helper]: the alias is as synchronising as the helper. *)
       let ctx' =
         match
@@ -1146,7 +1338,7 @@ let rec check ctx (te : texpr) : Sarek_error.error list =
       in
       let ctx' =
         if is_varying then
-          {ctx with varying_vars = StringSet.add (src name) ctx.varying_vars}
+          {ctx with varying_vars = StringSet.add name ctx.varying_vars}
         else ctx
       in
       value_errors @ check ctx' body
@@ -1378,16 +1570,36 @@ let rec has_sync_point (te : texpr) : bool =
       true
   | _ -> List.exists has_sync_point (sub_exprs te)
 
+(** The refusal of a kernel whose analysis ran out of budget. *)
+let budget_errors loc =
+  if !budget_exhausted then
+    [
+      Sarek_error.Invalid_kernel
+        ( Printf.sprintf
+            "convergence analysis budget exhausted (%d helper unfoldings or \
+             mutable scans, nesting %d): the kernel cannot be proved \
+             convergent"
+            default_fuel
+            max_depth,
+          loc );
+    ]
+  else []
+
 (** Check an expression as a whole kernel body: the legacy analysis, then the
     strict analysis for synchronisation points, both on the same renamed tree.
 *)
 let check_toplevel_expr (te : texpr) : Sarek_error.error list =
   reset_run () ;
   let te = Ids.rename_expr te in
-  add_strict_sync_errors
-    ~legacy:(check init_ctx te)
-    ~strict:
-      (check {init_ctx with variance = {legacy_variance with strict = true}} te)
+  let errors =
+    add_strict_sync_errors
+      ~legacy:(check init_ctx te)
+      ~strict:
+        (check
+           {init_ctx with variance = {legacy_variance with strict = true}}
+           te)
+  in
+  errors @ budget_errors te.te_loc
 
 (** Check a kernel for convergence safety *)
 let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
@@ -1448,6 +1660,7 @@ let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
          then check_kernel_with strict_ctx kernel
          else [])
   in
+  let all_errors = all_errors @ budget_errors kernel.tkern_loc in
   if all_errors = [] then Ok () else Error all_errors
 
 (** Check if a kernel uses any barriers (explicit or implicit). Used for

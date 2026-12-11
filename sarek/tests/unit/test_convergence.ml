@@ -1127,18 +1127,32 @@ let permutation_kernel n guarded =
        (if_ (gt (call "f" (List.map helper_ref hs)) (int 0)) guarded))
 
 (* Fail closed: a kernel whose distinct unfoldings exceed the fuel (8! = 40 320
-   keys) reads the call as thread-dependent and is refused, in bounded time. A
+   keys) is refused as a whole, in bounded time. A
    smaller one (5! = 120 keys) is analysed fully and accepted. *)
+let budget_refused msg e =
+  let is_budget = function
+    | Sarek_error.Invalid_kernel (m, _) ->
+        String.length m >= 35
+        && String.sub m 0 35 = "convergence analysis budget exhaust"
+    | _ -> false
+  in
+  let errors = check_all e in
+  if not (List.exists is_budget errors) then
+    Alcotest.failf
+      "%s: expected the budget refusal, got [%s]"
+      msg
+      (String.concat "; " (List.map Sarek_error.error_to_string errors))
+
 let test_unfolding_fuel_fails_closed () =
   let t0 = Sys.time () in
-  barrier_refused "fuel exhausted" (permutation_kernel 8 barrier_call) ;
+  budget_refused "fuel exhausted" (permutation_kernel 8 barrier_call) ;
   accepted "fuel not exhausted" (permutation_kernel 5 barrier_call) ;
   let dt = Sys.time () -. t0 in
   if dt > 20.0 then Alcotest.failf "fuel exhaustion cost: %.1fs" dt
 
 (** {2 Unique helper identities (#582, #636)}
 
-    Helpers are resolved on their definition, never on a name: parameters,
+    Helpers are resolved on their definition, not on their name: parameters,
     aliases, shadowing lets and same-named helpers in other scopes cannot hide
     or invent a synchronisation point. Each refused case has an accepted twin.
 *)

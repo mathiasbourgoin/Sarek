@@ -19,6 +19,7 @@
   test_ppx_registry
   test_quote_ir
   test_convergence
+  test_convergence_regressions
   test_scheme
   test_mono
   test_ir_interp
@@ -53,6 +54,7 @@
   test_ppx_registry
   test_quote_ir
   test_convergence
+  test_convergence_regressions
   test_scheme
   test_mono
   test_ir_interp

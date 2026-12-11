@@ -12,11 +12,11 @@
  * pre-pass renames every binder of a typed tree apart, so that every bound
  * name denotes exactly one binder.
  *
- * Scheme: a bound name [x] becomes [x#N], with [N] from a counter. [#] cannot occur in an OCaml identifier, so a renamed name
- * never equals a source name or a free name (an intrinsic, a constructor, an
- * external function), which is left unchanged. [source_name] gives the name
- * back: the variance sets of the analysis are kept on source names, exactly as
- * before the pre-pass, only helper resolution uses the unique names.
+ * Scheme: a bound name [x] becomes [x#N], with [N] from a counter. [#] cannot
+ * occur in an OCaml identifier, so a renamed name never equals a source name or
+ * a free name (an intrinsic, a constructor, an external function), which is
+ * left unchanged. The analysis then works on these names only, so its verdict
+ * does not depend on the source names of binders.
  ******************************************************************************)
 
 open Sarek_typed_ast
@@ -31,9 +31,18 @@ let source_name n =
 (** Was [n] produced by this pre-pass (a bound name)? *)
 let is_bound n = String.contains n '#'
 
+(** The separator of renamed names: ["#"], except inside a call with [?sep] (a
+    test renames with ["_"] to obtain ordinary source names). *)
+let separator = ref "#"
+
 let fresh n =
   incr counter ;
-  Printf.sprintf "%s#%d" (source_name n) !counter
+  Printf.sprintf "%s%s%d" (source_name n) !separator !counter
+
+let with_separator sep f =
+  let saved = !separator in
+  separator := sep ;
+  Fun.protect ~finally:(fun () -> separator := saved) f
 
 let bind env n =
   let n' = fresh n in
@@ -129,11 +138,13 @@ let rec expr env (e : texpr) : texpr =
   {e with te}
 
 (** A whole expression, every free name kept. *)
-let rename_expr (e : texpr) : texpr = expr SMap.empty e
+let rename_expr ?(sep = "#") (e : texpr) : texpr =
+  with_separator sep (fun () -> expr SMap.empty e)
 
 (** A kernel: the module items in order (an item sees the earlier ones), then
     the parameters and the body. *)
-let rename_kernel (k : tkernel) : tkernel =
+let rename_kernel ?(sep = "#") (k : tkernel) : tkernel =
+  with_separator sep @@ fun () ->
   let env, items =
     List.fold_left_map
       (fun env (item : tmodule_item) ->
