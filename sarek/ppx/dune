@@ -31,6 +31,7 @@
   Sarek_ast
   Sarek_typed_ast
   Sarek_typer
+  Sarek_helper_ids
   Sarek_convergence
   Sarek_launch_bounds
   Sarek_lower_ir

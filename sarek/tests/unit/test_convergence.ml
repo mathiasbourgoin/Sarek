@@ -797,7 +797,646 @@ let test_strict_barrier_helper_in_mut () =
              "k"
              [tparam "g" 4]
              (seq [assign (call "g" [int 0])])
-             (seq [call "k" [helper_ref "uniform"]; guarded_barrier]))))
+             (seq [call "k" [helper_ref "uniform"]; guarded_barrier])))) ;
+  (* Issue #582: [f f = m := f 0] — the parameter [f] shadows the helper [f]
+     being unfolded, so [f 0] is the argument's helper, not the helper itself
+     (the recursion guard must not drop the call). *)
+  let shadowing_call arg =
+    let_m
+      (let_rec
+         "h"
+         [tparam "x" 3]
+         tid_x
+         (let_rec
+            "u"
+            [tparam "x" 3]
+            (int 0)
+            (let_rec
+               "f"
+               [tparam "f" 4]
+               (seq [assign (call "f" [int 0])])
+               (seq [call "f" [arg]; guarded_barrier]))))
+  in
+  barrier_refused
+    "param shadowing its helper, thread-dependent helper argument"
+    (shadowing_call (helper_ref "h")) ;
+  accepted
+    "param shadowing its helper, uniform helper argument"
+    (shadowing_call (helper_ref "u")) ;
+  accepted
+    "param shadowing its helper, non-helper argument"
+    (shadowing_call (int 1))
+
+(* Issue #582, sync-error path: a thread-dependent helper passed as an
+   argument, and a parameter shadowing the helper being re-checked. *)
+let test_strict_barrier_helper_argument_sync () =
+  let helper_defs cont =
+    let_rec
+      "h"
+      [tparam "x" 3]
+      tid_x
+      (let_rec
+         "u"
+         [tparam "x" 3]
+         (int 0)
+         (let_rec
+            "g"
+            [tparam "n" 4]
+            (if_ (gt (var "n") (int 16)) barrier_call)
+            cont))
+  in
+  (* f g = if g 0 > 16 then barrier, applied to a helper *)
+  let gate_on_argument arg =
+    helper_defs
+      (let_rec
+         "f"
+         [tparam "g2" 5]
+         (if_ (gt (call "g2" [int 0]) (int 16)) barrier_call)
+         (call "f" [arg]))
+  in
+  barrier_refused
+    "barrier gated on a thread-dependent helper argument"
+    (gate_on_argument (helper_ref "h")) ;
+  accepted
+    "barrier gated on a uniform helper argument"
+    (gate_on_argument (helper_ref "u")) ;
+  (* f f n = f n: the parameter f is the helper g, not f itself *)
+  let shadowed_call_stack n =
+    helper_defs
+      (let_rec
+         "f"
+         [tparam "f" 5; tparam "n" 6]
+         (call "f" [var "n"])
+         (call "f" [helper_ref "g"; n]))
+  in
+  barrier_refused
+    "shadowing parameter, thread-dependent argument"
+    (shadowed_call_stack tid_x) ;
+  accepted "shadowing parameter, uniform argument" (shadowed_call_stack (int 0)) ;
+  (* result position: f f = f 0; if f h > 0 then barrier *)
+  let result_position arg =
+    helper_defs
+      (let_rec
+         "f"
+         [tparam "f" 5]
+         (call "f" [int 0])
+         (if_ (gt (call "f" [arg]) (int 0)) barrier_call))
+  in
+  barrier_refused
+    "result position, thread-dependent helper argument"
+    (result_position (helper_ref "h")) ;
+  accepted
+    "result position, uniform helper argument"
+    (result_position (helper_ref "u"))
+
+(* Regression guard (it also passes on the parent: the name-keyed guard unfolds
+   this too). The recursion guard must still unfold a body a second time when
+   it is reached under other parameter bindings: f k n = if n > 0 then k 0 else
+   (let s = f in s h 1); f u 0 equals h 0, which is thread-dependent. *)
+let test_strict_barrier_second_unfolding () =
+  let kernel inner_arg =
+    let_rec
+      "h"
+      [tparam "x" 3]
+      tid_x
+      (let_rec
+         "u"
+         [tparam "x" 3]
+         (int 0)
+         (let_rec
+            "f"
+            [tparam "k" 4; tparam "n" 5]
+            (mk_texpr
+               (TEIf
+                  ( gt (var "n") (int 0),
+                    call "k" [int 0],
+                    Some
+                      (mk_texpr
+                         (TELet
+                            ( "s",
+                              6,
+                              helper_ref "f",
+                              call "s" [helper_ref inner_arg; int 1] ))
+                         typ_int32) ))
+               typ_int32)
+            (if_ (gt (call "f" [helper_ref "u"; int 0]) (int 0)) barrier_call)))
+  in
+  barrier_refused "second unfolding under other bindings" (kernel "h") ;
+  accepted "second unfolding, uniform bindings" (kernel "u")
+
+(* Termination of the unfolding guard on self and parameter recursion. *)
+let test_unfolding_terminates () =
+  let wrap params body cont =
+    let_rec "h" [tparam "x" 3] tid_x (let_rec "f" params body cont)
+  in
+  ignore
+    (check_all (wrap [tparam "n" 4] (call "f" [var "n"]) (call "f" [tid_x]))) ;
+  ignore
+    (check_all
+       (wrap
+          [tparam "k" 4; tparam "x" 5]
+          (call "k" [helper_ref "k"; var "x"])
+          (if_ (gt (call "f" [helper_ref "f"; tid_x]) (int 0)) barrier_call))) ;
+  ignore
+    (check_all
+       (wrap
+          [tparam "a" 4; tparam "b" 5]
+          (call "b" [helper_ref "a"; helper_ref "f"])
+          (if_
+             (gt (call "f" [helper_ref "f"; helper_ref "h"]) (int 0))
+             barrier_call)))
+
+(* Guard-regression counterexample: the same unfolding (body and argument
+   bodies) is reached under ANOTHER NAME (the alias s of f), where the argument
+   n varies: f w 0 -> w tid_x -> f w tid_x writes m per thread. A guard keyed
+   only on the unfolding would stop at the alias and accept. *)
+let test_strict_barrier_alias_reentry () =
+  let m_assign = mk_texpr (TEAssign ("m", 5, int 1)) typ_unit in
+  let kernel =
+    mk_texpr
+      (TELetMut
+         ( "m",
+           5,
+           int 0,
+           let_rec
+             "f"
+             [tparam "k" 4; tparam "n" 5]
+             (mk_texpr
+                (TEIf (gt (var "n") (int 0), m_assign, Some (call "k" [tid_x])))
+                typ_unit)
+             (let_rec
+                "w"
+                [tparam "n" 6]
+                (mk_texpr
+                   (TELet
+                      ( "s",
+                        7,
+                        helper_ref "f",
+                        call "s" [helper_ref "w"; var "n"] ))
+                   typ_int32)
+                (seq
+                   [
+                     call "f" [helper_ref "w"; int 0];
+                     if_ (gt (var "m") (int 0)) barrier_call;
+                   ])) ))
+      typ_unit
+  in
+  barrier_refused "same unfolding reached under another name" kernel
+
+(* Cost probe: f a0..a4 = a0 0; f (rotated a); f (a1 a0 a2 a3 a4). The guard
+   keys are finite, but a stack walks every simple path through them; the memo
+   per key keeps this fast. *)
+let test_unfolding_cost_bounded () =
+  let n = 5 in
+  let names = List.init n (fun i -> "a" ^ string_of_int i) in
+  let params = List.mapi (fun i nm -> tparam nm (10 + i)) names in
+  let refs = List.map helper_ref names in
+  let rotated = List.tl refs @ [List.hd refs] in
+  let swapped =
+    match refs with a0 :: a1 :: rest -> a1 :: a0 :: rest | l -> l
+  in
+  let body =
+    seq [call (List.hd names) [int 0]; call "f" rotated; call "f" swapped]
+  in
+  let hs = List.init n (fun i -> "h" ^ string_of_int i) in
+  let kernel =
+    List.fold_right
+      (fun (i, h) cont -> let_rec h [tparam "x" 3] (int i) cont)
+      (List.mapi (fun i h -> (i, h)) hs)
+      (let_rec
+         "f"
+         params
+         body
+         (if_ (gt (call "f" (List.map helper_ref hs)) (int 0)) barrier_call))
+  in
+  let t0 = Sys.time () in
+  ignore (check_all kernel) ;
+  let dt = Sys.time () -. t0 in
+  if dt > 20.0 then Alcotest.failf "unfolding guard cost: %.1fs" dt
+
+(* #636: a synchronising helper passed through a parameter must be seen in
+   diverged flow, whatever made the flow diverged. The shadowing helper
+   [f f = f 0] makes the parent read the condition as uniform (so it re-checks
+   [app s tid_x] in converged flow); once the condition is read as varying the
+   call must still be refused. *)
+let sync_through_param_kernel ~via_mut ~uniform_cond ~arg =
+  let defs cont =
+    let_rec
+      "s"
+      [tparam "x" 3]
+      (if_ (gt (var "x") (int 0)) barrier_call)
+      (let_rec
+         "app"
+         [tparam "g" 4; tparam "x" 5]
+         (call "g" [var "x"])
+         (let_rec
+            "h"
+            [tparam "x" 6]
+            tid_x
+            (let_rec
+               "u"
+               [tparam "x" 6]
+               (int 0)
+               (let_rec "f" [tparam "f" 7] (call "f" [int 0]) cont))))
+  in
+  let cond_arg = helper_ref (if uniform_cond then "u" else "h") in
+  let guarded = call "app" [helper_ref "s"; arg] in
+  defs
+    (if via_mut then
+       mk_texpr
+         (TELetMut
+            ( "m",
+              5,
+              int 0,
+              seq
+                [
+                  mk_texpr (TEAssign ("m", 5, call "f" [cond_arg])) typ_unit;
+                  if_ (gt (var "m") (int 0)) guarded;
+                ] ))
+         typ_unit
+     else if_ (gt (call "f" [cond_arg]) (int 0)) guarded)
+
+let test_sync_helper_through_param_diverged () =
+  List.iter
+    (fun via_mut ->
+      let label = if via_mut then "via mutable" else "in condition" in
+      barrier_refused
+        ("sync helper through a parameter, varying cond, " ^ label)
+        (sync_through_param_kernel ~via_mut ~uniform_cond:false ~arg:tid_x) ;
+      accepted
+        ("sync helper through a parameter, uniform cond and arg, " ^ label)
+        (sync_through_param_kernel ~via_mut ~uniform_cond:true ~arg:(int 0)))
+    [false; true]
+
+(* Fuel. Unfoldings are memoised per key (callee identity, which arguments
+   vary, which helper each function-valued argument denotes), so 12 000
+   identical uniform calls cost one unfolding and are accepted. (PR #633's
+   draft refused this kernel once its budget was spent; that was an artefact
+   of counting calls rather than distinct keys.) *)
+let test_unfolding_memoised_calls () =
+  let kernel eaters arg =
+    let eater =
+      List.init eaters (fun _ -> if_ (gt (call "uu" [int 0]) (int 0)) (int 0))
+    in
+    let_rec
+      "s"
+      [tparam "x" 3]
+      (if_ (gt (var "x") (int 0)) barrier_call)
+      (let_rec
+         "app"
+         [tparam "g" 4; tparam "x" 5]
+         (call "g" [var "x"])
+         (let_rec
+            "uu"
+            [tparam "x" 6]
+            (int 0)
+            (seq
+               (eater
+               @ [
+                   if_
+                     (gt (call "uu" [int 0]) (int 0))
+                     (call "app" [helper_ref "s"; arg]);
+                 ]))))
+  in
+  barrier_refused
+    "12 000 memoised calls, varying argument"
+    (kernel 12_000 tid_x) ;
+  accepted "12 000 memoised calls, uniform argument" (kernel 12_000 (int 0))
+
+(* f a0..a(n-1) = a0 0; f (rotated a); f (a1 a0 a2 ..): the calls reach every
+   permutation of the n helper arguments, n! distinct keys. *)
+let permutation_kernel n guarded =
+  let names = List.init n (fun i -> "a" ^ string_of_int i) in
+  let params = List.mapi (fun i nm -> tparam nm (10 + i)) names in
+  let refs = List.map helper_ref names in
+  let rotated = List.tl refs @ [List.hd refs] in
+  let swapped =
+    match refs with a0 :: a1 :: rest -> a1 :: a0 :: rest | l -> l
+  in
+  let body =
+    seq [call (List.hd names) [int 0]; call "f" rotated; call "f" swapped]
+  in
+  let hs = List.init n (fun i -> "h" ^ string_of_int i) in
+  List.fold_right
+    (fun (i, h) cont -> let_rec h [tparam "x" 3] (int i) cont)
+    (List.mapi (fun i h -> (i, h)) hs)
+    (let_rec
+       "f"
+       params
+       body
+       (if_ (gt (call "f" (List.map helper_ref hs)) (int 0)) guarded))
+
+(* Fail closed: a kernel whose distinct unfoldings exceed the fuel (8! = 40 320
+   keys) reads the call as thread-dependent and is refused, in bounded time. A
+   smaller one (5! = 120 keys) is analysed fully and accepted. *)
+let test_unfolding_fuel_fails_closed () =
+  let t0 = Sys.time () in
+  barrier_refused "fuel exhausted" (permutation_kernel 8 barrier_call) ;
+  accepted "fuel not exhausted" (permutation_kernel 5 barrier_call) ;
+  let dt = Sys.time () -. t0 in
+  if dt > 20.0 then Alcotest.failf "fuel exhaustion cost: %.1fs" dt
+
+(** {2 Unique helper identities (#582, #636)}
+
+    Helpers are resolved on their definition, never on a name: parameters,
+    aliases, shadowing lets and same-named helpers in other scopes cannot hide
+    or invent a synchronisation point. Each refused case has an accepted twin.
+*)
+
+(* s: always synchronises; u: uniform result; h: thread-dependent result. *)
+let with_sus cont =
+  let_rec
+    "s"
+    [tparam "x" 3]
+    barrier_call
+    (let_rec "u" [tparam "x" 3] (int 0) (let_rec "h" [tparam "x" 3] tid_x cont))
+
+let varying_if t = if_ (gt tid_x (int 16)) t
+
+let let_ name value body = mk_texpr (TELet (name, 6, value, body)) typ_unit
+
+let test_param_named_like_helper () =
+  (* f h = if h 0 > 0 then barrier: the parameter h is the argument *)
+  let kernel arg =
+    with_sus
+      (let_rec
+         "f"
+         [tparam "h" 4]
+         (if_ (gt (call "h" [int 0]) (int 0)) barrier_call)
+         (call "f" [helper_ref arg]))
+  in
+  barrier_refused "param named h, bound to h" (kernel "h") ;
+  accepted "param named h, bound to u" (kernel "u")
+
+let test_alias_of_helper () =
+  let direct target =
+    with_sus
+      (let_
+         "a"
+         (helper_ref target)
+         (if_ (gt (call "a" [int 0]) (int 0)) barrier_call))
+  in
+  barrier_refused "alias of a thread-dependent helper" (direct "h") ;
+  accepted "alias of a uniform helper" (direct "u") ;
+  (* the alias passed on: f g = if g 0 > 0 then barrier; let a = h in f a *)
+  let passed target =
+    with_sus
+      (let_rec
+         "f"
+         [tparam "g" 4]
+         (if_ (gt (call "g" [int 0]) (int 0)) barrier_call)
+         (let_ "a" (helper_ref target) (call "f" [helper_ref "a"])))
+  in
+  barrier_refused "alias passed to a parameter, thread-dependent" (passed "h") ;
+  accepted "alias passed to a parameter, uniform" (passed "u") ;
+  (* an alias of a synchronising helper called in diverged flow *)
+  barrier_refused
+    "alias of a synchronising helper in diverged flow"
+    (with_sus (let_ "a" (helper_ref "s") (varying_if (call "a" [int 0]))))
+
+let test_helper_through_param_diverged () =
+  (* app g = g 0; if tid > 16 then app s *)
+  let kernel arg =
+    with_sus
+      (let_rec
+         "app"
+         [tparam "g" 4]
+         (call "g" [int 0])
+         (varying_if (call "app" [helper_ref arg])))
+  in
+  barrier_refused "synchronising helper through a parameter" (kernel "s") ;
+  accepted "uniform helper through a parameter" (kernel "u") ;
+  (* two levels: app2 g = app g *)
+  let two_levels arg =
+    with_sus
+      (let_rec
+         "app"
+         [tparam "g" 4]
+         (call "g" [int 0])
+         (let_rec
+            "app2"
+            [tparam "g" 5]
+            (call "app" [helper_ref "g"])
+            (varying_if (call "app2" [helper_ref arg]))))
+  in
+  barrier_refused "through two parameters" (two_levels "s") ;
+  accepted "uniform through two parameters" (two_levels "u")
+
+let test_shadowing_let () =
+  (* let s = u in if tid > 16 then s 0: s no longer names the barrier helper *)
+  accepted
+    "let shadowing a synchronising helper with a uniform one"
+    (with_sus (let_ "s" (helper_ref "u") (varying_if (call "s" [int 0])))) ;
+  barrier_refused
+    "let shadowing a uniform helper with a synchronising one"
+    (with_sus (let_ "u" (helper_ref "s") (varying_if (call "u" [int 0])))) ;
+  accepted
+    "let shadowing a thread-dependent helper with a uniform one"
+    (with_sus
+       (let_
+          "h"
+          (helper_ref "u")
+          (if_ (gt (call "h" [int 0]) (int 0)) barrier_call)))
+
+let test_recursion_through_param () =
+  (* f p n = if n > 16 then barrier else p p 0; f f n *)
+  let kernel n =
+    let_rec
+      "f"
+      [tparam "p" 4; tparam "n" 5]
+      (mk_texpr
+         (TEIf
+            ( gt (var "n") (int 16),
+              barrier_call,
+              Some (call "p" [helper_ref "p"; int 0]) ))
+         typ_unit)
+      (call "f" [helper_ref "f"; n])
+  in
+  barrier_refused "recursion through a parameter, varying" (kernel tid_x) ;
+  accepted "recursion through a parameter, uniform" (kernel (int 0))
+
+let test_same_name_two_scopes () =
+  let inner_shadow outer_body inner_body =
+    let_rec
+      "g"
+      [tparam "x" 3]
+      outer_body
+      (let_rec "g" [tparam "x" 4] inner_body (varying_if (call "g" [int 0])))
+  in
+  accepted
+    "inner uniform g shadows a synchronising g"
+    (inner_shadow barrier_call (int 0)) ;
+  barrier_refused
+    "inner synchronising g shadows a uniform g"
+    (inner_shadow (int 0) barrier_call) ;
+  let siblings first second =
+    seq
+      [
+        let_rec "g" [tparam "x" 3] first (int 0);
+        let_rec "g" [tparam "x" 4] second (varying_if (call "g" [int 0]));
+      ]
+  in
+  accepted
+    "sibling scopes, the called g is uniform"
+    (siblings barrier_call (int 0)) ;
+  barrier_refused
+    "sibling scopes, the called g synchronises"
+    (siblings (int 0) barrier_call)
+
+(* #636: the barrier probes of the issue, and the probe hidden behind a name
+   collision (a parameter named like a uniform helper). *)
+let test_issue_636_probes () =
+  let gated cont =
+    let_rec
+      "g"
+      [tparam "n" 3]
+      (if_ (gt (var "n") (int 16)) barrier_call)
+      (let_rec "u" [tparam "x" 3] (int 0) cont)
+  in
+  (* f g2 x = if x > 16 then g2 0; f g tid *)
+  let probe1 arg x =
+    gated
+      (let_rec
+         "f"
+         [tparam "g2" 4; tparam "x" 5]
+         (if_ (gt (var "x") (int 16)) (call "g2" [int 0]))
+         (call "f" [helper_ref arg; x]))
+  in
+  barrier_refused "probe 1: f g tid" (probe1 "g" tid_x) ;
+  accepted "probe 1: f g 0" (probe1 "g" (int 0)) ;
+  accepted "probe 1: f u tid" (probe1 "u" tid_x) ;
+  (* f g2 = if tid > 16 then g2 0; f g *)
+  let probe2 arg =
+    gated
+      (let_rec
+         "f"
+         [tparam "g2" 4]
+         (varying_if (call "g2" [int 0]))
+         (call "f" [helper_ref arg]))
+  in
+  barrier_refused "probe 2: f g" (probe2 "g") ;
+  accepted "probe 2: f u" (probe2 "u") ;
+  (* the parameter is named u, like the uniform helper: f u = if tid > 16 then
+     u 0, applied to g *)
+  let collision arg =
+    gated
+      (let_rec
+         "f"
+         [tparam "u" 4]
+         (varying_if (call "u" [int 0]))
+         (call "f" [helper_ref arg]))
+  in
+  barrier_refused "probe behind a name collision: f g" (collision "g") ;
+  accepted "probe behind a name collision: f u" (collision "u")
+
+(* #636 false positive: a parameter named g shadows the synchronising helper
+   g; bound to the uniform helper u it does not synchronise. *)
+let test_issue_636_false_positive () =
+  let kernel arg =
+    let_rec
+      "g"
+      [tparam "x" 3]
+      barrier_call
+      (let_rec
+         "u"
+         [tparam "x" 3]
+         (int 0)
+         (let_rec
+            "f"
+            [tparam "g" 4]
+            (varying_if (call "g" [int 0]))
+            (call "f" [helper_ref arg])))
+  in
+  accepted "parameter g bound to u" (kernel "u") ;
+  barrier_refused "parameter g bound to g" (kernel "g")
+
+(* Variance that flows round a cycle through parameters: a p n = p a n + tid,
+   b p n = p b n. Computing a b first reads b a while a b is in progress; the
+   provisional answer for b a must not be kept, b a is thread-dependent. *)
+let test_cycle_through_params () =
+  let add a b = mk_texpr (TEBinop (Sarek_ast.Add, a, b)) typ_int32 in
+  let kernel =
+    let_rec
+      "a"
+      [tparam "p" 3; tparam "n" 4]
+      (add (call "p" [helper_ref "a"; var "n"]) tid_x)
+      (let_rec
+         "b"
+         [tparam "p" 5; tparam "n" 6]
+         (call "p" [helper_ref "b"; var "n"])
+         (seq
+            [
+              if_ (gt (call "a" [helper_ref "b"; int 0]) (int 0)) (int 0);
+              if_ (gt (call "b" [helper_ref "a"; int 0]) (int 0)) barrier_call;
+            ]))
+  in
+  barrier_refused "variance round a cycle of parameters" kernel
+
+let timed name limit f =
+  let t0 = Sys.time () in
+  f () ;
+  let dt = Sys.time () -. t0 in
+  if dt > limit then Alcotest.failf "%s: %.1fs" name dt
+
+let test_cost_long_chain () =
+  (* c0 x = c1 x; ...; c299 x = leaf *)
+  let n = 300 in
+  let kernel leaf =
+    let rec build i =
+      if i < 0 then if_ (gt (call "c0" [int 0]) (int 0)) barrier_call
+      else
+        let body =
+          if i = n - 1 then leaf
+          else call ("c" ^ string_of_int (i + 1)) [var "x"]
+        in
+        let_rec ("c" ^ string_of_int i) [tparam "x" 3] body (build (i - 1))
+    in
+    build (n - 1)
+  in
+  timed "long chain" 10.0 (fun () ->
+      barrier_refused "long chain, thread-dependent leaf" (kernel tid_x) ;
+      accepted "long chain, uniform leaf" (kernel (int 0)))
+
+let test_cost_diamond () =
+  (* d_i x = d_(i+1) x + d_(i+1) x, 40 levels: 2^40 paths, 40 keys *)
+  let n = 40 in
+  let add a b = mk_texpr (TEBinop (Sarek_ast.Add, a, b)) typ_int32 in
+  let kernel leaf =
+    let rec build i =
+      if i < 0 then if_ (gt (call "d0" [int 0]) (int 0)) barrier_call
+      else
+        let next = "d" ^ string_of_int (i + 1) in
+        let body =
+          if i = n - 1 then leaf
+          else add (call next [var "x"]) (call next [var "x"])
+        in
+        let_rec ("d" ^ string_of_int i) [tparam "x" 3] body (build (i - 1))
+    in
+    build (n - 1)
+  in
+  timed "diamond" 10.0 (fun () ->
+      barrier_refused "diamond, thread-dependent leaf" (kernel tid_x) ;
+      accepted "diamond, uniform leaf" (kernel (int 0)))
+
+let test_cost_deep_nesting () =
+  (* n x = (let n0 x = (... let n39 x = leaf in n39 x ...) in n0 x) *)
+  let depth = 40 in
+  let kernel leaf =
+    let rec body i =
+      if i = depth then leaf
+      else
+        let name = "n" ^ string_of_int i in
+        let_rec name [tparam "x" 3] (body (i + 1)) (call name [var "x"])
+    in
+    let_rec
+      "n"
+      [tparam "x" 3]
+      (body 0)
+      (if_ (gt (call "n" [int 0]) (int 0)) barrier_call)
+  in
+  timed "deep nesting" 10.0 (fun () ->
+      barrier_refused "deep nesting, thread-dependent leaf" (kernel tid_x) ;
+      accepted "deep nesting, uniform leaf" (kernel (int 0)))
 
 let test_same_defs_nested_helpers_linear () =
   (* Comparing two helper scopes also compares each helper's definition scope.
@@ -1601,6 +2240,71 @@ let () =
             "a shuffle kernel is a barrier kernel"
             `Quick
             test_shuffle_makes_barrier_kernel;
+        ] );
+      ( "unique_identities",
+        [
+          test_case
+            "parameter named like a helper"
+            `Quick
+            test_param_named_like_helper;
+          test_case "alias of a helper" `Quick test_alias_of_helper;
+          test_case
+            "helper through a parameter in diverged flow"
+            `Quick
+            test_helper_through_param_diverged;
+          test_case "shadowing let" `Quick test_shadowing_let;
+          test_case
+            "recursion through a parameter"
+            `Quick
+            test_recursion_through_param;
+          test_case
+            "same helper name in two scopes"
+            `Quick
+            test_same_name_two_scopes;
+          test_case "#636 probes" `Quick test_issue_636_probes;
+          test_case "#636 false positive" `Quick test_issue_636_false_positive;
+          test_case
+            "variance round a cycle of parameters"
+            `Quick
+            test_cycle_through_params;
+          test_case "cost: long chain" `Quick test_cost_long_chain;
+          test_case "cost: diamond fan-out" `Quick test_cost_diamond;
+          test_case "cost: deep nesting" `Quick test_cost_deep_nesting;
+        ] );
+      ( "helper_argument_sync",
+        [
+          test_case
+            "helper argument and shadowed call stack"
+            `Quick
+            test_strict_barrier_helper_argument_sync;
+          test_case
+            "same unfolding reached under another name"
+            `Quick
+            test_strict_barrier_alias_reentry;
+          test_case
+            "sync helper through a parameter in diverged flow"
+            `Quick
+            test_sync_helper_through_param_diverged;
+          test_case
+            "memoised calls do not spend fuel"
+            `Quick
+            test_unfolding_memoised_calls;
+          test_case
+            "fuel exhaustion fails closed"
+            `Quick
+            test_unfolding_fuel_fails_closed;
+          test_case
+            "unfolding cost is bounded"
+            `Quick
+            test_unfolding_cost_bounded;
+          test_case
+            "second unfolding under other bindings (regression guard)"
+            `Quick
+            test_strict_barrier_second_unfolding;
+          test_case
+            "unfolding guard terminates"
+            `Quick
+            test_unfolding_terminates;
         ] );
       ( "same_defs",
         [

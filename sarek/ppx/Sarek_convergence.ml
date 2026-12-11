@@ -26,11 +26,17 @@
  * [varying_vars]; the strict pass also follows helper parameters, helper
  * results and mutables assigned in divergence (section 3); array variance is not
  * tracked yet.
+ *
+ * Helper identities (#582, #636): the tree is first renamed so that every
+ * binder has a unique name (Sarek_helper_ids). Helpers are then resolved,
+ * guarded and memoised on their definition identity and on what their
+ * arguments denote, never on a source name; variance sets keep source names.
  ******************************************************************************)
 
 open Sarek_typed_ast
 open Sarek_env
 module StringSet = Set.Make (String)
+module Ids = Sarek_helper_ids
 
 (** Execution mode for convergence analysis *)
 type exec_mode =
@@ -45,17 +51,35 @@ type sync_kind =
 
 (** A helper function in scope: what a call to it can be analysed against. *)
 type helper_def = {
-  hd_self : string;  (** the name it was defined under *)
+  hd_uid : int;
+      (** The identity of this definition in this scope. Guards, memos and
+          lookups are keyed on it, never on a name: the same definition
+          re-walked in another unfolding of its enclosing helper can capture
+          another environment, and is then another identity. *)
+  hd_self : string;  (** the (unique, see {!Sarek_helper_ids}) defined name *)
   hd_params : string list;
   hd_body : texpr;
   hd_defs : (string * helper_def) list;
       (** The helpers in scope at its definition (itself excluded): a call
           resolves names lexically, as the generated code does, not in the
           caller's scope. *)
+  hd_opaque : StringSet.t;
+      (** The names in scope at its definition bound to a function value that
+          resolves to no single helper. *)
   hd_captured : StringSet.t;
       (** Thread-varying variables a nested helper captures from its definition
           site; empty for a module-level function. *)
 }
+
+(** What a function-valued name or argument denotes (strict analysis). *)
+type binding =
+  | Bound of helper_def  (** exactly this helper *)
+  | Opaque
+      (** a function value that resolves to no single helper: a call to it is
+          analysed as the most conservative case *)
+  | Unbound
+      (** not a function the analysis tracks: a scalar, a free (external) name,
+          or a parameter of a helper checked at its definition *)
 
 (** How variance is computed. The [legacy] analysis is the first, cheap pass.
     The [strict] analysis is applied to every synchronisation point (warp
@@ -67,76 +91,44 @@ type helper_def = {
 type variance = {
   strict : bool;
   defs : (string * helper_def) list;  (** helpers in scope, innermost first *)
-  visiting : string list;  (** helpers being unfolded: recursion guard *)
+  opaque : StringSet.t;
+      (** names bound to a function value that resolves to no single helper *)
 }
 
-let legacy_variance = {strict = false; defs = []; visiting = []}
+let legacy_variance = {strict = false; defs = []; opaque = StringSet.empty}
+
+(** Variance sets are kept on SOURCE names, as before the renaming pre-pass:
+    only helper resolution uses the unique names. *)
+let src = Ids.source_name
 
 (** Memo of [assigned_varying], per mutable name: the scan of an inner [let mut]
     body is repeated by every enclosing [let mut], which is exponential in their
     nesting. An entry is valid for one body (physical equality), one variance
-    environment and one set of visible helpers. Cleared at each kernel check. *)
+    environment and one set of visible helpers. An entry computed during a
+    helper fixpoint read provisional answers: [ae_epoch] is the {!epoch} it was
+    computed in ([-1] outside a fixpoint), and it is valid only while no answer
+    has changed since. Cleared at each kernel check. *)
 type assigned_entry = {
   ae_body : texpr;
   ae_env : StringSet.t;
   ae_vi : variance;
   ae_result : bool;
+  ae_epoch : int;
+  ae_reads : string list;
+      (** the provisional answers it read, re-read by every reuse *)
 }
+
+(** Bumped whenever a provisional helper answer changes (see {!v_query}). *)
+let epoch = ref 0
 
 let assigned_memo : (string, assigned_entry list) Hashtbl.t = Hashtbl.create 64
 
-(** Memo for [same_defs], keyed by the physical pair of [helper_def] records.
-    Comparing two scopes recursively also compares each helper's own definition
-    scope ([hd_defs]), so the same nested helper is reached both through the
-    head and through the tail of the enclosing list: without memoisation the
-    work doubles per nesting level (exponential in the depth of helper
-    definitions). Within one walk the records are the same pointers, so the
-    physical key collapses those repeats. Cleared at each kernel check together
-    with [assigned_memo]. *)
-module Def_pair = struct
-  type t = helper_def * helper_def
-
-  let equal (a1, b1) (a2, b2) = a1 == a2 && b1 == b2
-
-  let hash (a, b) = Hashtbl.hash (a.hd_self, b.hd_self)
-end
-
-module Def_pair_tbl = Hashtbl.Make (Def_pair)
-
-let same_defs_memo : bool Def_pair_tbl.t = Def_pair_tbl.create 64
-
-(** Equivalence of two helper scopes. A fresh re-registration of the SAME
-    [TELetRec] nodes (the mutable scan re-walks the same body for every
-    enclosing [let mut]) rebuilds [defs] as a physically new list, so the memo
-    cannot compare it with [==] or every re-walk misses. Nodes of the same walk
-    are the same pointers, so helper BODIES are compared physically; names,
-    parameters and captured environments decide the rest. [hd_defs] is compared
-    recursively — it is itself rebuilt fresh on every registration. *)
+(** Equivalence of two helper scopes. Every [helper_def] is interned (see
+    {!intern_def}), so two scopes are the same exactly when they bind the same
+    names to the same identities, in the same order. *)
 let same_defs a b =
-  let rec list_eq a b =
-    a == b
-    ||
-    match (a, b) with
-    | [], [] -> true
-    | (n1, d1) :: t1, (n2, d2) :: t2 -> n1 = n2 && def_eq d1 d2 && list_eq t1 t2
-    | _ -> false
-  and def_eq d1 d2 =
-    d1 == d2
-    ||
-    match Def_pair_tbl.find_opt same_defs_memo (d1, d2) with
-    | Some result -> result
-    | None ->
-        let result =
-          d1.hd_self = d2.hd_self
-          && d1.hd_params = d2.hd_params
-          && d1.hd_body == d2.hd_body
-          && StringSet.equal d1.hd_captured d2.hd_captured
-          && list_eq d1.hd_defs d2.hd_defs
-        in
-        Def_pair_tbl.replace same_defs_memo (d1, d2) result ;
-        result
-  in
-  list_eq a b
+  a == b
+  || List.equal (fun (n1, d1) (n2, d2) -> n1 = n2 && d1.hd_uid = d2.hd_uid) a b
 
 let find_assigned vi env name body =
   List.find_opt
@@ -144,9 +136,199 @@ let find_assigned vi env name body =
       e.ae_body == body
       && StringSet.equal e.ae_env env
       && same_defs e.ae_vi.defs vi.defs
-      && e.ae_vi.visiting = vi.visiting
-      && e.ae_vi.strict = vi.strict)
+      && StringSet.equal e.ae_vi.opaque vi.opaque
+      && e.ae_vi.strict = vi.strict
+      && (e.ae_epoch < 0 || e.ae_epoch = !epoch))
     (Option.value ~default:[] (Hashtbl.find_opt assigned_memo name))
+
+(** Interned definitions (see {!intern_def}). *)
+let def_table : (string, helper_def list) Hashtbl.t = Hashtbl.create 64
+
+let last_uid = ref 0
+
+(** The (unique) names occurring in a helper body, per defined name. *)
+let body_names : (string, StringSet.t) Hashtbl.t = Hashtbl.create 64
+
+(** {2 Unfolding: memo, recursion guard, fuel}
+
+    A helper call is unfolded once per KEY: the callee's identity and the
+    abstraction of its arguments (which ones vary, which helper each
+    function-valued one denotes). Every input of the unfolding is in the key, so
+    two occurrences of a key are the same equation.
+
+    Variance answers (a helper result, a write to a mutable through a call) are
+    the least fixpoint of these equations, computed by {!v_query}: a key read
+    while it is being computed (recursion, through a parameter or not) gives its
+    current provisional answer, and every key that read an answer is computed
+    again when that answer changes. Only the answers of a completed fixpoint are
+    final.
+
+    Synchronisation answers ({!call_reaches_sync}) and re-checks
+    ({!check_helper_call}) are only used to refuse: a key met again on the stack
+    reads "nothing" there, and the occurrence below it reports what the
+    recursive one would (same body, same bindings), so every result is cached.
+
+    Unfoldings are counted. When [fuel] runs out, or the nesting exceeds
+    [max_depth], the answer is the conservative one (thread-dependent,
+    synchronising, refused), never "no effect". *)
+
+let default_fuel = 20_000
+
+(** Unfoldings nested deeper than this are answered conservatively too. *)
+let max_depth = 1_000
+
+let fuel = ref default_fuel
+
+(** Variance fixpoint state: answers (final or provisional), the keys of the
+    fixpoint in progress with how to compute them, who read each provisional
+    answer, the key being computed and the keys to compute again. *)
+let v_value : (string, bool) Hashtbl.t = Hashtbl.create 64
+
+let v_final : (string, unit) Hashtbl.t = Hashtbl.create 64
+
+let v_thunk : (string, unit -> bool) Hashtbl.t = Hashtbl.create 64
+
+let v_readers : (string, string list) Hashtbl.t = Hashtbl.create 64
+
+let v_current : string option ref = ref None
+
+let v_worklist : string Queue.t = Queue.create ()
+
+let v_depth = ref 0
+
+(** The provisional answers read since the last mark (see {!assigned_varying}).
+*)
+let v_reads : string list ref = ref []
+
+let v_solving = ref false
+
+(** Set when fuel ran out: every later variance answer is "thread-dependent". *)
+let v_exhausted = ref false
+
+let reach_memo : (string, sync_kind option) Hashtbl.t = Hashtbl.create 64
+
+let check_memo : (string, Sarek_error.error list) Hashtbl.t = Hashtbl.create 64
+
+(** Reset every per-kernel table and the fuel. *)
+let reset_run () =
+  Hashtbl.reset assigned_memo ;
+  Hashtbl.reset def_table ;
+  Hashtbl.reset body_names ;
+  Hashtbl.reset v_value ;
+  Hashtbl.reset v_final ;
+  Hashtbl.reset v_thunk ;
+  Hashtbl.reset v_readers ;
+  Queue.clear v_worklist ;
+  v_current := None ;
+  v_reads := [] ;
+  v_depth := 0 ;
+  v_solving := false ;
+  v_exhausted := false ;
+  Hashtbl.reset reach_memo ;
+  Hashtbl.reset check_memo ;
+  fuel := default_fuel
+
+(** The key being computed reads the provisional answer of [key]: it is computed
+    again if that answer changes. *)
+let v_note_read key =
+  if not (Hashtbl.mem v_final key) then begin
+    v_reads := key :: !v_reads ;
+    Option.iter
+      (fun r ->
+        let readers =
+          Option.value ~default:[] (Hashtbl.find_opt v_readers key)
+        in
+        if not (List.mem r readers) then
+          Hashtbl.replace v_readers key (r :: readers))
+      !v_current
+  end
+
+let out_of_fuel () = !fuel <= 0 || !v_depth >= max_depth
+
+(** Compute [key] again with its stored thunk; on a change, schedule its
+    readers. *)
+let v_eval key =
+  match Hashtbl.find_opt v_thunk key with
+  | None -> ()
+  | Some _ when Hashtbl.find v_value key -> () (* final once true *)
+  | Some _ when out_of_fuel () ->
+      v_exhausted := true ;
+      incr epoch
+  | Some thunk ->
+      decr fuel ;
+      incr v_depth ;
+      let reader = !v_current in
+      v_current := Some key ;
+      let result = thunk () in
+      v_current := reader ;
+      decr v_depth ;
+      if result && not (Hashtbl.find v_value key) then begin
+        Hashtbl.replace v_value key true ;
+        incr epoch ;
+        List.iter
+          (fun r -> Queue.add r v_worklist)
+          (Option.value ~default:[] (Hashtbl.find_opt v_readers key))
+      end
+
+(** The variance answer for [key], computed by [thunk] (see the section header).
+    The outermost query runs the fixpoint to completion and makes its answers
+    final; an inner query may return a provisional answer, and its reader is
+    then computed again if that answer changes. *)
+let v_query key (thunk : unit -> bool) : bool =
+  if !v_exhausted then true
+  else if Hashtbl.mem v_final key then Hashtbl.find v_value key
+  else begin
+    let root = not !v_solving in
+    v_solving := true ;
+    v_note_read key ;
+    if not (Hashtbl.mem v_thunk key) then begin
+      Hashtbl.replace v_value key false ;
+      Hashtbl.replace v_thunk key thunk ;
+      v_eval key
+    end ;
+    if root then begin
+      while (not (Queue.is_empty v_worklist)) && not !v_exhausted do
+        v_eval (Queue.pop v_worklist)
+      done ;
+      Queue.clear v_worklist ;
+      Hashtbl.iter
+        (fun k _ ->
+          if !v_exhausted then Hashtbl.remove v_value k
+          else Hashtbl.replace v_final k ())
+        v_thunk ;
+      Hashtbl.reset v_thunk ;
+      Hashtbl.reset v_readers ;
+      v_solving := false
+    end ;
+    !v_exhausted || Hashtbl.find v_value key
+  end
+
+(** A refusal-only unfolding (see the section header): [on_hit] on recursion,
+    [on_fuel] when out of fuel, every computed result cached. *)
+let unfold memo ~stack ~key ~on_hit ~on_fuel compute =
+  if List.mem key stack then on_hit
+  else
+    match Hashtbl.find_opt memo key with
+    | Some result -> result
+    | None when !fuel <= 0 || List.compare_length_with stack max_depth >= 0 ->
+        on_fuel
+    | None ->
+        decr fuel ;
+        let result = compute (key :: stack) in
+        Hashtbl.replace memo key result ;
+        result
+
+let binding_key = function
+  | Bound d -> string_of_int d.hd_uid
+  | Opaque -> "?"
+  | Unbound -> "_"
+
+let call_key (def : helper_def) flags bindings =
+  String.concat
+    ","
+    (string_of_int def.hd_uid
+    :: String.concat "" (List.map (fun b -> if b then "1" else "0") flags)
+    :: List.map binding_key bindings)
 
 (** Analysis context *)
 type ctx = {
@@ -159,7 +341,8 @@ type ctx = {
           in diverged flow is an error at the call site. *)
   variance : variance;
   call_stack : string list;
-      (** Helpers whose body is being re-checked at a call (strict analysis) *)
+      (** Keys of the helper calls whose body is being re-checked (strict
+          analysis) *)
 }
 
 (** Initial context - start converged *)
@@ -241,10 +424,76 @@ let sub_exprs (te : texpr) : texpr list =
   | TESuperstep (_, _, body, cont) -> [body; cont]
   | TEIntrinsicFun (_, _, args) -> args
 
-(** Every variable name occurring in [e]. *)
+(** Every variable (source) name occurring in [e]. *)
 let rec vars_of acc (e : texpr) : StringSet.t =
-  let acc = match e.te with TEVar (n, _) -> StringSet.add n acc | _ -> acc in
+  let acc =
+    match e.te with TEVar (n, _) -> StringSet.add (src n) acc | _ -> acc
+  in
   List.fold_left vars_of acc (sub_exprs e)
+
+(** {2 Definition identities}
+
+    A registration equal to an earlier one (same body node, parameters, captured
+    environment and scope) is the same definition and gets the same identity, so
+    re-walking a body does not defeat the memos below. *)
+
+let names_in (d : helper_def) =
+  match Hashtbl.find_opt body_names d.hd_self with
+  | Some names -> names
+  | None ->
+      let rec go acc (e : texpr) =
+        let acc =
+          match e.te with
+          | TEVar (n, _) | TEGlobalRef (n, _) -> StringSet.add n acc
+          | _ -> acc
+        in
+        List.fold_left go acc (sub_exprs e)
+      in
+      let names = go StringSet.empty d.hd_body in
+      Hashtbl.replace body_names d.hd_self names ;
+      names
+
+let intern_def (d : helper_def) : helper_def =
+  (* The defined name is unique per definition node, so it determines the body
+     and parameters (they are compared anyway). Of the definition's
+     environment, only what the body can name matters: a nested helper that a
+     recursive helper passes to itself is otherwise a new identity at every
+     unfolding, and the unfolding never closes. *)
+  let names = names_in d in
+  let srcs = StringSet.map src names in
+  let key =
+    String.concat
+      "|"
+      [
+        d.hd_self;
+        String.concat
+          ","
+          (StringSet.elements (StringSet.inter srcs d.hd_captured));
+        String.concat
+          ","
+          (StringSet.elements (StringSet.inter names d.hd_opaque));
+        String.concat
+          ","
+          (List.filter_map
+             (fun (n, e) ->
+               if StringSet.mem n names then
+                 Some (n ^ ":" ^ string_of_int e.hd_uid)
+               else None)
+             d.hd_defs);
+      ]
+  in
+  let known = Option.value ~default:[] (Hashtbl.find_opt def_table key) in
+  match
+    List.find_opt
+      (fun e -> e.hd_body == d.hd_body && e.hd_params = d.hd_params)
+      known
+  with
+  | Some e -> e
+  | None ->
+      incr last_uid ;
+      let d = {d with hd_uid = !last_uid} in
+      Hashtbl.replace def_table key (d :: known) ;
+      d
 
 (** The variables whose membership in the environment {!assigned_varying_scan}
     can test for the mutable [name] over [body]. The scan asks whether an
@@ -255,11 +504,13 @@ let rec vars_of acc (e : texpr) : StringSet.t =
     [has_varying_return_with] on every statement of a sequence). The values
     assigned to a mutable bound outside [body], and every other operand (for
     instance what is stored into an array), are never asked about, so a name
-    that occurs only there does not matter. *)
+    that occurs only there does not matter. Names are source names. *)
 let relevant_reads name (body : texpr) : StringSet.t =
   let rec bound acc (e : texpr) =
     let acc =
-      match e.te with TELetMut (n, _, _, _) -> StringSet.add n acc | _ -> acc
+      match e.te with
+      | TELetMut (n, _, _, _) -> StringSet.add (src n) acc
+      | _ -> acc
     in
     List.fold_left bound acc (sub_exprs e)
   in
@@ -267,7 +518,7 @@ let relevant_reads name (body : texpr) : StringSet.t =
   let rec go acc (e : texpr) =
     let acc =
       match e.te with
-      | TEAssign (n, _, v) when n = name || StringSet.mem n inner ->
+      | TEAssign (n, _, v) when src n = name || StringSet.mem (src n) inner ->
           vars_of acc v
       | TEIf (c, _, _) | TEWhile (c, _) | TEMatch (c, _) -> vars_of acc c
       | TEFor (_, _, lo, hi, _, _) -> vars_of (vars_of acc lo) hi
@@ -283,6 +534,14 @@ let helper_name (f : texpr) : string option =
   | TEVar (name, _) | TEGlobalRef (name, _) -> Some name
   | _ -> None
 
+let is_fun_type ty =
+  match Sarek_types.repr ty with Sarek_types.TFun _ -> true | _ -> false
+
+(** A free (never bound) name that is itself a synchronisation intrinsic. *)
+let is_sync_name n =
+  Sarek_core_primitives.is_convergence_point n
+  || Sarek_core_primitives.is_warp_convergence_point n
+
 (** The helpers in scope inside the body of [def]: those of its definition site
     plus itself. *)
 let body_defs (def : helper_def) =
@@ -294,17 +553,114 @@ let helper_call_env (def : helper_def) (varying_args : bool list) : StringSet.t
     =
   let base =
     List.fold_left
-      (fun s p -> StringSet.remove p s)
+      (fun s p -> StringSet.remove (src p) s)
       def.hd_captured
       def.hd_params
   in
   let rec bind env params flags =
     match (params, flags) with
-    | p :: ps, true :: fs -> bind (StringSet.add p env) ps fs
+    | p :: ps, true :: fs -> bind (StringSet.add (src p) env) ps fs
     | _ :: ps, false :: fs -> bind env ps fs
     | _ -> env
   in
   bind base def.hd_params varying_args
+
+(** [defs] without [name], physically [l] itself when [name] is absent (so
+    [same_defs]'s [==] short-circuits an unchanged scope). *)
+let remove_def name (l : (string * helper_def) list) :
+    (string * helper_def) list =
+  if List.mem_assoc name l then List.remove_assoc name l else l
+
+(** What the function-valued name or argument [a] denotes (strict analysis). A
+    name that resolves to no helper is [Unbound], as before: a parameter of a
+    helper checked at its definition (every call to that helper is analysed
+    again with the parameter bound to its argument), an alias of one, a scalar,
+    or a free name. A computed function value (a function-typed argument that is
+    not a name) and a free synchronisation intrinsic passed as a value are
+    [Opaque]. *)
+let arg_binding vi (a : texpr) : binding =
+  match helper_name a with
+  | Some n -> (
+      match List.assoc_opt n vi.defs with
+      | Some d -> Bound d
+      | None ->
+          if
+            StringSet.mem n vi.opaque
+            || ((not (Ids.is_bound n)) && is_sync_name n)
+          then Opaque
+          else Unbound)
+  | None -> if is_fun_type a.ty then Opaque else Unbound
+
+(** What a call target denotes (strict analysis). *)
+type target =
+  | Helper of helper_def
+  | Unknown  (** resolves to no single helper: the conservative case *)
+  | Unresolved
+      (** a free name (external function, constructor), or a parameter of a
+          helper checked at its definition or an alias of one: as before, no
+          effect (every call of that helper is checked with it bound) *)
+
+let resolve vi (f : texpr) : target =
+  if not vi.strict then Unresolved
+  else
+    match helper_name f with
+    | Some n -> (
+        match List.assoc_opt n vi.defs with
+        | Some d -> Helper d
+        | None ->
+            if
+              StringSet.mem n vi.opaque
+              || ((not (Ids.is_bound n)) && is_sync_name n)
+            then Unknown
+            else Unresolved)
+    | None -> Unknown
+
+(** The helper scope a call to [def] is unfolded against: the definition's own
+    scope, with every parameter bound to what its ARGUMENT denotes. With unique
+    names a parameter never shadows another helper; it resolves only through
+    this binding. *)
+let call_scope (def : helper_def) (bindings : binding list) :
+    (string * helper_def) list * StringSet.t =
+  let base_defs =
+    List.fold_left (fun ds p -> remove_def p ds) (body_defs def) def.hd_params
+  in
+  let base_opaque =
+    List.fold_left (fun s p -> StringSet.remove p s) def.hd_opaque def.hd_params
+  in
+  let rec bind (ds, op) params bindings =
+    match (params, bindings) with
+    | p :: ps, Bound d :: bs -> bind ((p, d) :: ds, op) ps bs
+    | p :: ps, Opaque :: bs -> bind (ds, StringSet.add p op) ps bs
+    | _ :: ps, Unbound :: bs -> bind (ds, op) ps bs
+    | _ -> (ds, op)
+  in
+  bind (base_defs, base_opaque) def.hd_params bindings
+
+(** Register a nested helper. *)
+let add_def vi env name (params : tparam list) body =
+  let def =
+    intern_def
+      {
+        hd_uid = 0;
+        hd_self = name;
+        hd_params = List.map (fun p -> p.tparam_name) params;
+        hd_body = body;
+        hd_defs = remove_def name vi.defs;
+        hd_opaque = vi.opaque;
+        hd_captured = env;
+      }
+  in
+  {vi with defs = (name, def) :: remove_def name vi.defs}
+
+(** [let g = e] (strict analysis): [g] denotes what [e] denotes — another name
+    for a helper, or an opaque function value. *)
+let alias_def vi name (value : texpr) =
+  if not vi.strict then vi
+  else
+    match arg_binding vi value with
+    | Bound def -> {vi with defs = (name, def) :: remove_def name vi.defs}
+    | Opaque -> {vi with opaque = StringSet.add name vi.opaque}
+    | Unbound -> vi
 
 (** Check if an expression's value varies per-thread.
 
@@ -331,6 +687,7 @@ let rec varying (vi : variance) (env : StringSet.t) (te : texpr) : bool =
       false
   (* Variable: check static intrinsics table AND locally-inferred varying set *)
   | TEVar (name, _) ->
+      let name = src name in
       Sarek_core_primitives.is_thread_varying name || StringSet.mem name env
   (* Intrinsic constants - check if thread-varying *)
   | TEIntrinsicConst ref -> is_thread_varying_intrinsic ref
@@ -354,7 +711,7 @@ let rec varying (vi : variance) (env : StringSet.t) (te : texpr) : bool =
   (* Let binding: propagate variance of bound value into the body *)
   | TELet (name, _, value, body) ->
       let vv = v value in
-      let env' = if vv then StringSet.add name env else env in
+      let env' = if vv then StringSet.add (src name) env else env in
       (* Strict: the value of a [let] is that of its body, the bound value
          reaches it only through the name. *)
       ((not vi.strict) && vv) || varying (alias_def vi name value) env' body
@@ -362,7 +719,7 @@ let rec varying (vi : variance) (env : StringSet.t) (te : texpr) : bool =
       let vv = v value in
       let env' =
         if vv || (vi.strict && assigned_varying vi env name body) then
-          StringSet.add name env
+          StringSet.add (src name) env
         else env
       in
       ((not vi.strict) && vv) || varying vi env' body
@@ -392,116 +749,55 @@ let rec varying (vi : variance) (env : StringSet.t) (te : texpr) : bool =
   | TENative _ | TEVecSet _ | TEArrSet _ | TEFieldSet _ | TEAssign _ ->
       false
 
-(** [let g = f]: [g] is another name for the helper [f] (strict analysis). *)
-and alias_def vi name (value : texpr) =
-  if not vi.strict then vi
-  else
-    match helper_name value with
-    | Some f when f <> name -> (
-        match List.assoc_opt f vi.defs with
-        | Some def ->
-            let defs = (name, def) :: remove_def name vi.defs in
-            {vi with defs}
-        | None -> vi)
-    | _ -> vi
-
-(** [defs] without [name], PHYSICALLY [l] itself when [name] is absent.
-    [List.remove_assoc] rebuilds the spine even when nothing is removed; a
-    rebuilt scope never shares a tail with its source, so [same_defs]'s
-    recursive comparison of the [hd_defs] tails and the list tail would
-    re-descend into the same earlier scopes through two unshared copies —
-    exponential in the nesting of re-registered helpers (re-walking the same
-    body rebuilds the whole chain). Keeping the original list when the name is
-    absent makes the two tails converge on shared physical prefixes, and
-    [same_defs]'s top [==] short-circuits them in linear time. *)
-and remove_def name (l : (string * helper_def) list) :
-    (string * helper_def) list =
-  if List.mem_assoc name l then List.remove_assoc name l else l
-
-(** Register a nested helper. *)
-and add_def vi env name (params : tparam list) body =
-  let def =
-    {
-      hd_self = name;
-      hd_params = List.map (fun p -> p.tparam_name) params;
-      hd_body = body;
-      hd_defs = remove_def name vi.defs;
-      hd_captured = env;
-    }
-  in
-  {vi with defs = (name, def) :: remove_def name vi.defs}
-
-(** Strict analysis: does a call to a known helper return a thread-dependent
-    value, given which arguments vary? The body is unfolded once per call (a
-    recursion guard stops cycles). The helper scope a call is unfolded against:
-    the definition's own scope, with every parameter name bound to the helper
-    its ARGUMENT names ([let k f = f 0 in k uniform]: [f] must resolve to
-    [uniform]'s definition, never to an outer helper of the same name the
-    parameter shadows) and dropped when its argument does not name a helper in
-    scope (the parameter shadows the outer name; the call is then unresolvable,
-    i.e. uniform, rather than resolving to the outer helper). A thread-dependent
-    argument still makes the call vary: [k g] binds [f] to [g]'s definition.
-    Bindings shadow, so they come first. *)
-and call_defs (vi : variance) (def : helper_def) (args : texpr list) :
-    (string * helper_def) list =
-  let base_defs =
-    List.fold_left (fun ds p -> remove_def p ds) (body_defs def) def.hd_params
-  in
-  let rec zip xs ys =
-    match (xs, ys) with
-    | [], _ | _, [] -> []
-    | x :: xs', y :: ys' -> (x, y) :: zip xs' ys'
-  in
-  List.fold_left
-    (fun ds (p, a) ->
-      match helper_name a with
-      | Some g -> (
-          match List.assoc_opt g vi.defs with
-          | Some d -> (p, d) :: ds
-          | None -> ds)
-      | None -> ds)
-    base_defs
-    (zip def.hd_params args)
-
-(* Known pre-existing gap (#582): the recursion guard is keyed on the callee's
-   name, so a parameter that shadows the helper being unfolded drops the call:
-   in [let f f = m := f 0 in f h], the inner [f 0] sees "f" in [visiting] and is
-   left uniform, although [call_defs] did bind the parameter to the argument
-   helper. The [TEApp] arm of [assigned_varying_scan] has the same flaw. *)
+(** Strict analysis: does a call return a thread-dependent value, given which
+    arguments vary? A known helper's body is unfolded once per key (see
+    {!unfold}), with each parameter bound to what its argument denotes; an
+    unknown function value is thread-dependent. *)
 and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
-  match helper_name f with
-  | Some name when not (List.mem name vi.visiting) -> (
-      match List.assoc_opt name vi.defs with
-      | Some def ->
-          let flags = List.map (varying vi env) args in
-          let vi' =
-            {
-              vi with
-              visiting = name :: vi.visiting;
-              defs = call_defs vi def args;
-            }
-          in
-          varying vi' (helper_call_env def flags) def.hd_body
-      | None -> false)
-  | _ -> false
+  match resolve vi f with
+  | Unresolved -> false
+  | Unknown -> true
+  | Helper def ->
+      let flags = List.map (varying vi env) args in
+      let bindings = List.map (arg_binding vi) args in
+      v_query
+        ("r" ^ call_key def flags bindings)
+        (fun () ->
+          let defs, opaque = call_scope def bindings in
+          varying {vi with defs; opaque} (helper_call_env def flags) def.hd_body)
 
 (** Strict analysis: is the mutable [name] assigned, anywhere in [body], a
     thread-varying value or under thread-varying control flow? Then its value
     after the assignment differs per thread. *)
 and assigned_varying vi env name (body : texpr) : bool =
+  let name = src name in
   (* The answer depends on [env] only through the names the scan can test, so
      restrict it to them before it keys the memo. Without that, the [env] of an
      inner mutable differs by which enclosing mutables are being analysed, and
      each mutable was analysed once per subset of them (#558). *)
   let env = StringSet.inter env (relevant_reads name body) in
   match find_assigned vi env name body with
-  | Some e -> e.ae_result
+  | Some e ->
+      List.iter v_note_read e.ae_reads ;
+      e.ae_result
   | None ->
+      let entry_epoch = if !v_solving then !epoch else -1 in
+      let saved = !v_reads in
+      v_reads := [] ;
       let result = assigned_varying_scan vi env name body in
+      let reads = !v_reads in
+      v_reads := List.rev_append reads saved ;
       Hashtbl.replace
         assigned_memo
         name
-        ({ae_body = body; ae_env = env; ae_vi = vi; ae_result = result}
+        ({
+           ae_body = body;
+           ae_env = env;
+           ae_vi = vi;
+           ae_result = result;
+           ae_epoch = entry_epoch;
+           ae_reads = reads;
+         }
         :: Option.value ~default:[] (Hashtbl.find_opt assigned_memo name)) ;
       result
 
@@ -512,7 +808,7 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
   let rec scan mode vi env (e : texpr) : bool =
     match e.te with
     | TEAssign (n, _, value) ->
-        (n = name && (mode = Diverged || varying vi env value))
+        (src n = name && (mode = Diverged || varying vi env value))
         || scan mode vi env value
     | TEIf (cond, t, el) -> (
         let inner = if varying vi env cond then Diverged else mode in
@@ -548,67 +844,50 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
                  assignments resolve through it. Without the alias, m := g 0
                  would be read as uniform. *)
              (alias_def vi n value)
-             (if varying vi env value then StringSet.add n env else env)
+             (if varying vi env value then StringSet.add (src n) env else env)
              b
     | TELetRec (n, _, params, fn_body, cont) ->
         (* Register the helper so calls to it in [cont] resolve; see #565. The
-            body itself is scanned too: it can assign a CAPTURED mutable, and
-            the generic traversal used to see those writes before this arm
-            existed. Helper parameters are not in [env], exactly as before — a
-            param shadowing the mutable name would falsely match, which the
-            pre-arm scan did as well. *)
+            body itself is scanned too: it can assign a CAPTURED mutable. Its
+            parameters are unbound there (they are bound at each call, by the
+            [TEApp] arm). *)
         let vi' = add_def vi env n params fn_body in
-        (* Inside the body, a parameter named like a registered helper shadows
-            it: [let h h = ...] — the call [h 0] there refers to the PARAMETER,
-            whose variance is unknowable here, so the helper must not resolve
-            it (a false rejection is new in this PR, where the helper used not
-            to be registered at all). The continuation keeps [vi'] unshadowed. *)
-        let vi_body =
-          {
-            vi' with
-            defs =
-              List.fold_left
-                (fun ds p -> remove_def p.tparam_name ds)
-                vi'.defs
-                params;
-          }
-        in
-        scan mode vi_body env fn_body || scan mode vi' env cont
+        scan mode vi' env fn_body || scan mode vi' env cont
     | TELetMut (n, _, value, b) ->
         scan mode vi env value
-        || n <> name
+        || src n <> name
            && scan
                 mode
                 vi
                 (if varying vi env value || assigned_varying vi env n b then
-                   StringSet.add n env
+                   StringSet.add (src n) env
                  else env)
                 b
     | TEApp (f, args) ->
-        (* A helper call in the continuation may write the mutable through the
-            helper's PARAMETER ([let k g = m := g 0 in k f]): the TELetRec arm
-            scans the body with params out of scope, so that write is invisible
-            there. Unfold the body once with the param bindings of THIS call
-            (see call_defs) and the captured/argument variance of
-            [helper_call_env], as [helper_result_varying] does; the visiting
-            guard stops recursive helpers. A uniform argument leaves the
-            param's write uniform, so safe kernels stay accepted. *)
+        (* A helper call may write the mutable through a parameter
+            ([let k g = m := g 0 in k f]): unfold the body once per key with
+            the parameters bound to what the arguments denote, as
+            [helper_result_varying] does. An unknown function value may write
+            it. *)
         let via_helper =
-          match helper_name f with
-          | Some h when not (List.mem h vi.visiting) -> (
-              match List.assoc_opt h vi.defs with
-              | None -> false
-              | Some def ->
-                  let flags = List.map (varying vi env) args in
-                  let vi_call =
-                    {
-                      vi with
-                      visiting = h :: vi.visiting;
-                      defs = call_defs vi def args;
-                    }
-                  in
-                  scan mode vi_call (helper_call_env def flags) def.hd_body)
-          | _ -> false
+          match resolve vi f with
+          | Unresolved -> false
+          | Unknown -> true
+          | Helper def ->
+              let flags = List.map (varying vi env) args in
+              let bindings = List.map (arg_binding vi) args in
+              let mode_tag = if mode = Diverged then "d" else "c" in
+              v_query
+                (String.concat
+                   "|"
+                   ["a"; name; mode_tag; call_key def flags bindings])
+                (fun () ->
+                  let defs, opaque = call_scope def bindings in
+                  scan
+                    mode
+                    {vi with defs; opaque}
+                    (helper_call_env def flags)
+                    def.hd_body)
         in
         via_helper || List.exists (scan mode vi env) (sub_exprs e)
     | _ -> List.exists (scan mode vi env) (sub_exprs e)
@@ -634,8 +913,11 @@ and has_varying_return_with vi (env : StringSet.t) (e : texpr) : bool =
         | None -> false)
   | TESeq es -> List.exists (has_varying_return_with vi env) es
   | TELet (name, _, v, b) | TELetMut (name, _, v, b) ->
-      let env' = if varying vi env v then StringSet.add name env else env in
-      has_varying_return_with vi env v || has_varying_return_with vi env' b
+      let env' =
+        if varying vi env v then StringSet.add (src name) env else env
+      in
+      let vi' = match e.te with TELet _ -> alias_def vi name v | _ -> vi in
+      has_varying_return_with vi env v || has_varying_return_with vi' env' b
   | TEMatch (scrut, cases) ->
       if varying vi env scrut then
         List.exists (fun (_, e) -> has_reachable_return e) cases
@@ -685,6 +967,57 @@ let rec first_sync ~(helpers : (string * sync_kind) list) (te : texpr) :
       List.assoc_opt name helpers
   | _ -> List.find_map (first_sync ~helpers) (sub_exprs te)
 
+(** Strict analysis: the first synchronisation point a call to [def] reaches,
+    with each parameter bound to what its argument denotes (rule H-2 through
+    helper-valued arguments, #636). Unfolded once per key (see {!unfold}); a
+    call to an unknown function value reaches a barrier; fuel exhaustion answers
+    "a barrier". Like {!first_sync}, a nested helper's body counts whether or
+    not it is called. *)
+let rec call_reaches_sync ?(stack = []) ~helpers vi (def : helper_def) bindings
+    : sync_kind option =
+  unfold
+    reach_memo
+    ~stack
+    ~key:("s" ^ call_key def [] bindings)
+    ~on_hit:None
+    ~on_fuel:(Some Barrier_sync)
+    (fun stack ->
+      let defs, opaque = call_scope def bindings in
+      body_sync ~stack ~helpers {vi with defs; opaque} def.hd_body)
+
+and body_sync ~stack ~helpers vi (te : texpr) : sync_kind option =
+  let walk = body_sync ~stack ~helpers in
+  let first = List.find_map (walk vi) in
+  match te.te with
+  | TESuperstep _ -> Some Barrier_sync
+  | TEIntrinsicFun (_, Some Sarek_core_primitives.ConvergencePoint, _) ->
+      Some Barrier_sync
+  | TEIntrinsicFun (ref, Some Sarek_core_primitives.WarpConvergence, _) ->
+      Some (Warp_sync (Sarek_env.intrinsic_ref_display_name ref))
+  | TEApp (f, args) -> (
+      let at_call =
+        match resolve vi f with
+        | Helper d ->
+            call_reaches_sync
+              ~stack
+              ~helpers
+              vi
+              d
+              (List.map (arg_binding vi) args)
+        | Unknown -> Some Barrier_sync
+        | Unresolved ->
+            Option.bind (helper_name f) (fun n -> List.assoc_opt n helpers)
+      in
+      match at_call with Some _ -> at_call | None -> first (f :: args))
+  | TELetRec (n, _, params, fn_body, cont) ->
+      let vi' = add_def vi StringSet.empty n params fn_body in
+      first_some (walk vi' fn_body) (fun () -> walk vi' cont)
+  | TELet (n, _, value, b) ->
+      first_some (walk vi value) (fun () -> walk (alias_def vi n value) b)
+  | _ -> first (sub_exprs te)
+
+and first_some a b = match a with Some _ -> a | None -> b ()
+
 (** The error a call reaching [kind] gives in diverged flow. *)
 let sync_error (kind : sync_kind) loc : Sarek_error.error =
   match kind with
@@ -697,12 +1030,13 @@ let is_sync_error : Sarek_error.error -> bool = function
       true
   | _ -> false
 
-(** Collect errors from convergence analysis *)
-let rec check_expr ctx (te : texpr) : Sarek_error.error list =
+(** Collect errors from convergence analysis (on a renamed tree, see
+    {!check_expr}). *)
+let rec check ctx (te : texpr) : Sarek_error.error list =
   match te.te with
   (* Intrinsic function calls - check convergence requirement from AST *)
   | TEIntrinsicFun (ref, convergence, args) ->
-      let arg_errors = List.concat_map (check_expr ctx) args in
+      let arg_errors = List.concat_map (check ctx) args in
       if ctx.mode = Diverged then
         match convergence with
         | Some Sarek_core_primitives.ConvergencePoint ->
@@ -715,15 +1049,13 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
       else arg_errors
   (* If expression - diverge if condition is thread-varying *)
   | TEIf (cond, then_e, else_opt) ->
-      let cond_errors = check_expr ctx cond in
+      let cond_errors = check ctx cond in
       let inner_ctx =
         if varying ctx.variance ctx.varying_vars cond then diverge ctx else ctx
       in
-      let then_errors = check_expr inner_ctx then_e in
+      let then_errors = check inner_ctx then_e in
       let else_errors =
-        match else_opt with
-        | None -> []
-        | Some else_e -> check_expr inner_ctx else_e
+        match else_opt with None -> [] | Some else_e -> check inner_ctx else_e
       in
       cond_errors @ then_errors @ else_errors
   (* While loop - diverge if condition is thread-varying *)
@@ -735,14 +1067,14 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
       let cond_ctx =
         if ctx.variance.strict && cond_varying then diverge ctx else ctx
       in
-      let cond_errors = check_expr cond_ctx cond in
+      let cond_errors = check cond_ctx cond in
       let inner_ctx = if cond_varying then diverge ctx else ctx in
-      let body_errors = check_expr inner_ctx body in
+      let body_errors = check inner_ctx body in
       cond_errors @ body_errors
   (* For loop - check if bounds are thread-varying *)
   | TEFor (_, _, lo, hi, _, body) ->
-      let lo_errors = check_expr ctx lo in
-      let hi_errors = check_expr ctx hi in
+      let lo_errors = check ctx lo in
+      let hi_errors = check ctx hi in
       let inner_ctx =
         if
           varying ctx.variance ctx.varying_vars lo
@@ -750,56 +1082,47 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
         then diverge ctx
         else ctx
       in
-      let body_errors = check_expr inner_ctx body in
+      let body_errors = check inner_ctx body in
       lo_errors @ hi_errors @ body_errors
   (* Match - diverge if scrutinee is thread-varying *)
   | TEMatch (scrut, cases) ->
-      let scrut_errors = check_expr ctx scrut in
+      let scrut_errors = check ctx scrut in
       let inner_ctx =
         if varying ctx.variance ctx.varying_vars scrut then diverge ctx else ctx
       in
       let case_errors =
-        List.concat_map (fun (_, e) -> check_expr inner_ctx e) cases
+        List.concat_map (fun (_, e) -> check inner_ctx e) cases
       in
       scrut_errors @ case_errors
   (* Recursively check subexpressions - these don't change mode *)
   | TEUnit | TEBool _ | TEInt _ | TEInt32 _ | TEInt64 _ | TEFloat _ | TEDouble _
   | TEVar _ | TEGlobalRef _ | TENative _ | TEIntrinsicConst _ ->
       []
-  | TEVecGet (v, i) -> check_expr ctx v @ check_expr ctx i
-  | TEVecSet (v, i, x) -> check_expr ctx v @ check_expr ctx i @ check_expr ctx x
-  | TEArrGet (a, i) -> check_expr ctx a @ check_expr ctx i
-  | TEArrSet (a, i, x) -> check_expr ctx a @ check_expr ctx i @ check_expr ctx x
-  | TEFieldGet (e, _, _) -> check_expr ctx e
-  | TEFieldSet (e, _, _, x) -> check_expr ctx e @ check_expr ctx x
+  | TEVecGet (v, i) -> check ctx v @ check ctx i
+  | TEVecSet (v, i, x) -> check ctx v @ check ctx i @ check ctx x
+  | TEArrGet (a, i) -> check ctx a @ check ctx i
+  | TEArrSet (a, i, x) -> check ctx a @ check ctx i @ check ctx x
+  | TEFieldGet (e, _, _) -> check ctx e
+  | TEFieldSet (e, _, _, x) -> check ctx e @ check ctx x
   | TEBinop ((Sarek_ast.And | Sarek_ast.Or), a, b)
     when ctx.variance.strict && varying ctx.variance ctx.varying_vars a ->
       (* The right operand is evaluated only by some threads (short-circuit). *)
-      check_expr ctx a @ check_expr (diverge ctx) b
-  | TEBinop (_, a, b) -> check_expr ctx a @ check_expr ctx b
-  | TEUnop (_, e) -> check_expr ctx e
+      check ctx a @ check (diverge ctx) b
+  | TEBinop (_, a, b) -> check ctx a @ check ctx b
+  | TEUnop (_, e) -> check ctx e
   | TEApp (f, args) ->
       (* H-2: a call reached in diverged flow to a helper that contains a
          synchronisation point (transitively) is rejected at the call. *)
-      let call_errors =
-        match f.te with
-        | (TEVar (name, _) | TEGlobalRef (name, _)) when ctx.mode = Diverged
-          -> (
-            match List.assoc_opt name ctx.sync_helpers with
-            | Some kind -> [sync_error kind te.te_loc]
-            | None -> [])
-        | _ -> []
-      in
-      call_errors
-      @ check_helper_call ctx f args
-      @ check_expr ctx f
-      @ List.concat_map (check_expr ctx) args
-  | TEAssign (_, _, e) -> check_expr ctx e
+      call_errors ctx te f args
+      @ check_helper_call ctx te f args
+      @ check ctx f
+      @ List.concat_map (check ctx) args
+  | TEAssign (_, _, e) -> check ctx e
   | TELet (name, _, value, body) ->
-      let value_errors = check_expr ctx value in
+      let value_errors = check ctx value in
       let ctx' =
         if varying ctx.variance ctx.varying_vars value then
-          {ctx with varying_vars = StringSet.add name ctx.varying_vars}
+          {ctx with varying_vars = StringSet.add (src name) ctx.varying_vars}
         else ctx
       in
       let ctx' = {ctx' with variance = alias_def ctx'.variance name value} in
@@ -813,9 +1136,9 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
             {ctx' with sync_helpers = (name, kind) :: ctx'.sync_helpers}
         | None -> ctx'
       in
-      value_errors @ check_expr ctx' body
+      value_errors @ check ctx' body
   | TELetMut (name, _, value, body) ->
-      let value_errors = check_expr ctx value in
+      let value_errors = check ctx value in
       let is_varying =
         varying ctx.variance ctx.varying_vars value
         || ctx.variance.strict
@@ -823,10 +1146,10 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
       in
       let ctx' =
         if is_varying then
-          {ctx with varying_vars = StringSet.add name ctx.varying_vars}
+          {ctx with varying_vars = StringSet.add (src name) ctx.varying_vars}
         else ctx
       in
-      value_errors @ check_expr ctx' body
+      value_errors @ check ctx' body
   | TESeq es ->
       (* F-04 fix: track whether a preceding statement can produce a varying
          early return. If so, some threads have exited; subsequent barriers are
@@ -835,7 +1158,7 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
       let rec check_seq ctx = function
         | [] -> []
         | e :: rest ->
-            let errors = check_expr ctx e in
+            let errors = check ctx e in
             let ctx' =
               if has_varying_return_with ctx.variance ctx.varying_vars e then
                 diverge ctx
@@ -844,20 +1167,19 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
             errors @ check_seq ctx' rest
       in
       check_seq ctx es
-  | TERecord (_, fields) ->
-      List.concat_map (fun (_, e) -> check_expr ctx e) fields
+  | TERecord (_, fields) -> List.concat_map (fun (_, e) -> check ctx e) fields
   | TEConstr (_, _, arg) -> (
-      match arg with None -> [] | Some e -> check_expr ctx e)
-  | TETuple es -> List.concat_map (check_expr ctx) es
-  | TEReturn e -> check_expr ctx e
-  | TECreateArray (size, _, _) -> check_expr ctx size
-  | TEPragma (_, body) -> check_expr ctx body
+      match arg with None -> [] | Some e -> check ctx e)
+  | TETuple es -> List.concat_map (check ctx) es
+  | TEReturn e -> check ctx e
+  | TECreateArray (size, _, _) -> check ctx size
+  | TEPragma (_, body) -> check ctx body
   (* BSP constructs *)
   | TELetShared (_, _, _, size_opt, body) ->
       let size_errors =
-        match size_opt with None -> [] | Some size -> check_expr ctx size
+        match size_opt with None -> [] | Some size -> check ctx size
       in
-      size_errors @ check_expr ctx body
+      size_errors @ check ctx body
   | TESuperstep (_, _divergent, step_body, cont) ->
       (* specs/convergence-semantics.md §2. The body runs, then an implicit
          block barrier, then the continuation.
@@ -874,8 +1196,8 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
           [Sarek_error.Barrier_in_diverged_flow te.te_loc]
         else []
       in
-      entry_errors @ check_expr ctx step_body @ check_expr ctx cont
-  | TEOpen (_, body) -> check_expr ctx body
+      entry_errors @ check ctx step_body @ check ctx cont
+  | TEOpen (_, body) -> check ctx body
   | TELetRec (name, _, params, fn_body, cont) ->
       let ctx' =
         match first_sync ~helpers:ctx.sync_helpers fn_body with
@@ -885,62 +1207,119 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
             (* a later helper of the same name shadows an earlier one *)
             {ctx with sync_helpers = List.remove_assoc name ctx.sync_helpers}
       in
-      let ctx' =
-        {
-          ctx' with
-          variance = add_def ctx.variance ctx.varying_vars name params fn_body;
-        }
+      let variance =
+        add_def ctx.variance ctx.varying_vars name params fn_body
       in
-      check_expr ctx fn_body @ check_expr ctx' cont
+      (* The body is checked at its definition with its parameters unbound
+         (uniform, no helper): every call is checked again with them bound.
+         Strictly, the helper sees itself, so a recursive call resolves. *)
+      check {ctx with variance} fn_body @ check {ctx' with variance} cont
+
+(** H-2 at a call [call] reached in diverged flow. The legacy analysis looks the
+    callee up by name. The strict analysis resolves it to its definition and
+    follows the parameters to the helpers their arguments denote (#636); a
+    callee that resolves to no single helper is refused. *)
+and call_errors ctx (call : texpr) (f : texpr) (args : texpr list) :
+    Sarek_error.error list =
+  if ctx.mode <> Diverged then []
+  else
+    let by_name =
+      match helper_name f with
+      | Some name -> (
+          match List.assoc_opt name ctx.sync_helpers with
+          | Some kind -> [sync_error kind call.te_loc]
+          | None -> [])
+      | None -> []
+    in
+    match (by_name, ctx.variance.strict) with
+    | _ :: _, _ | [], false -> by_name
+    | [], true -> (
+        let vi = ctx.variance in
+        match resolve vi f with
+        | Helper def -> (
+            match
+              call_reaches_sync
+                ~helpers:ctx.sync_helpers
+                vi
+                def
+                (List.map (arg_binding vi) args)
+            with
+            | Some kind -> [sync_error kind call.te_loc]
+            | None -> [])
+        | Unknown -> [Sarek_error.Barrier_in_diverged_flow call.te_loc]
+        | Unresolved -> [])
 
 (** Strict analysis: a call to a helper whose body is checked with the
-    parameters that the call makes thread-varying. The definition itself is
-    checked with uniform parameters, so a shuffle under [if param > k] is only
-    seen here. Only synchronisation errors are reported; a helper already being
-    re-checked is not entered again. *)
-and check_helper_call ctx (f : texpr) (args : texpr list) :
+    parameters that the call makes thread-varying, and the function-valued ones
+    bound to the helpers their arguments denote (#582). The definition itself is
+    checked with uniform, unbound parameters, so a shuffle under [if param > k]
+    or a barrier under a condition read through a helper argument is only seen
+    here. Only synchronisation errors are reported. A call is re-checked once
+    per key (see {!unfold}); there is no depth limit, and fuel exhaustion
+    refuses the call. *)
+and check_helper_call ctx (call : texpr) (f : texpr) (args : texpr list) :
     Sarek_error.error list =
-  let strict_call =
-    ctx.variance.strict && ctx.mode = Converged
-    && List.length ctx.call_stack < 8
-  in
-  match (strict_call, helper_name f) with
-  | true, Some name when not (List.mem name ctx.call_stack) -> (
-      match List.assoc_opt name ctx.variance.defs with
-      | None -> []
-      | Some def ->
-          let flags = List.map (varying ctx.variance ctx.varying_vars) args in
-          (* Known pre-existing gap (#582): a helper-reference argument is not
-             "varying" as a scalar, so this also skips re-checking the body with
-             the parameter bound to that helper. *)
-          if not (List.mem true flags) then []
-          else
-            let ctx_body =
-              {
-                ctx with
-                varying_vars = helper_call_env def flags;
-                (* Parameters bind to their argument helpers, never to outer
-                   helpers the parameter names shadow — see call_defs. *)
-                variance =
-                  {ctx.variance with defs = call_defs ctx.variance def args};
-                call_stack = name :: ctx.call_stack;
-              }
-            in
-            List.filter is_sync_error (check_expr ctx_body def.hd_body))
-  | _ -> []
+  if not (ctx.variance.strict && ctx.mode = Converged) then []
+  else
+    let vi = ctx.variance in
+    match resolve vi f with
+    | Unresolved -> []
+    | (Unknown | Helper _) as target -> (
+        let flags = List.map (varying vi ctx.varying_vars) args in
+        let bindings = List.map (arg_binding vi) args in
+        let helper_arg =
+          List.exists
+            (function Bound _ | Opaque -> true | Unbound -> false)
+            bindings
+        in
+        if not (List.mem true flags || helper_arg) then []
+        else
+          match target with
+          | Unresolved -> []
+          | Unknown -> [Sarek_error.Barrier_in_diverged_flow call.te_loc]
+          | Helper def ->
+              unfold
+                check_memo
+                ~stack:ctx.call_stack
+                ~key:(call_key def flags bindings)
+                ~on_hit:[]
+                ~on_fuel:[Sarek_error.Barrier_in_diverged_flow call.te_loc]
+                (fun call_stack ->
+                  let defs, opaque = call_scope def bindings in
+                  let ctx_body =
+                    {
+                      ctx with
+                      varying_vars = helper_call_env def flags;
+                      variance = {vi with defs; opaque};
+                      call_stack;
+                    }
+                  in
+                  (* Without duplicates: cached results are shared by every
+                     caller, a list with repeats would grow with the number
+                     of paths to a call. *)
+                  List.sort_uniq
+                    compare
+                    (List.filter is_sync_error (check ctx_body def.hd_body))))
+
+(** Collect errors from convergence analysis. The tree is renamed first (see
+    {!Sarek_helper_ids}); names in [ctx] that the tree does not bind keep
+    resolving. *)
+let check_expr ctx (te : texpr) : Sarek_error.error list =
+  reset_run () ;
+  check ctx (Ids.rename_expr te)
 
 (** Check a module item *)
 let check_module_item ctx (item : tmodule_item) : Sarek_error.error list =
   match item with
-  | TMConst (_, _, _, e) -> check_expr ctx e
-  | TMFun (_, _, _, e) -> check_expr ctx e
+  | TMConst (_, _, _, e) -> check ctx e
+  | TMFun (_, _, _, e) -> check ctx e
 
 (** Run [check] over the module items and the body of [kernel] with [ctx]. *)
 let check_kernel_with ctx (kernel : tkernel) : Sarek_error.error list =
   let item_errors =
     List.concat_map (check_module_item ctx) kernel.tkern_module_items
   in
-  item_errors @ check_expr ctx kernel.tkern_body
+  item_errors @ check ctx kernel.tkern_body
 
 (** The synchronisation errors only the strict analysis sees in [legacy]'s blind
     spots: [strict] errors that [legacy] did not already report. *)
@@ -972,21 +1351,20 @@ let rec has_sync_point (te : texpr) : bool =
   | _ -> List.exists has_sync_point (sub_exprs te)
 
 (** Check an expression as a whole kernel body: the legacy analysis, then the
-    strict analysis for synchronisation points. *)
+    strict analysis for synchronisation points, both on the same renamed tree.
+*)
 let check_toplevel_expr (te : texpr) : Sarek_error.error list =
-  Hashtbl.reset assigned_memo ;
-  Def_pair_tbl.reset same_defs_memo ;
+  reset_run () ;
+  let te = Ids.rename_expr te in
   add_strict_sync_errors
-    ~legacy:(check_expr init_ctx te)
+    ~legacy:(check init_ctx te)
     ~strict:
-      (check_expr
-         {init_ctx with variance = {legacy_variance with strict = true}}
-         te)
+      (check {init_ctx with variance = {legacy_variance with strict = true}} te)
 
 (** Check a kernel for convergence safety *)
 let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
-  Hashtbl.reset assigned_memo ;
-  Def_pair_tbl.reset same_defs_memo ;
+  reset_run () ;
+  let kernel = Ids.rename_kernel kernel in
   (* Module functions that contain a synchronisation point, in definition order
      so a later one sees an earlier one. *)
   let sync_helpers =
@@ -1008,13 +1386,16 @@ let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
         match item with
         | TMFun (name, _, params, body) ->
             let def =
-              {
-                hd_self = name;
-                hd_params = List.map (fun p -> p.tparam_name) params;
-                hd_body = body;
-                hd_defs = scope;
-                hd_captured = StringSet.empty;
-              }
+              intern_def
+                {
+                  hd_uid = 0;
+                  hd_self = name;
+                  hd_params = List.map (fun p -> p.tparam_name) params;
+                  hd_body = body;
+                  hd_defs = scope;
+                  hd_opaque = StringSet.empty;
+                  hd_captured = StringSet.empty;
+                }
             in
             (name, def) :: List.remove_assoc name scope
         | TMConst _ -> scope)
@@ -1022,7 +1403,9 @@ let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
       kernel.tkern_module_items
   in
   let ctx = {init_ctx with sync_helpers} in
-  let strict_ctx = {ctx with variance = {strict = true; defs; visiting = []}} in
+  let strict_ctx =
+    {ctx with variance = {legacy_variance with strict = true; defs}}
+  in
   let all_errors =
     add_strict_sync_errors
       ~legacy:(check_kernel_with ctx kernel)
