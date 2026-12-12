@@ -80,8 +80,11 @@ jobs:
       - name: Build the CUDA backend and its tests
         run: opam exec -- dune build -j3 @sarek-cuda/all @sarek/tests/e2e/all
 
-      # dune is started under vgpu, so every test process inherits the
-      # simulated H100 (the CUDA backend loads libcuda through ctypes).
+      # dune is started under vgpu, so the test processes see the simulated
+      # H100 through LD_LIBRARY_PATH (the CUDA backend loads libcuda through
+      # ctypes). A few e2e rules in sarek/tests/e2e/dune replace
+      # LD_LIBRARY_PATH instead of appending to it, so those tests run on the
+      # CPU devices only.
       - name: Test the CUDA backend on a simulated H100
         run: vgpu run opam exec -- dune runtest -j1 sarek-cuda/test
 
@@ -117,7 +120,7 @@ jobs:
           status=${PIPESTATUS[0]}
           set -e
           sed -i 's/\x1b\[[0-9;]*m//g' test.log
-          failed=$(awk '/^File "/ {f=1} f && /&& \.\/[a-z0-9_]+\.exe/ {match($0, /\.\/[a-z0-9_]+\.exe/); print substr($0, RSTART+2, RLENGTH-6); f=0}' test.log | sort -u | tr '\n' ' ')
+          failed=$(awk '/^File "/ {f=1} f && /^\(cd / {if (match($0, /\.\/[a-z0-9_]+\.exe/)) print substr($0, RSTART+2, RLENGTH-6); f=0}' test.log | sort -u | tr '\n' ' ')
           echo "dune exit status: $status"
           echo "failed tests: ${failed:-none}"
           echo "expected failures: $expected"

@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 # dune is pinned to the version ci.yml pins (see the comment there): bump
-# DUNE_VERSION in ci.yml, docs.yml, opam-conditions.yml and deploy-pr-preview.yml together.
+# DUNE_VERSION in ci.yml, docs.yml, opam-conditions.yml, deploy-pr-preview.yml and gpu-sim.yml together.
 env:
   DUNE_VERSION: "3.25.0"
 
