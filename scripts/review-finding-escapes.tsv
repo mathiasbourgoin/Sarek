@@ -46,3 +46,4 @@ bdb5fb9725800377fa8be42f	doc correction: faq.md now gives dune exec -- sarek-dev
 b5be47ddf24472f9ba0d2ecd	doc correction: sarek-hip/README.md keeps dune exec -- sarek-device-info for a checkout and names sarek-tools, in the newcomer docs PR (#610); no code path to test	Claude (docs newcomer)
 c5f0c4b37db59e630a9c65db	doc correction: sarek-opencl/README.md verification now names sarek-tools and marks the dune exec form for a clone, in the newcomer docs PR (#610); no code path to test	Claude (docs newcomer)
 3396ad995dfe20ecf44c876e	refuted: the "Run by hand on" column CHANGES.md cites comes from the README table #610 added; #610 merged first	Claude (release 20261205)
+2ce5e7493dd9a417706adff4	CI workflow change: the gate step of gpu-sim.yml rejects unparsed dune error blocks (blocks must equal parsed failing tests); no unit test can run a workflow step, the job itself runs it on every PR that touches the CUDA paths	Claude (gpu-sim CI)
