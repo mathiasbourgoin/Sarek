@@ -13,10 +13,21 @@ on:
     paths:
       - 'sarek-cuda/**'
       - 'sarek/**'
+      - 'sarek-hip/**'
+      - 'sarek-opencl/**'
+      - 'sarek-vulkan/**'
+      - 'sarek-metal/**'
       - 'spoc/**'
+      - 'dune'
       - 'dune-project'
       - '*.opam'
       - '.github/workflows/gpu-sim.yml'
+
+# dune is pinned to the version ci.yml pins (see the comment there): bump
+# DUNE_VERSION in ci.yml, docs.yml, opam-conditions.yml, deploy-pr-preview.yml
+# and gpu-sim.yml together. The gate below parses dune's error-block format.
+env:
+  DUNE_VERSION: "3.25.0"
 
 concurrency:
   group: gpu-sim-${{ github.ref }}
@@ -60,6 +71,9 @@ jobs:
         # bisect_ppx (a with-test dependency) has no release for OCaml 5.4,
         # so the test libraries are installed by name, as ci.yml does.
         run: |
+          opam pin add -y dune "$DUNE_VERSION"
+          opam pin add -y -n dune-configurator "$DUNE_VERSION"
+          opam pin add -y -n dune-build-info "$DUNE_VERSION"
           opam install -y . --deps-only
           opam install -y alcotest qcheck-core yojson astring
 
@@ -81,11 +95,14 @@ jobs:
       #   to keep a stream busy, which exceeds the simulator's default
       #   per-thread budget of 1073741824 instructions (exec-limit error).
       #   With the budget lifted (VGPU_MAX_STEPS=0) it gets further but still
-      #   fails on "stage_to_device returns while the GPU is still busy", which
-      #   looks like the same limit as the test below (no background kernel).
-      # test_blocking_ffi_releases_lock: needs a kernel that runs in the
-      #   background while another domain works. The simulator runs a kernel
-      #   inside the launch call, so the 200 ms wait it measures never happens.
+      #   fails on "stage_to_device returns while the GPU is still busy"; the
+      #   cause of that second failure is not confirmed.
+      # test_blocking_ffi_releases_lock: the 200 ms wait in Device.synchronize
+      #   does happen, but the other domain stalls during it ("wait 201 ms,
+      #   1 minor GCs", "the other domain stalled"). The cause is not
+      #   diagnosed: simulator interaction or a lock held on the CUDA
+      #   synchronise path. Tracked in
+      #   https://github.com/mathiasbourgoin/Sarek/issues/641
       # test_helper_param_const_collision: fails with "PTX codegen: unbound
       #   variable: offset" (Ptx_codegen_error) on the CUDA/PTX device.
       #   Tracked in https://github.com/mathiasbourgoin/Sarek/issues/632
@@ -94,6 +111,7 @@ jobs:
       - name: Test the end-to-end tests on a simulated H100
         run: |
           expected="test_blocking_ffi_releases_lock test_device_buffers test_helper_param_const_collision test_hf_param_identity"
+          export LC_ALL=C
           set +e
           vgpu run opam exec -- dune runtest -j1 sarek/tests/e2e 2>&1 | tee test.log
           status=${PIPESTATUS[0]}
@@ -110,4 +128,14 @@ jobs:
             echo "dune reported $blocks error blocks but $n failing tests were parsed"
             exit 1
           fi
-          [ "$(echo $failed)" = "$expected" ]
+          # dune exits with 1 when tests fail. Any other status (a kill, an
+          # out-of-memory exit 137, a crash) means the run did not complete,
+          # even if the expected failures were printed before it stopped.
+          if [ "$status" -ne 1 ]; then
+            echo "dune exited with status $status, expected 1 (known failures present)"
+            exit 1
+          fi
+          if [ "$(echo $failed)" != "$expected" ]; then
+            echo "the set of failing tests differs from the expected failures"
+            exit 1
+          fi
