@@ -392,13 +392,22 @@
 ; emitter refused every later use ("unbound variable"). Lowering now nests the
 ; rest inside the SLet. Asserts
 ; that PTX is generated for a constant read by the body, by a helper, through
-; another constant, and for a parameter named like a constant.
+; another constant, and for a parameter named like a constant, and that the
+; stored value reads the right binders; then that the same kernels are
+; horizontal fusion members and a fused pair runs on the Interpreter.
 ; Run with: dune exec sarek/tests/codegen_golden/test_ptx_module_const.exe
 
 (executable
  (name test_ptx_module_const)
  (modules test_ptx_module_const)
- (libraries sarek sarek.stdlib spoc.ir sarek_codegen spoc_core)
+ (libraries
+  sarek
+  sarek.stdlib
+  sarek.interp
+  sarek.execute
+  spoc.ir
+  sarek_codegen
+  spoc_core)
  (preprocess
   (pps sarek_ppx)))
 
