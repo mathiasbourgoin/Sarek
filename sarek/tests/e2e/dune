@@ -963,6 +963,25 @@
  (action
   (run %{dep:test_defunc.exe})))
 
+; #640: kernels that bind one name twice (a let in a sequence element, a
+; variable and a helper, nested and duplicate helpers) compute what the source
+; means on every available device. int32-only.
+
+(executable
+ (name test_name_resolution_run)
+ (modules test_name_resolution_run)
+ (libraries sarek sarek.stdlib spoc.ir spoc_core test_helpers unix)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -26-27-32-33-34-39-69)))
+
+(rule
+ (alias runtest)
+ (package sarek)
+ (action
+  (run %{dep:test_name_resolution_run.exe})))
+
 ; L13 tuple-typed vectors E2E ((float32 * int32) vector). Builds the host
 ; custom_type with sarek.tuple_vec, runs a read-modify-write kernel on every
 ; available device, checks against a pure-OCaml reference. GPU devices

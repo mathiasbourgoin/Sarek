@@ -83,6 +83,82 @@ let check_reserved_prefix_all (names : string list) (loc : Sarek_ast.loc) :
     (Ok ())
     names
 
+(** {1 Binder Names (#640)}
+
+    The passes after the typer (convergence analysis, monomorphisation,
+    tail-recursion elimination, lowering, native generation) identify variables
+    and helpers by name. The typer resolves every name, so it also makes that
+    resolution the only one: a binder whose name is already bound in scope is
+    renamed apart, and every reference it resolves to that binder carries the
+    new name. Helpers are moreover unique in the whole kernel, since lowering
+    keeps them in one table. A binder that hides nothing keeps its name, so a
+    kernel without shadowing is typed exactly as before.
+
+    Kernel parameters and external module items (the first
+    [kern_external_item_count] items, reached by name from the native code) are
+    never renamed. *)
+
+(** Every binder name of the kernel being typed, source or new: a new name is
+    never one of them. *)
+let kernel_bound_names : (string, unit) Hashtbl.t = Hashtbl.create 64
+
+(** Every helper name of the kernel being typed. *)
+let kernel_helper_names : (string, unit) Hashtbl.t = Hashtbl.create 16
+
+let reset_binder_names () =
+  Hashtbl.reset kernel_bound_names ;
+  Hashtbl.reset kernel_helper_names
+
+(** The name a new binder of [name] is emitted under. *)
+let binder_name ?(keep = false) ~helper env name =
+  let clashes =
+    find_var name env <> None
+    || find_local_fun name env <> None
+    || binds_emitted name env
+    || (helper && Hashtbl.mem kernel_helper_names name)
+  in
+  let emitted =
+    if keep || not clashes then name
+    else
+      let free cand =
+        (not (Hashtbl.mem kernel_bound_names cand))
+        && (not (binds_emitted cand env))
+        && match lookup cand env with LNotFound -> true | _ -> false
+      in
+      let rec go k =
+        let cand = Printf.sprintf "%s_%d" name k in
+        if free cand then cand else go (k + 1)
+      in
+      go 1
+  in
+  Hashtbl.replace kernel_bound_names name () ;
+  Hashtbl.replace kernel_bound_names emitted () ;
+  if helper then Hashtbl.replace kernel_helper_names emitted () ;
+  emitted
+
+(** Bind a variable [name] in [env]: its emitted name and the new scope. *)
+let bind_var env name vi =
+  let emitted = binder_name ~helper:false env name in
+  (emitted, add_var ~emitted name vi env)
+
+(** Refuse a value of function type where it has no runtime representation
+    (#640): a helper is applied by name, never passed as an argument nor matched
+    on. [what] names the position. *)
+let refuse_function_value ~what (e : texpr) : unit result =
+  match repr e.ty with
+  | TFun _ ->
+      Error
+        [
+          Invalid_kernel
+            ( what
+              ^ " is a function: a helper can only be called by name. Passing \
+                 a helper as an argument or matching on one is not supported; \
+                 call the helper directly, or select it with `let f = if c \
+                 then g else h in f x`.",
+              e.te_loc );
+        ]
+  | _ -> Ok ()
+
 (** {1 Type Validators}
 
     Result-returning validators for type checking with error messages.
@@ -511,7 +587,7 @@ let infer_control_flow ~infer (env : t) (loc : Sarek_ast.loc) (expr : expr_desc)
           vi_is_vec = false;
         }
       in
-      let env' = add_var var vi env in
+      let var, env' = bind_var env var vi in
       let* tbody, _ = infer env' body in
       Ok (mk_texpr (TEFor (var, var_id, tlo, thi, dir, tbody)) t_unit loc, env)
   | EWhile (cond, body) ->
@@ -746,11 +822,16 @@ let infer_let_binding ~infer (env : t) (loc : Sarek_ast.loc) (expr : expr_desc)
             Error [Immutable_variable (name, loc)]
           else
             let* () = unify_or_error tv.ty vi.vi_type value.expr_loc in
-            Ok (mk_texpr (TEAssign (name, vi.vi_index, tv)) t_unit loc, env))
+            Ok
+              ( mk_texpr
+                  (TEAssign (emitted_name name env, vi.vi_index, tv))
+                  t_unit
+                  loc,
+                env ))
   | ELet (name, ty_annot, value, body) ->
       let* () = check_reserved_prefix name loc in
       let env_in = enter_level env in
-      let* tv, env_after = infer env_in value in
+      let* tv, _ = infer env_in value in
       let* () =
         match ty_annot with
         | None -> Ok ()
@@ -768,16 +849,15 @@ let infer_let_binding ~infer (env : t) (loc : Sarek_ast.loc) (expr : expr_desc)
           vi_is_vec = false;
         }
       in
-      (* Restore variable bindings to pre-value state so bindings introduced
-         while inferring [value] (e.g. nested let) do not leak into the body;
-         keep the unification state carried by [env_after]. *)
-      let env_clean = {env_after with vars = env_in.vars} in
-      let env'' = add_var name vi (exit_level env_clean) in
-      let* tb, env'' = infer env'' body in
-      Ok (mk_texpr (TELet (name, var_id, tv, tb)) tb.ty loc, env'')
+      (* The body is typed in the scope of the [let] itself: nothing bound
+         while typing [value] reaches it, and nothing bound in the body
+         reaches the code after the [let] (#640). *)
+      let name, env_body = bind_var env name vi in
+      let* tb, _ = infer env_body body in
+      Ok (mk_texpr (TELet (name, var_id, tv, tb)) tb.ty loc, env)
   | ELetMut (name, ty_annot, value, body) ->
       let* () = check_reserved_prefix name loc in
-      let* tv, env = infer env value in
+      let* tv, _ = infer env value in
       let* () =
         match ty_annot with
         | None -> Ok ()
@@ -795,9 +875,9 @@ let infer_let_binding ~infer (env : t) (loc : Sarek_ast.loc) (expr : expr_desc)
           vi_is_vec = false;
         }
       in
-      let env' = add_var name vi env in
-      let* tb, env' = infer env' body in
-      Ok (mk_texpr (TELetMut (name, var_id, tv, tb)) tb.ty loc, env')
+      let name, env_body = bind_var env name vi in
+      let* tb, _ = infer env_body body in
+      Ok (mk_texpr (TELetMut (name, var_id, tv, tb)) tb.ty loc, env)
   | ELetRec (name, params, ret_ty_opt, fn_body, cont) ->
       Sarek_debug.log "ELetRec '%s'" name ;
       let* () = check_reserved_prefix name loc in
@@ -821,31 +901,39 @@ let infer_let_binding ~infer (env : t) (loc : Sarek_ast.loc) (expr : expr_desc)
         | None -> fresh_tvar ~level:env_inner.current_level ()
       in
       let fn_ty = TFun (param_tys, ret_ty) in
-      let env_with_fn = add_local_fun name (mono fn_ty) env_inner in
+      (* A kernel-local helper is recursive: its own name is in scope in its
+         body. *)
+      let fn_name = binder_name ~helper:true env name in
+      let env_with_fn =
+        add_local_fun ~emitted:fn_name name (mono fn_ty) env_inner
+      in
       (* Add parameters to environment *)
       let tparams, env_with_params =
         List.fold_left2
           (fun (acc, env) p param_ty ->
             let pid = fresh_var_id () in
+            let param_vi =
+              {
+                vi_type = param_ty;
+                vi_mutable = false;
+                vi_is_param = false;
+                (* the id the parameter is bound with ([tparam_id]): a use
+                   carries the identity of its binder (#640) *)
+                vi_index = pid;
+                vi_is_vec = false;
+              }
+            in
+            let param_name, env = bind_var env p.param_name param_vi in
             let tparam =
               {
-                tparam_name = p.param_name;
+                tparam_name = param_name;
                 tparam_type = param_ty;
                 tparam_index = List.length acc;
                 tparam_is_vec = false;
                 tparam_id = pid;
               }
             in
-            let param_vi =
-              {
-                vi_type = param_ty;
-                vi_mutable = false;
-                vi_is_param = false;
-                vi_index = 0;
-                vi_is_vec = false;
-              }
-            in
-            (tparam :: acc, add_var p.param_name param_vi env))
+            (tparam :: acc, env))
           ([], env_with_fn)
           params
           param_tys
@@ -856,12 +944,12 @@ let infer_let_binding ~infer (env : t) (loc : Sarek_ast.loc) (expr : expr_desc)
       let* () = unify_or_error ret_ty tfn_body.ty fn_body.expr_loc in
       (* Generalize function type for use in continuation *)
       let fn_scheme = generalize env.current_level fn_ty in
-      let env_for_cont = add_local_fun name fn_scheme env in
+      let env_for_cont = add_local_fun ~emitted:fn_name name fn_scheme env in
       (* Type the continuation with the function in scope *)
-      let* tcont, env = infer env_for_cont cont in
+      let* tcont, _ = infer env_for_cont cont in
       Ok
         ( mk_texpr
-            (TELetRec (name, fn_id, tparams, tfn_body, tcont))
+            (TELetRec (fn_name, fn_id, tparams, tfn_body, tcont))
             tcont.ty
             loc,
           env )
@@ -925,8 +1013,8 @@ let rec infer (env : t) (expr : expr) : (texpr * t) result =
       match lookup name env with
       | LVar info ->
           let id = info.vi_index in
-          (* Use the index as ID *)
-          Ok (mk_texpr (TEVar (name, id)) info.vi_type loc, env)
+          (* Use the index as ID, and the name of the binder (#640) *)
+          Ok (mk_texpr (TEVar (emitted_name name env, id)) info.vi_type loc, env)
       | LIntrinsicConst info ->
           let* () = refuse_if_unlowered info.const_ref loc in
           Ok
@@ -953,7 +1041,7 @@ let rec infer (env : t) (expr : expr) : (texpr * t) result =
           (* Instantiate the polymorphic scheme to get a fresh type *)
           let typ = instantiate scheme in
           let id = fresh_var_id () in
-          Ok (mk_texpr (TEVar (name, id)) typ loc, env)
+          Ok (mk_texpr (TEVar (emitted_name name env, id)) typ loc, env)
       | LNotFound ->
           (* A qualified name ([M.f]) that nothing in the environment binds.
              This used to be accepted with a fresh type variable on the theory
@@ -1044,6 +1132,14 @@ let rec infer (env : t) (expr : expr) : (texpr * t) result =
                          errs)
                 | _ -> Error errs)
           in
+          let* () =
+            List.fold_left
+              (fun acc targ ->
+                let* () = acc in
+                refuse_function_value ~what:"This argument" targ)
+              (Ok ())
+              targs
+          in
           Ok (mk_texpr (TEApp (tfn, targs)) (repr ret_ty) loc, env))
   (* Let bindings *)
   | EAssign _ | ELet _ | ELetMut _ | ELetRec _ ->
@@ -1054,6 +1150,7 @@ let rec infer (env : t) (expr : expr) : (texpr * t) result =
   (* Match *)
   | EMatch (scrutinee, cases) ->
       let* ts, env = infer env scrutinee in
+      let* () = refuse_function_value ~what:"The matched value" ts in
       let* tcases, result_ty, env = infer_match_cases env ts.ty cases loc in
       Ok (mk_texpr (TEMatch (ts, tcases)) result_ty loc, env)
   (* Data structures *)
@@ -1107,14 +1204,14 @@ let rec infer (env : t) (expr : expr) : (texpr * t) result =
           vi_is_vec = false;
         }
       in
-      let env' = add_var name vi env in
-      let* tbody, env' = infer env' body in
+      let name, env_body = bind_var env name vi in
+      let* tbody, _ = infer env_body body in
       Ok
         ( mk_texpr
             (TELetShared (name, var_id, elem_t, tsize_opt, tbody))
             tbody.ty
             loc,
-          env' )
+          env )
   | ESuperstep (name, divergent, step_body, cont) ->
       (* The superstep name is a user-written binder: guard it against the
          reserved-name policy exactly as other binders (see [MFun]) — a
@@ -1208,7 +1305,7 @@ and infer_pattern env scrutinee_ty pat =
           vi_is_vec = false;
         }
       in
-      let env' = add_var name vi env in
+      let name, env' = bind_var env name vi in
       Ok
         ( {tpat = TPVar (name, var_id); tpat_ty = scrutinee_ty; tpat_loc = loc},
           env' )
@@ -1366,15 +1463,18 @@ let infer_kernel (env : t) (kernel : Sarek_ast.kernel) : tkernel result =
   in
   let* ttypes, env_with_types = add_type_decls env [] kernel.kern_types in
 
-  (* Type module items next to extend the environment *)
-  let rec add_module_items env acc = function
+  (* Type module items next to extend the environment. The first
+     [kern_external_item_count] items are external: native code reaches them
+     by name, so they keep it. *)
+  let rec add_module_items env idx acc = function
     | [] -> Ok (List.rev acc, env)
     | item :: rest -> (
+        let keep = idx < kernel.kern_external_item_count in
         match item with
         | Sarek_ast.MConst (name, ty_expr, value) ->
             let* () = check_reserved_prefix name value.expr_loc in
             let ty = type_of_type_expr_env env ty_expr in
-            let* tvalue, env' = infer env value in
+            let* tvalue, _ = infer env value in
             let* () = unify_or_error tvalue.ty ty value.expr_loc in
             let var_id = fresh_var_id () in
             let vi =
@@ -1386,10 +1486,12 @@ let infer_kernel (env : t) (kernel : Sarek_ast.kernel) : tkernel result =
                 vi_is_vec = false;
               }
             in
-            let env'' = add_var name vi env' in
+            let name' = binder_name ~keep ~helper:false env name in
+            let env'' = add_var ~emitted:name' name vi env in
             add_module_items
               env''
-              (TMConst (name, var_id, ty, tvalue) :: acc)
+              (idx + 1)
+              (TMConst (name', var_id, ty, tvalue) :: acc)
               rest
         | Sarek_ast.MFun (name, is_rec, params, body) ->
             (* Check for reserved keywords *)
@@ -1406,37 +1508,11 @@ let infer_kernel (env : t) (kernel : Sarek_ast.kernel) : tkernel result =
               let env_inner = enter_level env in
               (* Create a shared type variable context for all params at inner level *)
               let tvar_ctx = fresh_tvar_ctx ~level:env_inner.current_level () in
-              let rec add_fun_params env idx acc = function
-                | [] -> Ok (List.rev acc, env)
-                | p :: rest ->
-                    let ty = type_of_type_expr_ctx env tvar_ctx p.param_type in
-                    let is_vec = match ty with TVec _ -> true | _ -> false in
-                    let var_id = fresh_var_id () in
-                    let vi =
-                      {
-                        vi_type = ty;
-                        vi_mutable = false;
-                        vi_is_param = false;
-                        vi_index = var_id;
-                        vi_is_vec = is_vec;
-                      }
-                    in
-                    let env' = add_var p.param_name vi env in
-                    let tparam =
-                      {
-                        tparam_name = p.param_name;
-                        tparam_type = ty;
-                        tparam_index = idx;
-                        tparam_is_vec = is_vec;
-                        tparam_id = var_id;
-                      }
-                    in
-                    add_fun_params env' (idx + 1) (tparam :: acc) rest
+              let param_tys =
+                List.map
+                  (fun p -> type_of_type_expr_ctx env tvar_ctx p.param_type)
+                  params
               in
-              let* tparams, env_fun = add_fun_params env_inner 0 [] params in
-              (* For recursive functions, add a placeholder type for the function
-                 so it can reference itself in its body *)
-              let param_types = List.map (fun p -> p.tparam_type) tparams in
               let ret_type_var =
                 (* [fresh_tvar_id], NOT [fresh_var_id] (backlog-183). This was
                    the only site in the tree drawing a TYPE-variable id from the
@@ -1453,12 +1529,49 @@ let infer_kernel (env : t) (kernel : Sarek_ast.kernel) : tkernel result =
                    for. *)
                 TVar (ref (Unbound (fresh_tvar_id (), env_inner.current_level)))
               in
-              let fn_ty_placeholder = TFun (param_types, ret_type_var) in
-              let env_body =
+              let fn_name = binder_name ~keep ~helper:true env name in
+              (* For recursive functions, add a placeholder type for the function
+                 so it can reference itself in its body. Before the parameters,
+                 which hide it when they share its name. *)
+              let env_self =
                 if is_rec then
-                  add_local_fun name (mono fn_ty_placeholder) env_fun
-                else env_fun
+                  add_local_fun
+                    ~emitted:fn_name
+                    name
+                    (mono (TFun (param_tys, ret_type_var)))
+                    env_inner
+                else env_inner
               in
+              let rec add_fun_params env idx acc = function
+                | [] -> Ok (List.rev acc, env)
+                | (p, ty) :: rest ->
+                    let is_vec = match ty with TVec _ -> true | _ -> false in
+                    let var_id = fresh_var_id () in
+                    let vi =
+                      {
+                        vi_type = ty;
+                        vi_mutable = false;
+                        vi_is_param = false;
+                        vi_index = var_id;
+                        vi_is_vec = is_vec;
+                      }
+                    in
+                    let param_name, env' = bind_var env p.param_name vi in
+                    let tparam =
+                      {
+                        tparam_name = param_name;
+                        tparam_type = ty;
+                        tparam_index = idx;
+                        tparam_is_vec = is_vec;
+                        tparam_id = var_id;
+                      }
+                    in
+                    add_fun_params env' (idx + 1) (tparam :: acc) rest
+              in
+              let* tparams, env_body =
+                add_fun_params env_self 0 [] (List.combine params param_tys)
+              in
+              let param_types = List.map (fun p -> p.tparam_type) tparams in
               let* tbody, _ = infer env_body body in
               let fn_ty = TFun (param_types, tbody.ty) in
               (* Generalize the function type to create a polymorphic scheme *)
@@ -1468,15 +1581,23 @@ let infer_kernel (env : t) (kernel : Sarek_ast.kernel) : tkernel result =
                   "MFun %s : %s"
                   name
                   (Sarek_types.typ_to_string fn_ty) ;
-              let env'' = add_local_fun name fn_scheme env in
+              let env'' = add_local_fun ~emitted:fn_name name fn_scheme env in
               add_module_items
                 env''
-                (TMFun (name, is_rec, tparams, tbody) :: acc)
+                (idx + 1)
+                (TMFun (fn_name, is_rec, tparams, tbody) :: acc)
                 rest
             end)
   in
+  (* A new name never takes the name of a kernel parameter: the parameters
+     are bound after the module items, which a new name must not reach. *)
+  reset_binder_names () ;
+  List.iter
+    (fun (p : Sarek_ast.param) ->
+      Hashtbl.replace kernel_bound_names p.param_name ())
+    kernel.kern_params ;
   let* tmodule_items, env_after_mods =
-    add_module_items env_with_types [] kernel.kern_module_items
+    add_module_items env_with_types 0 [] kernel.kern_module_items
   in
   (* Add parameters to environment *)
   let rec add_params env idx acc = function
