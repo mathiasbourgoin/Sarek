@@ -99,11 +99,12 @@
  *   scope — so Native alone is blind to a missing prefix, and case 2's value
  *   comes from the other backends.
  *
- * The refusal guard's own behaviour is NOT covered here, because it fires
- * during lowering and so is unobservable from a running test. It is pinned as a
- * negative-compile case instead:
- * sarek/tests/negative/test_helper_param_shadows_const.ml, asserted by
- * `make test_negative`.
+ * A THIRD CASE, since #640. The lowering also refused, with a diagnostic, a
+ * helper parameter named like a constant the helper reaches only through
+ * another constant's initializer. The typer now renames a parameter that
+ * shadows a constant apart, so the two never share a name in the lowered helper
+ * and that kernel compiles; the case checks that it also computes the right
+ * value (the constant through [base], the argument through the parameter).
  ******************************************************************************)
 
 module Device = Spoc_core.Device
@@ -150,6 +151,20 @@ let prefixing_kernel =
       let open Std in
       let (offset : float32) = 7.0 in
       let shifted (x : float32) : float32 = x +. offset in
+      fun (out : float32 vector) (src : float32 vector) (n : int32) ->
+        let t = thread_idx_x + (block_idx_x * block_dim_x) in
+        if t < n then out.(t) <- shifted src.(t)]
+
+(* The parameter [scale] shadows the constant [scale], which the helper also
+   reaches through [base]'s initializer: [shifted x] is [(100.0 +. 1.0) +. x].
+   Refused at lowering before #640. *)
+let transitive_kernel =
+  snd
+    [%kernel
+      let open Std in
+      let (scale : float32) = 100.0 in
+      let (base : float32) = scale +. 1.0 in
+      let shifted (scale : float32) : float32 = base +. scale in
       fun (out : float32 vector) (src : float32 vector) (n : int32) ->
         let t = thread_idx_x + (block_idx_x * block_dim_x) in
         if t < n then out.(t) <- shifted src.(t)]
@@ -244,6 +259,17 @@ let () =
              ~label:"const still prefixed"
              ~kernel:prefixing_kernel
              ~expected:(fun x -> x +. 7.0))
+      then any_failure := true ;
+      (* the constant through [base] and the argument through the parameter:
+         101.0 +. x. Either one read in place of the other gives 200.0 or
+         x +. x +. 1.0. *)
+      if
+        not
+          (run_case
+             dev
+             ~label:"param shadows, reached"
+             ~kernel:transitive_kernel
+             ~expected:(fun x -> 101.0 +. x))
       then any_failure := true)
     devs ;
   Printf.printf "%d device(s) exercised\n%!" (Array.length devs) ;

@@ -252,15 +252,6 @@ let pow2_kernel =
       o.(5l) <- x mod 1024l ;
       o.(6l) <- (thread_idx_x + 5l) / 4l]
 
-(* [j] is [i + 1] for the first [i]; the second [i] must not redirect it. *)
-let shadowed_atom =
-  [%kernel
-    fun (o : float32 vector) ->
-      let i = thread_idx_x * 2l in
-      let j = i + 1l in
-      let i = i * 4l in
-      o.(j + i - i) <- 1.0]
-
 (******************************************************************************
  * ld.global.nc and mul.wide
  ******************************************************************************)
@@ -735,13 +726,6 @@ let test_pow2_division_exact () =
       mx;
     ]
 
-let test_rebound_atom_is_not_folded () =
-  let ptx = ptx_of (ir_of shadowed_atom) in
-  Alcotest.(check bool)
-    "j keeps its own register: no +1 element offset on the old i"
-    false
-    (contains ptx "+4]")
-
 let ir_var name ty =
   {var_name = name; var_id = 0; var_type = ty; var_mutable = false}
 
@@ -749,6 +733,50 @@ let float_out_param () =
   DParam
     ( ir_var "o" (TVec TFloat32),
       Some {arr_elttype = TFloat32; arr_memspace = Global} )
+
+(* The rebinding tests below build their IR by hand: the typer renames a binder
+   that shadows another apart (#640), so the PPX no longer emits two binders of
+   one name and a [%kernel] source cannot reach this shape. [second] is the
+   name of the second binder: the same name is the shape under test, another
+   name the control in which folding is correct. *)
+
+(* [j] is [i + 1] for the first [i]; the second [i] must not redirect it:
+   [let i = tid * 2 in let j = i + 1 in let i = i * 4 in o.(j + i - i) <- 1.0] *)
+let shadowed_atom ~second =
+  let i = {(ir_var "i" TInt32) with var_id = 1}
+  and j = {(ir_var "j" TInt32) with var_id = 2}
+  and i' = {(ir_var second TInt32) with var_id = 3} in
+  {
+    default_kernel with
+    kern_name = "shadowed_atom";
+    kern_params = [float_out_param ()];
+    kern_body =
+      SLet
+        ( i,
+          EBinop (Mul, EIntrinsic ([], "thread_idx_x", []), EConst (CInt32 2l)),
+          SLet
+            ( j,
+              EBinop (Add, EVar i, EConst (CInt32 1l)),
+              SLet
+                ( i',
+                  EBinop (Mul, EVar i, EConst (CInt32 4l)),
+                  SAssign
+                    ( LArrayElem
+                        ( "o",
+                          EBinop (Sub, EBinop (Add, EVar j, EVar i'), EVar i')
+                        ),
+                      EConst (CFloat32 1.0) ) ) ) );
+  }
+
+let test_rebound_atom_is_not_folded () =
+  Alcotest.(check bool)
+    "j keeps its own register: no +1 element offset on the old i"
+    false
+    (contains (ptx_of (shadowed_atom ~second:"i")) "+4]") ;
+  Alcotest.(check bool)
+    "control: a second binder of another name leaves j foldable onto i"
+    true
+    (contains (ptx_of (shadowed_atom ~second:"i2")) "+4]")
 
 (* A match arm whose pattern variable is named like an earlier literal [let]:
    inside the arm the index is the payload, not the literal 3. *)
@@ -814,32 +842,48 @@ let test_cast_alias_is_not_stable () =
 (* [v] is [a + 1] for the first [a]; rebinding [a] as a shared (or local) array
    must forget that: [v] keeps its own register, no [+4] offset on the array's
    base. *)
-let rebound_as_shared_array =
-  [%kernel
-    fun (o : float32 vector) (n : int32) ->
-      let a = n * 2l in
-      let v = a + 1l in
-      let a = create_array 64 Shared in
-      a.(0l) <- 1.0 ;
-      o.(v) <- 2.0]
-
-let rebound_as_local_array =
-  [%kernel
-    fun (o : float32 vector) (n : int32) ->
-      let a = n * 2l in
-      let v = a + 1l in
-      let a = create_array 64 Local in
-      a.(0l) <- 1.0 ;
-      o.(v) <- 2.0]
+(* [let a = n * 2 in let v = a + 1 in let a = create_array 64 <mem> in
+   a.(0) <- 1.0 ; o.(v) <- 2.0], the second binder named [second]. *)
+let rebound_as_array mem ~second =
+  let n = {(ir_var "n" TInt32) with var_id = 1}
+  and a = {(ir_var "a" TInt32) with var_id = 2}
+  and v = {(ir_var "v" TInt32) with var_id = 3}
+  and arr = {(ir_var second (TArray (TFloat32, mem))) with var_id = 4} in
+  {
+    default_kernel with
+    kern_name = "rebound_as_array";
+    kern_params = [float_out_param (); DParam (n, None)];
+    kern_body =
+      SLet
+        ( a,
+          EBinop (Mul, EVar n, EConst (CInt32 2l)),
+          SLet
+            ( v,
+              EBinop (Add, EVar a, EConst (CInt32 1l)),
+              SLet
+                ( arr,
+                  EArrayCreate (TFloat32, EConst (CInt32 64l), mem),
+                  SSeq
+                    [
+                      SAssign
+                        ( LArrayElem (second, EConst (CInt32 0l)),
+                          EConst (CFloat32 1.0) );
+                      SAssign (LArrayElem ("o", EVar v), EConst (CFloat32 2.0));
+                    ] ) ) );
+  }
 
 let test_array_rebinding_forgets_facts () =
   List.iter
-    (fun (label, k) ->
+    (fun (label, mem) ->
       Alcotest.(check bool)
         (label ^ ": v is not folded onto the new array's register")
         false
-        (contains (ptx_of (ir_of k)) "+4]"))
-    [("shared", rebound_as_shared_array); ("local", rebound_as_local_array)]
+        (contains (ptx_of (rebound_as_array mem ~second:"a")) "+4]") ;
+      Alcotest.(check bool)
+        (label ^ ": control, an array of another name leaves v foldable")
+        true
+        (contains (ptx_of (rebound_as_array mem ~second:"b")) "+4]"))
+    [("shared", Shared); ("local", Local)]
 
 (* A [for] variable named like an earlier [let] is the loop counter, whatever
    was known about the [let]: the literal 3, or a non-negative range. *)

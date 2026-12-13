@@ -34,6 +34,13 @@
 ;   condition; strict variance analysis, as for warp collectives)
 ; - test_barrier_diverged_dup_helper: "Barrier called in diverged control flow" (the barrier
 ;   helper is the later of two module helpers with the same name)
+; - test_barrier_diverged_shadow_leak, _shadowed_mut, _recursive_dup,
+;   _fun_select, _fun_select_let, _select_write, _captured,
+;   _varying_arg_write: "Barrier called in diverged control flow" (#640: a
+;   name resolved as the typer resolves it, a thread-dependent selection of a
+;   helper, a variance through a helper's captures or arguments)
+; - test_fun_match: "The matched value is a function"; test_fun_arg: "This
+;   argument is a function" (#640: function values the analysis cannot follow)
 ; - test_warp_arity: "Wrong number of arguments: expected 2, got 1"
 ; - test_warp_lane_type: "Cannot unify types" (a float32 lane operand)
 ; - test_warp_value_type: "shuffles int32, float32 or float64 values" (a bool)
@@ -513,25 +520,6 @@
  (name neg_test_sarek_type_extension)
  (modules test_sarek_type_extension)
  (libraries sarek sarek.stdlib sarek.ppx.lib)
- (preprocess
-  (pps sarek_ppx))
- (flags
-  (:standard -w -33))
- (enabled_if
-  (= %{profile} "negative")))
-
-; backlog-180 (H3): a helper PARAMETER colliding with a module constant the
-; helper needs transitively (through another constant's initializer). This is the
-; one shape the H3 fix turned into a hard rejection rather than a correction, so
-; it is the half of that fix no running test can observe.
-
-(library
- (name neg_test_helper_param_shadows_const)
- (modules test_helper_param_shadows_const)
- ; spoc_core is listed because this case actually USES it (the vector type), so
- ; that a guard that stops firing yields a clean compile rather than an unbound
- ; module from a sibling's copied preamble.
- (libraries sarek sarek.stdlib sarek.ppx.lib spoc_core)
  (preprocess
   (pps sarek_ppx))
  (flags
@@ -1341,6 +1329,116 @@
 (library
  (name neg_test_barrier_diverged_dup_helper)
  (modules test_barrier_diverged_dup_helper)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_barrier_diverged_shadow_leak)
+ (modules test_barrier_diverged_shadow_leak)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_barrier_diverged_shadowed_mut)
+ (modules test_barrier_diverged_shadowed_mut)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_barrier_diverged_recursive_dup)
+ (modules test_barrier_diverged_recursive_dup)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_barrier_diverged_fun_select)
+ (modules test_barrier_diverged_fun_select)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_barrier_diverged_fun_select_let)
+ (modules test_barrier_diverged_fun_select_let)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_barrier_diverged_select_write)
+ (modules test_barrier_diverged_select_write)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_barrier_diverged_captured)
+ (modules test_barrier_diverged_captured)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_barrier_diverged_varying_arg_write)
+ (modules test_barrier_diverged_varying_arg_write)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_fun_match)
+ (modules test_fun_match)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_fun_arg)
+ (modules test_fun_arg)
  (libraries sarek sarek.stdlib sarek.ppx.lib)
  (preprocess
   (pps sarek_ppx))

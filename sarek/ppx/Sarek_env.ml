@@ -99,6 +99,10 @@ type t = {
   current_level : int;  (** For let-polymorphism *)
   local_funs : (string * scheme) StringMap.t;
       (** Local function definitions with polymorphic schemes *)
+  emitted : string StringMap.t;
+      (** Source name -> the name the typed tree gives the binder in scope, for
+          a binder renamed apart because its name was already bound (#640). A
+          name absent here is emitted unchanged. *)
 }
 
 (** Empty environment *)
@@ -112,11 +116,29 @@ let empty =
     fields = StringMap.empty;
     current_level = 0;
     local_funs = StringMap.empty;
+    emitted = StringMap.empty;
   }
 
 (** Environment operations - all return new environments *)
 
-let add_var name info env = {env with vars = StringMap.add name info env.vars}
+(** Record the name [name]'s new binder is emitted under ([None]: [name]
+    itself). *)
+let set_emitted name emitted env =
+  match emitted with
+  | Some e when e <> name -> StringMap.add name e env.emitted
+  | _ -> StringMap.remove name env.emitted
+
+(** Variables and local functions share one scope (#640): a binder hides
+    whichever earlier binder of the same name, variable or function, so the
+    innermost one wins whatever the order of definition. [emitted] is the name
+    the typed tree binds it under (see {!emitted_name}). *)
+let add_var ?emitted name info env =
+  {
+    env with
+    vars = StringMap.add name info env.vars;
+    local_funs = StringMap.remove name env.local_funs;
+    emitted = set_emitted name emitted env;
+  }
 
 let add_type name info env =
   match info with
@@ -155,7 +177,7 @@ let add_intrinsic_const name info env =
     helper called [warp_size] would resolve to the refused intrinsic and be
     refused, or worse, silently call it. Only refused names are shadowed here;
     other names keep their existing resolution order. *)
-let add_local_fun name scheme env =
+let add_local_fun ?emitted name scheme env =
   let is_refused_name = Sarek_unlowered.is_refused_name name in
   let env =
     if is_refused_name then
@@ -166,7 +188,25 @@ let add_local_fun name scheme env =
       }
     else env
   in
-  {env with local_funs = StringMap.add name (name, scheme) env.local_funs}
+  {
+    env with
+    local_funs = StringMap.add name (name, scheme) env.local_funs;
+    vars = StringMap.remove name env.vars;
+    emitted = set_emitted name emitted env;
+  }
+
+(** The name the typed tree gives the variable or local function [name] in
+    scope. *)
+let emitted_name name env =
+  Option.value ~default:name (StringMap.find_opt name env.emitted)
+
+(** Is [name] the emitted name of a variable or local function in scope? *)
+let binds_emitted name env =
+  let unrenamed m =
+    StringMap.mem name m && not (StringMap.mem name env.emitted)
+  in
+  unrenamed env.vars || unrenamed env.local_funs
+  || StringMap.exists (fun _ e -> e = name) env.emitted
 
 let find_var name env = StringMap.find_opt name env.vars
 

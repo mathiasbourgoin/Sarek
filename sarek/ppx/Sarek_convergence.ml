@@ -252,10 +252,12 @@ let rec vars_of acc (e : texpr) : StringSet.t =
     to a mutable bound inside [body], through the recursive analysis of that
     one), the conditions of [if] and [while], the bounds of [for], the scrutinee
     of [match], the value of [let] and [let mut] (also read by
-    [has_varying_return_with] on every statement of a sequence). The values
-    assigned to a mutable bound outside [body], and every other operand (for
-    instance what is stored into an array), are never asked about, so a name
-    that occurs only there does not matter. *)
+    [has_varying_return_with] on every statement of a sequence), the arguments
+    of a call (they decide which parameters of the helper vary) and every
+    variable a helper defined in [body] reads (its captured environment). The
+    values assigned to a mutable bound outside [body], and every other operand
+    (for instance what is stored into an array), are never asked about, so a
+    name that occurs only there does not matter. *)
 let relevant_reads name (body : texpr) : StringSet.t =
   let rec bound acc (e : texpr) =
     let acc =
@@ -272,6 +274,11 @@ let relevant_reads name (body : texpr) : StringSet.t =
       | TEIf (c, _, _) | TEWhile (c, _) | TEMatch (c, _) -> vars_of acc c
       | TEFor (_, _, lo, hi, _, _) -> vars_of (vars_of acc lo) hi
       | TELet (_, _, v, _) | TELetMut (_, _, v, _) -> vars_of acc v
+      (* A call decides with its arguments which parameters of the helper
+         vary, and a helper defined in [body] keeps, as its captured
+         environment, the variables it reads (#640). *)
+      | TEApp (_, args) -> List.fold_left vars_of acc args
+      | TELetRec (_, _, _, fn_body, _) -> vars_of acc fn_body
       | _ -> acc
     in
     List.fold_left go acc (sub_exprs e)
@@ -891,7 +898,9 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
           variance = add_def ctx.variance ctx.varying_vars name params fn_body;
         }
       in
-      check_expr ctx fn_body @ check_expr ctx' cont
+      (* A kernel-local helper is recursive (its name is in scope in its body,
+         as the typer resolves it): its body sees itself (#640). *)
+      check_expr ctx' fn_body @ check_expr ctx' cont
 
 (** Strict analysis: a call to a helper whose body is checked with the
     parameters that the call makes thread-varying. The definition itself is
@@ -985,6 +994,15 @@ let check_toplevel_expr (te : texpr) : Sarek_error.error list =
 
 (** Check a kernel for convergence safety *)
 let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
+  (* The kernel as lowering reads it: after defunctionalization, a call through
+     [let f = if c then g else h in f x] or [(if c then g else h) x] is a call
+     of each helper under [c] (#640). A kernel defunctionalization refuses is
+     refused by the pipeline after this check; it is checked as written. *)
+  let kernel =
+    match Sarek_defunc.defunctionalize kernel with
+    | k -> k
+    | exception Sarek_error.Sarek_error _ -> kernel
+  in
   Hashtbl.reset assigned_memo ;
   Def_pair_tbl.reset same_defs_memo ;
   (* Module functions that contain a synchronisation point, in definition order
