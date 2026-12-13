@@ -235,10 +235,12 @@ let declaration_count body name =
   go 0 0
 
 (* The negative case, from review on #362: a helper whose local merely SHARES a
-   module constant's name must get exactly ONE declaration of it — its own. Two
-   is the redeclaration the over-approximating collector produced; zero would
-   mean the local itself went missing. *)
-let check_shadow name gen ~const_name ~helper_name ir =
+   module constant's name must get exactly ONE declaration of that name — its
+   own. Two is the redeclaration the over-approximating collector produced; zero
+   would mean the local itself went missing. Since #640 the typer renames the
+   local apart ([local_name]), so the property reads: no declaration of the
+   constant's name (no copy of the constant) and exactly one of the local. *)
+let check_shadow name gen ~const_name ~local_name ~helper_name ir =
   match gen ir with
   | src -> (
       match helper_body ~src ~helper_name with
@@ -253,12 +255,21 @@ let check_shadow name gen ~const_name ~helper_name ir =
           let c = declaration_count body const_name in
           expect
             (Printf.sprintf
-               "%s/shadow: %s declared exactly once in %s (got %d)"
+               "%s/shadow: no copy of %s in %s (got %d)"
                name
                const_name
                helper_name
                c)
-            (c = 1) ;
+            (c = 0) ;
+          let l = declaration_count body local_name in
+          expect
+            (Printf.sprintf
+               "%s/shadow: %s declared exactly once in %s (got %d)"
+               name
+               local_name
+               helper_name
+               l)
+            (l = 1) ;
           if name = "GLSL" && glslang_available then
             expect
               (Printf.sprintf
@@ -346,6 +357,7 @@ let () =
         name
         gen
         ~const_name:"gain"
+        ~local_name:"gain_1"
         ~helper_name:"twice"
         (ir_of shadow_const_kernel))
     backends ;

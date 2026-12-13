@@ -169,11 +169,6 @@ let rec find_let name (e : texpr) : int option =
   | TELet (n, id, _, _) when n = name -> Some id
   | _ -> List.find_map (find_let name) (Sarek_convergence.sub_exprs e)
 
-let rec first_if_cond (e : texpr) : texpr option =
-  match e.te with
-  | TEIf (c, _, _) -> Some c
-  | _ -> List.find_map first_if_cond (Sarek_convergence.sub_exprs e)
-
 let rec var_ids (e : texpr) =
   (match e.te with TEVar (_, id) -> [id] | _ -> [])
   @ List.concat_map var_ids (Sarek_convergence.sub_exprs e)
@@ -187,15 +182,40 @@ let leak_src =
   if t > 0l then block_barrier () ;
   v.(thread_idx_x) <- t|}
 
-let test_seq_let_does_not_leak () =
-  let tk = accepted leak_src in
+(* The same leak through an [if] branch. *)
+let branch_leak_src =
+  {|fun (v : int32 vector) ->
+  let t = 0l in
+  if thread_idx_x > 5l then (let t = thread_idx_x in v.(0) <- t) ;
+  if t > 0l then block_barrier () ;
+  v.(thread_idx_x) <- t|}
+
+(* The mirror case: the outer [t] varies, the inner one is uniform; refused
+   (sarek/tests/negative/test_barrier_diverged_shadow_leak.ml), and refused
+   because the condition reads the outer [t]. *)
+let mirror_src =
+  {|fun (v : int32 vector) ->
+  let t = thread_idx_x in
+  (let t = 0l in v.(t) <- t) ;
+  if t > 0l then block_barrier () ;
+  v.(thread_idx_x) <- t|}
+
+(** The condition of the first [if] of the body after [skip] reads the first
+    [let t] of the body, in the typed tree and in the lowered code. The lowered
+    identity is the one the backends' renaming (Sarek_ir_names) resolves a
+    reference by, so this is the binder the emitted condition names. *)
+let condition_reads_outer_t ?(skip = 0) tk =
   let outer =
     match find_let "t" tk.tkern_body with
     | Some id -> id
     | None -> Alcotest.fail "no outer let t"
   in
+  let rec ifs (e : texpr) =
+    (match e.te with TEIf (c, _, _) -> [c] | _ -> [])
+    @ List.concat_map ifs (Sarek_convergence.sub_exprs e)
+  in
   let cond =
-    match first_if_cond tk.tkern_body with
+    match List.nth_opt (ifs tk.tkern_body) skip with
     | Some c -> c
     | None -> Alcotest.fail "no if"
   in
@@ -203,15 +223,12 @@ let test_seq_let_does_not_leak () =
     "the typed condition reads the outer t"
     [outer]
     (var_ids cond) ;
-  (* The lowered condition carries the same identity: the backends' renaming
-     (Sarek_ir_names) resolves a reference by it, so this is the binder the
-     emitted condition names. *)
   let k = lower tk in
-  let rec lowered_cond = function
-    | Ir.SIf (c, _, _) -> Some c
-    | s -> List.find_map lowered_cond (snd (stmt_children s))
+  let rec lowered_ifs s =
+    (match s with Ir.SIf (c, _, _) -> [c] | _ -> [])
+    @ List.concat_map lowered_ifs (snd (stmt_children s))
   in
-  match lowered_cond k.Ir.kern_body with
+  match List.nth_opt (lowered_ifs k.Ir.kern_body) skip with
   | None -> Alcotest.fail "no lowered if"
   | Some c ->
       let ids = ref [] in
@@ -227,6 +244,19 @@ let test_seq_let_does_not_leak () =
         "the lowered condition reads the outer t"
         [outer]
         !ids
+
+let test_seq_let_does_not_leak () = condition_reads_outer_t (accepted leak_src)
+
+let test_branch_let_does_not_leak () =
+  condition_reads_outer_t ~skip:1 (accepted branch_leak_src)
+
+let test_mirror_reads_outer () =
+  let tk = typed mirror_src in
+  (match verdict tk with
+  | Some e when String.starts_with ~prefix:"Barrier called in diverged" e -> ()
+  | Some e -> Alcotest.failf "refused for another reason: %s" e
+  | None -> Alcotest.fail "the barrier is under the thread-dependent t") ;
+  condition_reads_outer_t tk
 
 let test_seq_helper_does_not_leak () =
   no_barrier_under_if
@@ -414,6 +444,46 @@ fun (v : int32 vector) ->
   done|};
     ]
 
+(** {1 Cost}
+
+    The analysis now keeps call arguments and helper bodies in the reads of a
+    mutable and checks the defunctionalized kernel. Mutables assigned in a ring
+    inside a recursive helper, each one's variance depending on the previous
+    one's, stay as cheap as before (0.06 s at 12 mutables). From 16 mutables the
+    analysis was already exponential before this change (41 s at 16, over a
+    minute at 20); that is the memo of the analysis, not the reads, and is not
+    addressed here. *)
+
+let ring n arg =
+  let lets = List.init n (fun i -> Printf.sprintf "let m%d = mut 0l in" i) in
+  let assigns =
+    List.init n (fun i ->
+        Printf.sprintf "(if m%d > 0l then m%d := x) ;" i ((i + 1) mod n))
+  in
+  String.concat
+    "\n"
+    (["fun (v : int32 vector) ->"; "  let r (x : int32) : int32 = ("]
+    @ lets @ assigns
+    @ [
+        "    if x > 0l then r (x - 1l) else m0) in";
+        Printf.sprintf "  if (r %s) > 3l then block_barrier () ;" arg;
+        "  v.(thread_idx_x) <- 0l";
+      ])
+
+let test_ring_cost () =
+  let t0 = Sys.time () in
+  List.iter
+    (fun n ->
+      (match verdict (typed (ring n "block_idx_x")) with
+      | None -> ()
+      | Some e -> Alcotest.failf "uniform ring of %d refused: %s" n e) ;
+      match verdict (typed (ring n "thread_idx_x")) with
+      | Some _ -> ()
+      | None -> Alcotest.failf "varying ring of %d accepted" n)
+    [5; 6; 7; 8; 12] ;
+  let dt = Sys.time () -. t0 in
+  if dt > 5.0 then Alcotest.failf "rings of 5 to 12 mutables: %.2fs" dt
+
 let () =
   Alcotest.run
     "name_resolution"
@@ -424,6 +494,14 @@ let () =
             "a let in a sequence element"
             `Quick
             test_seq_let_does_not_leak;
+          Alcotest.test_case
+            "a let in an if branch"
+            `Quick
+            test_branch_let_does_not_leak;
+          Alcotest.test_case
+            "the mirror case reads the outer t"
+            `Quick
+            test_mirror_reads_outer;
           Alcotest.test_case
             "a helper in a sequence element"
             `Quick
@@ -480,4 +558,5 @@ let () =
             `Quick
             test_shadowing_kernels_accepted;
         ] );
+      ("cost", [Alcotest.test_case "rings of mutables" `Quick test_ring_cost]);
     ]
