@@ -41,6 +41,8 @@
 ;   helper, a variance through a helper's captures or arguments)
 ; - test_fun_match: "The matched value is a function"; test_fun_arg: "This
 ;   argument is a function" (#640: function values the analysis cannot follow)
+; - test_fun_result, _let, _module: "The result of this helper is a
+;   function" (#640: a helper returning a helper, local or module-level)
 ; - test_warp_arity: "Wrong number of arguments: expected 2, got 1"
 ; - test_warp_lane_type: "Cannot unify types" (a float32 lane operand)
 ; - test_warp_value_type: "shuffles int32, float32 or float64 values" (a bool)
@@ -1439,6 +1441,39 @@
 (library
  (name neg_test_fun_arg)
  (modules test_fun_arg)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_fun_result)
+ (modules test_fun_result)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_fun_result_let)
+ (modules test_fun_result_let)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_fun_result_module)
+ (modules test_fun_result_module)
  (libraries sarek sarek.stdlib sarek.ppx.lib)
  (preprocess
   (pps sarek_ppx))

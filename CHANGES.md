@@ -84,12 +84,15 @@ The sections below list the changes month by month.
   or `(if c then g else h) x` as the call of each helper under `c`. Kernels that put a barrier
   in diverged flow through any of these are now refused ("Barrier called in diverged control
   flow"); before, they compiled into code where some threads skip the barrier. **Migration**:
-  passing a helper as an argument ("This argument is a function") and matching on a helper
-  ("The matched value is a function") are refused: call the helper by name, or select it with
+  passing a helper as an argument ("This argument is a function"), a helper returning a helper
+  ("The result of this helper is a function") and matching on a helper ("The matched value is a
+  function") are refused: call the helper by name, or select it with
   `let f = if c then g else h in f x`. A helper parameter named like a module constant the
-  helper also reaches through another constant was refused at lowering; it now compiles.
+  helper also reaches through another constant was refused at lowering; it now compiles. An
+  inline module item named like a kernel parameter is renamed too: on Native it hid the
+  parameter in the kernel body.
   Tests: `sarek/tests/unit/test_name_resolution.ml`, `sarek/tests/e2e/test_name_resolution_run.ml`
-  and ten negative tests listed under #640 in `sarek/tests/negative/dune`.
+  and thirteen negative tests listed under #640 in `sarek/tests/negative/dune`.
 - **Breaking** (#450): `let%shared (t : ty) = ()` (no size, or the shorthand `name : ty in`) lowered its size to `block_dim_x`: invalid OpenCL C (`__local float t[get_local_size(0)]`) and a silent 256 in WGSL. It is now a located compile error on every backend, Native and Interpreter included. **Migration**: give a constant size, e.g. `let%shared (t : ty) = 256l`, and make the constant at least `block_dim_x` for every launch the kernel supports (otherwise indexing by thread id goes out of bounds).
 - Backends: the backend-level `Memory.device_to_device` no longer truncates or overruns a copy
   between buffers of different sizes (#134). Metal, Native and Interpreter copied the smaller of

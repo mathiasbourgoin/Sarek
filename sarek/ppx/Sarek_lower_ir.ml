@@ -994,6 +994,15 @@ let rec lower_expr (state : state) (te : texpr) : Ir.expr =
               List.iter (fun n -> Hashtbl.replace acc n ()) param_names ;
               acc
             in
+            (* Unreachable from source since #640: the typer renames a helper
+               parameter or local that would hide a module constant apart (the
+               binder becomes [name_k]; an inline module constant named like a
+               kernel parameter is itself renamed), so a typed tree from
+               [Sarek_typer] never has a binder named like a referenced
+               constant. Both refusals below stay as a guard for a
+               typed tree built otherwise; the body-local predicate is pinned
+               by test_lower_ir_refusal_triggers, the parameter arm by
+               nothing. *)
             let fun_body_ir =
               List.fold_left
                 (fun body name ->
