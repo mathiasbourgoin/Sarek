@@ -1084,7 +1084,7 @@ let rec lower_expr (state : state) (te : texpr) : Ir.expr =
                               intr
                               intr
                               name_of_helper
-                        | None -> Ir.SSeq [Ir.SLet (v, init, Ir.SEmpty); body]))
+                        | None -> Ir.SLet (v, init, body)))
                 fun_body_ir
                 (List.rev state.mod_consts_order)
             in
@@ -1677,8 +1677,11 @@ let lower_kernel (kernel : tkernel) : Ir.kernel =
     (fun (p : tparam) -> register_types_from_typ state p.tparam_type)
     kernel.tkern_params ;
 
-  (* Lower module-level constants *)
-  let module_items_ir =
+  (* Lower module-level constants. Each constant scopes over the constants
+     after it and over the kernel body: an [SLet] with an empty body followed
+     by the rest of a sequence is out of scope there by the IR's semantics
+     (the PTX emitter refused every later use, #632). *)
+  let module_consts =
     List.fold_right
       (fun item acc ->
         match item with
@@ -1702,10 +1705,10 @@ let lower_kernel (kernel : tkernel) : Ir.kernel =
                not expressible. *)
             Hashtbl.replace state.mod_consts name (v, init) ;
             state.mod_consts_order <- name :: state.mod_consts_order ;
-            Ir.SSeq [Ir.SLet (v, init, Ir.SEmpty); acc]
+            (v, init) :: acc
         | TMFun _ -> acc)
       all_mod_items
-      Ir.SEmpty
+      []
   in
 
   (* Lower body *)
@@ -1718,9 +1721,10 @@ let lower_kernel (kernel : tkernel) : Ir.kernel =
        !ir_lower_expr_count
        !ir_lower_stmt_count) ;
   let full_body =
-    match module_items_ir with
-    | Ir.SEmpty -> body_ir
-    | _ -> Ir.SSeq [module_items_ir; body_ir]
+    List.fold_right
+      (fun (v, init) body -> Ir.SLet (v, init, body))
+      module_consts
+      body_ir
   in
 
   (* Collect types from state *)
