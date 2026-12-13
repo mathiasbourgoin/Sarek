@@ -345,6 +345,37 @@ fun (v : int32 vector) ->
   if thread_idx_x > 3l then v.(0) <- h 0l ;
   v.(1) <- f 0l|}))
 
+(* A kernel parameter named like an inline module constant: the native
+   generator binds inline items inside the parameters, so the constant must
+   not keep the parameter's name. This test checks name resolution only: the
+   parameter keeps its name and no module item is named [n]. That the kernel
+   is accepted is not a convergence claim: the analysis treats module
+   constants as uniform, so a thread-dependent constant guarding a barrier is
+   accepted as well (tracked in #644). *)
+let test_param_named_like_module_item_resolution () =
+  let tk =
+    accepted
+      {|let (n : int32) = thread_idx_x in
+let h (x : int32) : int32 = n + x in
+fun (v : int32 vector) (n : int32) ->
+  v.(thread_idx_x) <- h 0l ;
+  if n > 3l then block_barrier () ;
+  v.(thread_idx_x) <- n|}
+  in
+  let item_names =
+    List.map
+      (function TMConst (name, _, _, _) | TMFun (name, _, _, _) -> name)
+      tk.tkern_module_items
+  in
+  Alcotest.(check bool)
+    "no module item is named n"
+    false
+    (List.mem "n" item_names) ;
+  Alcotest.(check (list string))
+    "the parameter keeps its name"
+    ["v"; "n"]
+    (List.map (fun p -> p.tparam_name) tk.tkern_params)
+
 (** {1 R5: the tail-recursion pass reads [f] as the typer does} *)
 
 (* The second [f] is not recursive: its [f] is the first one. Refused before
@@ -520,6 +551,10 @@ let () =
         ] );
       ( "R3 unique helpers",
         [
+          Alcotest.test_case
+            "parameter named like a module constant: names only"
+            `Quick
+            test_param_named_like_module_item_resolution;
           Alcotest.test_case
             "nested helper of a module-level name"
             `Quick

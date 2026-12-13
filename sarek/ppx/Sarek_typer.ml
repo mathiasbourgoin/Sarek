@@ -105,17 +105,26 @@ let kernel_bound_names : (string, unit) Hashtbl.t = Hashtbl.create 64
 (** Every helper name of the kernel being typed. *)
 let kernel_helper_names : (string, unit) Hashtbl.t = Hashtbl.create 16
 
+(** The kernel parameter names. The parameters are bound after the module items,
+    but the native generator binds inline module items inside the parameters, so
+    a module item named like a parameter would hide it there: an inline module
+    item never keeps a parameter's name. Binders inside a helper do not reach
+    the kernel body and keep theirs. *)
+let kernel_param_names : (string, unit) Hashtbl.t = Hashtbl.create 16
+
 let reset_binder_names () =
   Hashtbl.reset kernel_bound_names ;
-  Hashtbl.reset kernel_helper_names
+  Hashtbl.reset kernel_helper_names ;
+  Hashtbl.reset kernel_param_names
 
 (** The name a new binder of [name] is emitted under. *)
-let binder_name ?(keep = false) ~helper env name =
+let binder_name ?(keep = false) ?(module_item = false) ~helper env name =
   let clashes =
     find_var name env <> None
     || find_local_fun name env <> None
     || binds_emitted name env
     || (helper && Hashtbl.mem kernel_helper_names name)
+    || (module_item && Hashtbl.mem kernel_param_names name)
   in
   let emitted =
     if keep || not clashes then name
@@ -142,8 +151,8 @@ let bind_var env name vi =
   (emitted, add_var ~emitted name vi env)
 
 (** Refuse a value of function type where it has no runtime representation
-    (#640): a helper is applied by name, never passed as an argument nor matched
-    on. [what] names the position. *)
+    (#640): a helper is applied by name, never passed as an argument, returned
+    by a helper or matched on. [what] names the position. *)
 let refuse_function_value ~what (e : texpr) : unit result =
   match repr e.ty with
   | TFun _ ->
@@ -152,9 +161,9 @@ let refuse_function_value ~what (e : texpr) : unit result =
           Invalid_kernel
             ( what
               ^ " is a function: a helper can only be called by name. Passing \
-                 a helper as an argument or matching on one is not supported; \
-                 call the helper directly, or select it with `let f = if c \
-                 then g else h in f x`.",
+                 a helper as an argument, returning one from a helper or \
+                 matching on one is not supported; call the helper directly, \
+                 or select it with `let f = if c then g else h in f x`.",
               e.te_loc );
         ]
   | _ -> Ok ()
@@ -942,6 +951,9 @@ let infer_let_binding ~infer (env : t) (loc : Sarek_ast.loc) (expr : expr_desc)
       (* Type the function body *)
       let* tfn_body, _ = infer env_with_params fn_body in
       let* () = unify_or_error ret_ty tfn_body.ty fn_body.expr_loc in
+      let* () =
+        refuse_function_value ~what:"The result of this helper" tfn_body
+      in
       (* Generalize function type for use in continuation *)
       let fn_scheme = generalize env.current_level fn_ty in
       let env_for_cont = add_local_fun ~emitted:fn_name name fn_scheme env in
@@ -1140,7 +1152,11 @@ let rec infer (env : t) (expr : expr) : (texpr * t) result =
               (Ok ())
               targs
           in
-          Ok (mk_texpr (TEApp (tfn, targs)) (repr ret_ty) loc, env))
+          let tapp = mk_texpr (TEApp (tfn, targs)) (repr ret_ty) loc in
+          let* () =
+            refuse_function_value ~what:"The result of this application" tapp
+          in
+          Ok (tapp, env))
   (* Let bindings *)
   | EAssign _ | ELet _ | ELetMut _ | ELetRec _ ->
       infer_let_binding ~infer env loc expr.e
@@ -1486,7 +1502,9 @@ let infer_kernel (env : t) (kernel : Sarek_ast.kernel) : tkernel result =
                 vi_is_vec = false;
               }
             in
-            let name' = binder_name ~keep ~helper:false env name in
+            let name' =
+              binder_name ~keep ~module_item:true ~helper:false env name
+            in
             let env'' = add_var ~emitted:name' name vi env in
             add_module_items
               env''
@@ -1529,7 +1547,9 @@ let infer_kernel (env : t) (kernel : Sarek_ast.kernel) : tkernel result =
                    for. *)
                 TVar (ref (Unbound (fresh_tvar_id (), env_inner.current_level)))
               in
-              let fn_name = binder_name ~keep ~helper:true env name in
+              let fn_name =
+                binder_name ~keep ~module_item:true ~helper:true env name
+              in
               (* For recursive functions, add a placeholder type for the function
                  so it can reference itself in its body. Before the parameters,
                  which hide it when they share its name. *)
@@ -1573,6 +1593,9 @@ let infer_kernel (env : t) (kernel : Sarek_ast.kernel) : tkernel result =
               in
               let param_types = List.map (fun p -> p.tparam_type) tparams in
               let* tbody, _ = infer env_body body in
+              let* () =
+                refuse_function_value ~what:"The result of this helper" tbody
+              in
               let fn_ty = TFun (param_types, tbody.ty) in
               (* Generalize the function type to create a polymorphic scheme *)
               let fn_scheme = generalize env.current_level fn_ty in
@@ -1594,7 +1617,8 @@ let infer_kernel (env : t) (kernel : Sarek_ast.kernel) : tkernel result =
   reset_binder_names () ;
   List.iter
     (fun (p : Sarek_ast.param) ->
-      Hashtbl.replace kernel_bound_names p.param_name ())
+      Hashtbl.replace kernel_bound_names p.param_name () ;
+      Hashtbl.replace kernel_param_names p.param_name ())
     kernel.kern_params ;
   let* tmodule_items, env_after_mods =
     add_module_items env_with_types 0 [] kernel.kern_module_items

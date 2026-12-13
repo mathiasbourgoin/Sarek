@@ -16,6 +16,11 @@
  *   nested      a helper [f] nested in [g] is not the module [f]    10i + i+1
  *   duplicate   [h] calls the first of two module helpers [f]       i+1 + 5i
  *   tail_dup    the second [f] calls the first, not itself          102
+ *   param_const a parameter [n = 7] named like a module constant    7005
+ *               [n = 5] that a helper reads: each use reads its own
+ *               binder (the native generator binds inline module items
+ *               inside the parameters, where an item keeping the
+ *               parameter's name hid it)
  *
  * Run with: dune exec sarek/tests/e2e/test_name_resolution_run.exe
  ******************************************************************************)
@@ -81,6 +86,17 @@ let tail_dup =
       let i = global_idx_x in
       out.(i) <- f 3l]
 
+let param_const =
+  [%kernel
+    let open Std in
+    let (n : int32) = 5l in
+    let h (x : int32) : int32 = n + x in
+    fun (out : int32 vector) (n : int32) ->
+      let i = global_idx_x in
+      out.(i) <- (n * 1000l) + h 0l]
+
+let param = 7
+
 let cases =
   [
     ("seq_let", seq_let, fun i -> i + 1 + 7);
@@ -90,6 +106,8 @@ let cases =
     ("tail_dup", tail_dup, fun _ -> 102);
   ]
 
+let param_cases = [("param_const", param_const, fun _ -> (1000 * param) + 5)]
+
 let n = 256
 
 let ir_of (_, kirc) =
@@ -97,7 +115,7 @@ let ir_of (_, kirc) =
   | Some ir -> ir
   | None -> failwith "kernel has no IR"
 
-let run_case dev (label, kernel, expected) =
+let run_case ?(extra = []) dev (label, kernel, expected) =
   let out = Vector.create Vector.int32 n in
   for i = 0 to n - 1 do
     Vector.set out i 0l
@@ -106,7 +124,7 @@ let run_case dev (label, kernel, expected) =
     Execute.run_vectors
       ~device:dev
       ~ir:(ir_of kernel)
-      ~args:[Execute.Vec out]
+      ~args:(Execute.Vec out :: extra)
       ~block:(Execute.dims1d 64)
       ~grid:(Execute.dims1d (n / 64))
       ()
@@ -150,7 +168,12 @@ let () =
         "--- device: %s (%s) ---\n%!"
         dev.Device.name
         dev.Device.framework ;
-      List.iter (fun c -> if not (run_case dev c) then ok := false) cases)
+      List.iter (fun c -> if not (run_case dev c) then ok := false) cases ;
+      List.iter
+        (fun c ->
+          if not (run_case ~extra:[Execute.Int32 (Int32.of_int param)] dev c)
+          then ok := false)
+        param_cases)
     devs ;
   if !ok then print_endline "test_name_resolution_run: PASS"
   else begin
