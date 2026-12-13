@@ -385,3 +385,25 @@
  (package sarek)
  (modules test_name_scope)
  (libraries spoc.ir sarek_codegen opencl_gate metal_gate alcotest))
+
+; Module constants on the direct PTX emitter (#632): lowering declared a
+; constant as an SLet with an empty body followed by the rest of the sequence,
+; which by the IR's semantics leaves the rest out of its scope, and the PTX
+; emitter refused every later use ("unbound variable"). Lowering now nests the
+; rest inside the SLet. Asserts
+; that PTX is generated for a constant read by the body, by a helper, through
+; another constant, and for a parameter named like a constant.
+; Run with: dune exec sarek/tests/codegen_golden/test_ptx_module_const.exe
+
+(executable
+ (name test_ptx_module_const)
+ (modules test_ptx_module_const)
+ (libraries sarek sarek.stdlib spoc.ir sarek_codegen spoc_core)
+ (preprocess
+  (pps sarek_ppx)))
+
+(rule
+ (alias runtest)
+ (package sarek)
+ (action
+  (run %{dep:test_ptx_module_const.exe})))

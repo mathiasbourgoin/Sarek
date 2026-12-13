@@ -71,6 +71,11 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- PTX (#632): a kernel reading a module-level constant, in its body or through a helper, failed
+  PTX generation with `PTX codegen: unbound variable`. Lowering declared the constant as a `let`
+  scoped over an empty body, which the C-like backends' flat declarations masked; the constant now
+  scopes over the code after it. The generated CUDA, OpenCL, Metal, GLSL and WGSL text is
+  unchanged. Test: `sarek/tests/codegen_golden/test_ptx_module_const.ml`.
 - **Breaking** (#640): a name now means the same binder in the typer, the convergence analysis,
   the tail-recursion pass and the generated code. The typer no longer lets a `let` inside a
   sequence element or an `if` branch reach the code after it; a variable and a helper of the same
