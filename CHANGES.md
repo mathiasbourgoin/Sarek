@@ -27,6 +27,15 @@ The sections below list the changes month by month.
 
 ### Added
 
+- PPX: `SAREK_CONVERGENCE_MAX_DEPTH` (a positive number, read at compile time, unset by default)
+  limits how many nested helper calls the barrier-safety analysis unfolds: helper results, writes
+  made through calls and re-checks of helper bodies, re-entries of a recursive helper included. A
+  kernel that needs more is refused with an `Invalid_kernel` error naming the variable and the
+  limit, never accepted unchecked. Unset, nothing changes. It trades refusals for compile time on
+  recursive helpers whose analysis is factorial (see the convergence entry under Fixed): with a
+  limit of 4, 6 or 8, a helper with 9 to 11 rotated or spread parameters is refused in under 2 ms
+  instead of 0.5 s to minutes. Documented in `gh-pages/docs/environment.md`. Test:
+  `sarek/tests/unit/test_convergence_identities.ml`.
 - HIP: persistent code-object cache (#481). `Kernel.compile` and `compile_with_options` store
   the code object hiprtc returns through `Framework_cache` (the store OpenCL and Vulkan use), and a
   later process loads it with `hipModuleLoadData` without running hiprtc. The key holds the device
@@ -92,7 +101,8 @@ The sections below list the changes month by month.
   it writes a mutable read before a barrier (write scan), 0.7 s and 8.0 s when it contains a
   barrier (re-check); a helper spreading one varying argument into n parameters, one self-call
   each, takes 0.5 s at n = 8, 5.9 s at n = 9, 70 s at n = 10 and more than 2 minutes at n = 11.
-  Main checks these shapes in no measurable time. Rule H-4 in
+  Main checks these shapes in no measurable time; `SAREK_CONVERGENCE_MAX_DEPTH` (under Added)
+  bounds that time by refusing them. Rule H-4 in
   `specs/convergence-semantics.md`. Test: `sarek/tests/unit/test_convergence_identities.ml`.
 - PTX (#632): a kernel reading a module-level constant, in its body or through a helper, failed
   PTX generation with `PTX codegen: unbound variable`. Lowering declared the constant as a `let`

@@ -101,6 +101,40 @@ let max_recheck_depth = 8
 
 exception Recheck_depth_exceeded of Sarek_ast.loc
 
+(** The environment variable that limits how deep the strict analysis unfolds
+    helper calls: the result unfolding, the scan of the writes made through a
+    call and the re-check of H-1 each push one activation per helper call they
+    enter, re-entries of a recursive helper included. A call that would be
+    entered with this many activations already in progress refuses the kernel
+    ({!Unfold_limit_exceeded}). Unset (the default), there is no limit: the
+    analysis is complete, but a recursive helper whose self-calls move a varying
+    argument between its parameters can take a time factorial in its number of
+    parameters. The limit trades that time for refusals. *)
+let unfold_limit_variable = "SAREK_CONVERGENCE_MAX_DEPTH"
+
+(** A positive integer, surrounding spaces ignored; anything else is no limit.
+*)
+let unfold_limit_of_string (value : string option) : int option =
+  match value with
+  | None -> None
+  | Some s -> (
+      match int_of_string_opt (String.trim s) with
+      | Some n when n > 0 -> Some n
+      | _ -> None)
+
+(** The limit of the kernel being checked, set by [check_kernel] and
+    [check_toplevel_expr]. *)
+let unfold_limit : int option ref = ref None
+
+exception Unfold_limit_exceeded of Sarek_ast.loc * int
+
+(** Refuse to enter a call at [loc] with [stack] in progress past the limit. *)
+let check_unfold_limit (stack : activation list) loc =
+  match !unfold_limit with
+  | Some limit when List.length stack >= limit ->
+      raise (Unfold_limit_exceeded (loc, limit))
+  | _ -> ()
+
 let legacy_variance = {strict = false; defs = []; visiting = []}
 
 (** Memo of [assigned_varying], per mutable name: the scan of an inner [let mut]
@@ -513,6 +547,7 @@ and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
           let flags = List.map (varying vi env) args in
           (not (covered vi.visiting name flags))
           &&
+          let () = check_unfold_limit vi.visiting f.te_loc in
           let vi' =
             {
               vi with
@@ -644,6 +679,7 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
                   let key = flags @ [mode = Diverged] in
                   (not (covered vi.visiting h key))
                   &&
+                  let () = check_unfold_limit vi.visiting f.te_loc in
                   let vi_call =
                     {
                       vi with
@@ -995,6 +1031,7 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
                >= max_recheck_depth
           then raise (Recheck_depth_exceeded f.te_loc)
           else
+            let () = check_unfold_limit ctx.call_stack f.te_loc in
             let ctx_body =
               {
                 ctx with
@@ -1063,16 +1100,39 @@ let recheck_depth_error loc =
         max_recheck_depth,
       loc )
 
+(** The refusal of a call entered past the limit [limit] of
+    [unfold_limit_variable]. *)
+let unfold_limit_error loc limit =
+  Sarek_error.Invalid_kernel
+    ( Printf.sprintf
+        "the convergence analysis reached %d nested helper calls, the limit \
+         set by %s=%d, so it cannot show that every barrier and warp \
+         collective is reached by all threads together. Raise the limit or \
+         unset %s (no limit, slower on deeply recursive helpers)."
+        limit
+        unfold_limit_variable
+        limit
+        unfold_limit_variable,
+      loc )
+
 (** [legacy] errors, then the synchronisation errors only [strict ()] finds; a
-    re-check past the depth limit adds its refusal instead. *)
+    re-check past the depth limit, or an unfolding past [unfold_limit], adds its
+    refusal instead. *)
 let with_strict ~legacy ~strict =
   match strict () with
   | strict -> add_strict_sync_errors ~legacy ~strict
   | exception Recheck_depth_exceeded loc -> legacy @ [recheck_depth_error loc]
+  | exception Unfold_limit_exceeded (loc, limit) ->
+      legacy @ [unfold_limit_error loc limit]
+
+let env_unfold_limit () =
+  unfold_limit_of_string (Sys.getenv_opt unfold_limit_variable)
 
 (** Check an expression as a whole kernel body: the legacy analysis, then the
     strict analysis for synchronisation points. *)
-let check_toplevel_expr (te : texpr) : Sarek_error.error list =
+let check_toplevel_expr ?(max_depth = env_unfold_limit ()) (te : texpr) :
+    Sarek_error.error list =
+  unfold_limit := max_depth ;
   Hashtbl.reset assigned_memo ;
   Def_pair_tbl.reset same_defs_memo ;
   with_strict ~legacy:(check_expr init_ctx te) ~strict:(fun () ->
@@ -1080,8 +1140,12 @@ let check_toplevel_expr (te : texpr) : Sarek_error.error list =
         {init_ctx with variance = {legacy_variance with strict = true}}
         te)
 
-(** Check a kernel for convergence safety *)
-let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
+(** Check a kernel for convergence safety. [max_depth] limits the unfolding of
+    helper calls (see [unfold_limit_variable]); it defaults to the value of that
+    variable. *)
+let check_kernel ?(max_depth = env_unfold_limit ()) (kernel : tkernel) :
+    (unit, Sarek_error.error list) result =
+  unfold_limit := max_depth ;
   (* The kernel as lowering reads it: after defunctionalization, a call through
      [let f = if c then g else h in f x] or [(if c then g else h) x] is a call
      of each helper under [c] (#640). A kernel defunctionalization refuses is

@@ -35,12 +35,16 @@ type verdict =
   | Accept
   | Refuse  (** refused by the convergence analysis *)
   | Too_deep  (** refused: re-check nested deeper than the limit *)
+  | Over_limit of int
+      (** refused: unfolding past this SAREK_CONVERGENCE_MAX_DEPTH, the message
+          naming the variable and the limit *)
   | Untyped of string  (** refused by the typer, with this message prefix *)
 
 let show = function
   | Accept -> "accepted"
   | Refuse -> "refused"
   | Too_deep -> "refused (re-check too deep)"
+  | Over_limit n -> Printf.sprintf "refused (unfolding limit %d)" n
   | Untyped m -> "refused by the typer: " ^ m
 
 let contains msg needle =
@@ -48,25 +52,38 @@ let contains msg needle =
   let rec go i = i + nn <= nh && (String.sub msg i nn = needle || go (i + 1)) in
   go 0
 
-let check_source src =
+(** The kernel [src], typed and checked with the unfolding limit [max_depth]
+    (none by default, whatever the environment says). *)
+let check_source ?max_depth src =
   let payload = Ppxlib.Parse.expression (Lexing.from_string src) in
   let ast = Sarek_parse.parse_payload payload in
   match Sarek_typer.infer_kernel Sarek_env.(empty |> with_stdlib) ast with
   | Error errors ->
       Untyped (String.concat "; " (List.map Sarek_error.error_to_string errors))
   | Ok tk -> (
-      match Sarek_convergence.check_kernel tk with
+      match Sarek_convergence.check_kernel ~max_depth tk with
       | Ok () -> Accept
-      | Error errors ->
-          if
-            List.exists
-              (fun e ->
-                contains
-                  (Sarek_error.error_to_string e)
-                  "inside the re-checks of")
-              errors
-          then Too_deep
-          else Refuse)
+      | Error errors -> (
+          let names_limit n e =
+            contains
+              (Sarek_error.error_to_string e)
+              (Printf.sprintf
+                 "the limit set by %s=%d"
+                 Sarek_convergence.unfold_limit_variable
+                 n)
+          in
+          match max_depth with
+          | Some n when List.exists (names_limit n) errors -> Over_limit n
+          | _ ->
+              if
+                List.exists
+                  (fun e ->
+                    contains
+                      (Sarek_error.error_to_string e)
+                      "inside the re-checks of")
+                  errors
+              then Too_deep
+              else Refuse))
 
 let matches expected got =
   match (expected, got) with
@@ -76,8 +93,8 @@ let matches expected got =
 (* every case of a test is checked; the test fails with all mismatches *)
 let failed = ref []
 
-let expect msg expected src =
-  let got = check_source src in
+let expect ?max_depth msg expected src =
+  let got = check_source ?max_depth src in
   if not (matches expected got) then
     failed :=
       Printf.sprintf "%s: expected %s, got %s" msg (show expected) (show got)
@@ -736,6 +753,135 @@ let test_distinct_helpers () =
     Too_deep
     (chain_to "g x" 20 "thread_idx_x")
 
+(** {1 Unfolding limit (SAREK_CONVERGENCE_MAX_DEPTH)}
+
+    [f c a0 .. a{n-1}] calls itself once per rotation of [a0 .. a{n-1}]; the
+    first call passes one varying argument. Each order in which the rotations
+    reach the parameters is a separate path of activations: factorial in [n],
+    about 6 s at [n = 10] without a limit. [`Write] writes a mutable read before
+    a barrier (the write scan), [`Barrier] has a uniform barrier (the re-check);
+    both kernels are valid. *)
+let all_rotations kind n =
+  let params =
+    String.concat " " (List.init n (fun i -> Printf.sprintf "(a%d : int32)" i))
+  in
+  let rotation k =
+    String.concat
+      " "
+      (List.init n (fun i -> Printf.sprintf "a%d" ((i + n - k) mod n)))
+  in
+  let calls =
+    String.concat
+      " ;\n      "
+      (List.init (n - 1) (fun k -> "f (c - 1l) " ^ rotation (k + 1)))
+  in
+  let args =
+    String.concat
+      " "
+      (List.init n (fun i -> if i = 0 then "thread_idx_x" else "0l"))
+  in
+  match kind with
+  | `Write ->
+      with_m
+        (Printf.sprintf
+           "  let f (c : int32) %s : unit =\n\
+           \    m := c ;\n\
+           \    if c > 0l then (\n\
+           \      %s) in\n\
+           \  f 5l %s ;"
+           params
+           calls
+           args)
+  | `Barrier ->
+      Printf.sprintf
+        "fun (v : int32 vector) ->\n\
+        \  let f (c : int32) %s : unit =\n\
+        \    (if block_idx_x > 3l then block_barrier ()) ;\n\
+        \    if c > 0l then (\n\
+        \      %s) in\n\
+        \  f 5l %s ;\n\
+        \  v.(thread_idx_x) <- 0l"
+        params
+        calls
+        args
+
+let test_unfold_limit () =
+  (* a small limit refuses the factorial cases at once, naming the variable
+     and the limit *)
+  List.iter
+    (fun (kind, name) ->
+      expect
+        ~max_depth:4
+        (Printf.sprintf "%s, 10 rotated arguments, limit 4" name)
+        (Over_limit 4)
+        (all_rotations kind 10))
+    [(`Write, "write"); (`Barrier, "barrier")] ;
+  (* the result unfolding: [h0 x] returns [h1 x] ... returns [x] *)
+  let results n =
+    let helper i =
+      if i = n - 1 then Printf.sprintf "  let h%d (x : int32) : int32 = x in" i
+      else Printf.sprintf "  let h%d (x : int32) : int32 = h%d x in" i (i + 1)
+    in
+    "fun (v : int32 vector) ->\n"
+    ^ String.concat "\n" (List.rev (List.init n helper))
+    ^ "\n\
+      \  if (h0 block_idx_x) > 3l then block_barrier () ;\n\
+      \  v.(thread_idx_x) <- 0l"
+  in
+  expect
+    ~max_depth:4
+    "result through 6 nested helpers, limit 4"
+    (Over_limit 4)
+    (results 6) ;
+  expect
+    ~max_depth:6
+    "result through 6 nested helpers, limit 6"
+    Accept
+    (results 6) ;
+  expect "result through 6 nested helpers, no limit" Accept (results 6) ;
+  (* without a limit, or within it, the verdicts are unchanged *)
+  List.iter
+    (fun (kind, name) ->
+      expect
+        (Printf.sprintf "%s, 4 rotated arguments, no limit" name)
+        Accept
+        (all_rotations kind 4) ;
+      expect
+        ~max_depth:6
+        (Printf.sprintf "%s, 4 rotated arguments, limit 6" name)
+        Accept
+        (all_rotations kind 4))
+    [(`Write, "write"); (`Barrier, "barrier")] ;
+  expect
+    ~max_depth:6
+    "chain of 4 helpers reaching a module function's barrier, limit 6"
+    Refuse
+    (chain_to "g x" 4 "thread_idx_x") ;
+  expect
+    "recursive write reached under varying control, no limit"
+    Refuse
+    (recursive_write "x") ;
+  (* the variable: a positive integer, spaces ignored; anything else is no
+     limit *)
+  List.iter
+    (fun (value, expected) ->
+      if Sarek_convergence.unfold_limit_of_string value <> expected then
+        failed :=
+          Printf.sprintf
+            "%s=%s: unexpected limit"
+            Sarek_convergence.unfold_limit_variable
+            (Option.value ~default:"(unset)" value)
+          :: !failed)
+    [
+      (None, None);
+      (Some "6", Some 6);
+      (Some " 12 ", Some 12);
+      (Some "0", None);
+      (Some "-3", None);
+      (Some "", None);
+      (Some "deep", None);
+    ]
+
 (** Re-entry through an inner helper under thread-varying control: the writes of
     the re-entered [f] happen in divergence. *)
 let reentry cond =
@@ -1056,6 +1202,10 @@ let () =
             "distinct helpers and synchronising helpers"
             `Quick
             (timed "distinct helpers" 5.0 (cases test_distinct_helpers));
+          Alcotest.test_case
+            "unfolding limit"
+            `Quick
+            (timed "unfolding limit" 1.0 (cases test_unfold_limit));
           Alcotest.test_case
             "permuted arguments"
             `Quick
