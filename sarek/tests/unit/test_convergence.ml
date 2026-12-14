@@ -371,7 +371,7 @@ let seq es = mk_texpr (TESeq es) typ_unit
 let let_rec name params fn_body cont =
   mk_texpr (TELetRec (name, 2, params, fn_body, cont)) typ_unit
 
-let check_all e = Sarek_convergence.check_toplevel_expr e
+let check_all e = Sarek_convergence.check_toplevel_expr ~max_depth:None e
 
 let refused msg e =
   match check_all e with
@@ -961,7 +961,7 @@ let test_check_kernel_no_barriers () =
       tkern_loc = dummy_loc;
     }
   in
-  let result = Sarek_convergence.check_kernel kernel in
+  let result = Sarek_convergence.check_kernel ~max_depth:None kernel in
   match result with
   | Ok () -> ()
   | Error _ -> Alcotest.fail "kernel without barriers should pass"
@@ -986,7 +986,7 @@ let test_check_kernel_with_safe_barrier () =
       tkern_loc = dummy_loc;
     }
   in
-  let result = Sarek_convergence.check_kernel kernel in
+  let result = Sarek_convergence.check_kernel ~max_depth:None kernel in
   match result with
   | Ok () -> ()
   | Error _ -> Alcotest.fail "kernel with safe barrier should pass"
@@ -1015,7 +1015,7 @@ let test_check_kernel_with_diverged_barrier () =
       tkern_loc = dummy_loc;
     }
   in
-  let result = Sarek_convergence.check_kernel kernel in
+  let result = Sarek_convergence.check_kernel ~max_depth:None kernel in
   match result with
   | Ok () -> Alcotest.fail "kernel with diverged barrier should fail"
   | Error errs -> Alcotest.(check bool) "has errors" true (List.length errs > 0)

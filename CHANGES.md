@@ -28,13 +28,18 @@ The sections below list the changes month by month.
 ### Added
 
 - PPX: `SAREK_CONVERGENCE_MAX_DEPTH` (a positive number, read at compile time, unset by default)
-  limits how many nested helper calls the barrier-safety analysis unfolds: helper results, writes
-  made through calls and re-checks of helper bodies, re-entries of a recursive helper included. A
-  kernel that needs more is refused with an `Invalid_kernel` error naming the variable and the
-  limit, never accepted unchecked. Unset, nothing changes. It trades refusals for compile time on
-  recursive helpers whose analysis is factorial (see the convergence entry under Fixed): with a
-  limit of 4, 6 or 8, a helper with 9 to 11 rotated or spread parameters is refused in under 2 ms
-  instead of 0.5 s to minutes. Documented in `gh-pages/docs/environment.md`. Test:
+  limits how many nested helper calls the barrier-safety analysis unfolds, re-entries of a
+  recursive helper included: helper results and writes made through calls share one count,
+  re-checks of helper bodies have their own. A kernel that needs more is refused with an
+  `Invalid_kernel` error naming the variable and the limit, never accepted unchecked; the other
+  errors of the strict analysis are then not reported. Unset, nothing changes. It does not raise
+  the cap of 8 distinct helpers on re-checks. It trades refusals for compile time on the slow
+  shapes listed in the convergence entry under Fixed: with a limit of 4, 6 or 8, a helper with 9
+  to 11 rotated or spread parameters is refused in under 2 ms instead of 0.5 s to minutes. How
+  small a limit must be depends on the shape: the nested-mutable cases with 5 parameters are
+  refused in about 0 ms at limits 6 to 12, but with 4 parameters a limit of 12 still takes 1.1 s,
+  and one of them does not finish within a minute at 16. Documented in
+  `gh-pages/docs/environment.md`. Test:
   `sarek/tests/unit/test_convergence_identities.ml`.
 - HIP: persistent code-object cache (#481). `Kernel.compile` and `compile_with_options` store
   the code object hiprtc returns through `Framework_cache` (the store OpenCL and Vulkan use), and a
@@ -101,8 +106,12 @@ The sections below list the changes month by month.
   it writes a mutable read before a barrier (write scan), 0.7 s and 8.0 s when it contains a
   barrier (re-check); a helper spreading one varying argument into n parameters, one self-call
   each, takes 0.5 s at n = 8, 5.9 s at n = 9, 70 s at n = 10 and more than 2 minutes at n = 11.
-  Main checks these shapes in no measurable time; `SAREK_CONVERGENCE_MAX_DEPTH` (under Added)
-  bounds that time by refusing them. Rule H-4 in
+  The cost is not confined to many parameters: a local mutable declared in a helper nested in a
+  recursive helper makes the write scan take 4.5 to 7 s with 4 parameters, and not finish within
+  a minute with 5 (probable cause, unconfirmed: the write-scan memo is keyed on the whole stack of
+  activations in progress and searched linearly). Main checks all these shapes in no measurable
+  time; `SAREK_CONVERGENCE_MAX_DEPTH` (under Added) bounds that time by refusing them. A depth
+  refusal is reported together with the other barrier errors the analysis finds. Rule H-4 in
   `specs/convergence-semantics.md`. Test: `sarek/tests/unit/test_convergence_identities.ml`.
 - PTX (#632): a kernel reading a module-level constant, in its body or through a helper, failed
   PTX generation with `PTX codegen: unbound variable`. Lowering declared the constant as a `let`

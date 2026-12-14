@@ -20,8 +20,10 @@
  * - the recursion guards are keyed on the activation (helper, varying
  *   arguments, and for the scan of writes the control the call is reached
  *   under): a recursive call whose arguments vary differently is followed;
- * - a call whose re-check would be nested deeper than 8 helper calls refuses
- *   the kernel instead of being accepted unchecked.
+ * - a call whose re-check would involve more than 8 distinct helpers refuses
+ *   the kernel instead of being accepted unchecked;
+ * - SAREK_CONVERGENCE_MAX_DEPTH, when set, refuses a kernel whose helper
+ *   unfolding goes deeper.
  *
  * Each refused kernel has an accepted twin that differs only in a uniform
  * argument or a renamed binder, so a refusal is not an accident of the shape.
@@ -68,7 +70,7 @@ let check_source ?max_depth src =
             contains
               (Sarek_error.error_to_string e)
               (Printf.sprintf
-                 "the limit set by %s=%d"
+                 "the limit set by %s=%d,"
                  Sarek_convergence.unfold_limit_variable
                  n)
           in
@@ -233,7 +235,7 @@ let defunc_refuses src =
   | Ok tk -> (
       match tk |> Sarek_mono.monomorphize |> Sarek_defunc.defunctionalize with
       | _ -> false
-      | exception Sarek_error.Sarek_error _ -> true)
+      | exception Sarek_error.Sarek_error (Function_value_escapes _) -> true)
 
 let test_function_values () =
   expect
@@ -610,7 +612,39 @@ let test_depth () =
   expect
     "chain of 9 helpers, varying argument, uniform barrier"
     Too_deep
-    (chain ~leaf:"block_idx_x" 9 "thread_idx_x")
+    (chain ~leaf:"block_idx_x" 9 "thread_idx_x") ;
+  (* the depth refusal does not hide the other errors of the strict analysis:
+     [b]'s barrier under its parameter, seen only by the re-check of H-1 *)
+  let src =
+    "fun (v : int32 vector) ->\n\
+    \  let b (y : int32) : unit = if y > 3l then block_barrier () in\n"
+    ^ String.concat
+        "\n"
+        (List.tl (String.split_on_char '\n' (chain 9 "thread_idx_x")))
+    |> fun s ->
+    Str.global_replace
+      (Str.regexp_string "h0 thread_idx_x ;")
+      "h0 thread_idx_x ;\n  b thread_idx_x ;"
+      s
+  in
+  let payload = Ppxlib.Parse.expression (Lexing.from_string src) in
+  let ast = Sarek_parse.parse_payload payload in
+  match Sarek_typer.infer_kernel Sarek_env.(empty |> with_stdlib) ast with
+  | Error _ -> failed := "depth and barrier: untyped" :: !failed
+  | Ok tk -> (
+      match Sarek_convergence.check_kernel ~max_depth:None tk with
+      | Error errors
+        when List.exists Sarek_convergence.is_recheck_depth_error errors
+             && List.exists
+                  (function
+                    | Sarek_error.Barrier_in_diverged_flow _ -> true
+                    | _ -> false)
+                  errors ->
+          ()
+      | _ ->
+          failed :=
+            "depth and barrier: expected the depth refusal and the barrier \
+             error" :: !failed)
 
 (** [f a0 .. a{n-1}] calls itself once per adjacent pair of its arguments,
     swapped; the call passes [first] to the even arguments. The barrier or the
