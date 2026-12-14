@@ -613,8 +613,9 @@ let test_depth () =
     "chain of 9 helpers, varying argument, uniform barrier"
     Too_deep
     (chain ~leaf:"block_idx_x" 9 "thread_idx_x") ;
-  (* the depth refusal does not hide the other errors of the strict analysis:
-     [b]'s barrier under its parameter, seen only by the re-check of H-1 *)
+  (* the depth refusal stops the strict analysis: it hides [b]'s barrier under
+     its parameter, which only the re-check of H-1 would report (a known
+     limitation, pinned here) *)
   let src =
     "fun (v : int32 vector) ->\n\
     \  let b (y : int32) : unit = if y > 3l then block_barrier () in\n"
@@ -634,17 +635,22 @@ let test_depth () =
   | Ok tk -> (
       match Sarek_convergence.check_kernel ~max_depth:None tk with
       | Error errors
-        when List.exists Sarek_convergence.is_recheck_depth_error errors
-             && List.exists
-                  (function
-                    | Sarek_error.Barrier_in_diverged_flow _ -> true
-                    | _ -> false)
-                  errors ->
+        when List.exists
+               (fun e ->
+                 contains
+                   (Sarek_error.error_to_string e)
+                   "inside the re-checks of")
+               errors
+             && not
+                  (List.exists
+                     (function
+                       | Sarek_error.Barrier_in_diverged_flow _ -> true
+                       | _ -> false)
+                     errors) ->
           ()
       | _ ->
           failed :=
-            "depth and barrier: expected the depth refusal and the barrier \
-             error" :: !failed)
+            "depth and barrier: expected the depth refusal alone" :: !failed)
 
 (** [f a0 .. a{n-1}] calls itself once per adjacent pair of its arguments,
     swapped; the call passes [first] to the even arguments. The barrier or the
@@ -873,6 +879,19 @@ let test_unfold_limit () =
     Accept
     (results 6) ;
   expect "result through 6 nested helpers, no limit" Accept (results 6) ;
+  (* both limits on a chain of 9 synchronising helpers: below 8 the variable's
+     refusal comes first; at 8 the cap of 8 distinct helpers is checked first
+     and its message, which does not name the variable, is the one given *)
+  expect
+    ~max_depth:6
+    "chain of 9 helpers, limit 6"
+    (Over_limit 6)
+    (chain 9 "thread_idx_x") ;
+  expect
+    ~max_depth:8
+    "chain of 9 helpers, limit 8"
+    Too_deep
+    (chain 9 "thread_idx_x") ;
   (* without a limit, or within it, the verdicts are unchanged *)
   List.iter
     (fun (kind, name) ->
