@@ -106,14 +106,9 @@ jobs:
       #   diagnosed: simulator interaction or a lock held on the CUDA
       #   synchronise path. Tracked in
       #   https://github.com/mathiasbourgoin/Sarek/issues/641
-      # test_helper_param_const_collision: fails with "PTX codegen: unbound
-      #   variable: offset" (Ptx_codegen_error) on the CUDA/PTX device.
-      #   Tracked in https://github.com/mathiasbourgoin/Sarek/issues/632
-      # test_hf_param_identity: fails with "PTX codegen: unbound variable:
-      #   bias" (Ptx_codegen_error) on the CUDA/PTX device. Same issue (#632).
       - name: Test the end-to-end tests on a simulated H100
         run: |
-          expected="test_blocking_ffi_releases_lock test_device_buffers test_helper_param_const_collision test_hf_param_identity"
+          expected="test_blocking_ffi_releases_lock test_device_buffers"
           export LC_ALL=C
           set +e
           vgpu run opam exec -- dune runtest -j1 sarek/tests/e2e 2>&1 | tee test.log
