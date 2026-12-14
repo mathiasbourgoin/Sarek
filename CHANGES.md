@@ -82,9 +82,17 @@ The sections below list the changes month by month.
   under thread-varying control, where its writes are thread-dependent (H-3). The re-check of a
   helper body at a call with varying arguments stopped at 8 nested helpers and accepted the call
   beyond; such a call now refuses the kernel with a message naming the limit. Only helpers that
-  can reach a synchronisation point are re-checked, and only they count against the limit. The
-  limit is conservative: a valid kernel that passes a thread-varying argument through more than 8
-  nested synchronising helper calls to a uniform barrier is refused too. Rule H-4 in
+  can reach a synchronisation point are re-checked, and the limit counts distinct helpers: the
+  re-entries of a recursive helper do not count. The limit is conservative: a valid kernel that
+  passes a thread-varying argument through more than 8 distinct nested synchronising helpers to a
+  uniform barrier is refused too. Known limitation: a recursive helper whose self-calls move a
+  varying argument between its parameters is now unfolded once per order in which its activations
+  are reached, where main cut every self-call. A helper with one varying argument among n
+  parameters and n - 1 self-calls, one per rotation, takes 0.5 s at n = 9 and 5.7 s at n = 10 when
+  it writes a mutable read before a barrier (write scan), 0.7 s and 8.0 s when it contains a
+  barrier (re-check); a helper spreading one varying argument into n parameters, one self-call
+  each, takes 0.5 s at n = 8, 5.9 s at n = 9, 70 s at n = 10 and more than 2 minutes at n = 11.
+  Main checks these shapes in no measurable time. Rule H-4 in
   `specs/convergence-semantics.md`. Test: `sarek/tests/unit/test_convergence_identities.ml`.
 - PTX (#632): a kernel reading a module-level constant, in its body or through a helper, failed
   PTX generation with `PTX codegen: unbound variable`. Lowering declared the constant as a `let`

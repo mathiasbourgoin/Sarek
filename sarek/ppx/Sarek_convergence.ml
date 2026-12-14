@@ -93,9 +93,10 @@ let covered (stack : activation list) name (flags : bool list) =
     stack
 
 (** Nested re-checks of helper bodies at calls with varying arguments
-    ([check_helper_call]) are limited to this depth. A call that would need a
-    deeper re-check refuses the kernel ({!Recheck_depth_exceeded}); it used to
-    be accepted unchecked. *)
+    ([check_helper_call]) may involve at most this many distinct helpers; the
+    re-entries of a helper already being re-checked do not count. A call that
+    would need one more refuses the kernel ({!Recheck_depth_exceeded}); it used
+    to be accepted unchecked. *)
 let max_recheck_depth = 8
 
 exception Recheck_depth_exceeded of Sarek_ast.loc
@@ -967,8 +968,8 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
     seen here. Only synchronisation errors are reported, so only a helper that
     reaches a synchronisation point is re-checked. A call covered by an
     activation already being re-checked (see [covered]) is not entered again; a
-    call that needs a re-check deeper than [max_recheck_depth] refuses the
-    kernel. *)
+    call of a helper not yet being re-checked when [max_recheck_depth] distinct
+    helpers already are refuses the kernel. *)
 and check_helper_call ctx (f : texpr) (args : texpr list) :
     Sarek_error.error list =
   let strict_call = ctx.variance.strict && ctx.mode = Converged in
@@ -987,8 +988,12 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
             || covered ctx.call_stack name flags
             || not (reaches_sync scope def)
           then []
-          else if List.length ctx.call_stack >= max_recheck_depth then
-            raise (Recheck_depth_exceeded f.te_loc)
+          else if
+            (not (List.mem_assoc name ctx.call_stack))
+            && List.length
+                 (List.sort_uniq compare (List.map fst ctx.call_stack))
+               >= max_recheck_depth
+          then raise (Recheck_depth_exceeded f.te_loc)
           else
             let ctx_body =
               {
@@ -1051,10 +1056,10 @@ let recheck_depth_error loc =
   Sarek_error.Invalid_kernel
     ( Printf.sprintf
         "this helper call needs its body re-checked for thread-varying \
-         arguments more than %d helper calls deep; the convergence analysis \
-         stops there and cannot show that every barrier and warp collective is \
-         reached by all threads together. Reduce the nesting of helper calls \
-         that pass thread-varying arguments."
+         arguments inside the re-checks of %d other helpers; the convergence \
+         analysis stops there and cannot show that every barrier and warp \
+         collective is reached by all threads together. Reduce the nesting of \
+         calls to synchronising helpers that pass thread-varying arguments."
         max_recheck_depth,
       loc )
 
