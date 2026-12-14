@@ -17,7 +17,7 @@ Test and benchmark programs read further variables of their own (for example `SA
 | Only the exact string `0` switches off | `SAREK_HIP_IGPU_UNCACHED`, `SAREK_DISK_CACHE` |
 | A comma-separated list of names, case-insensitive, spaces and empty items ignored; an unknown item warns and is ignored | `SAREK_OPT_DISABLE` |
 | `1`, `true` or `yes` (lowercase) switches on | `SAREK_PPX_DEBUG` |
-| A positive number (surrounding spaces ignored, except for `SPOC_METAL_BATCH` and `SPOC_VULKAN_BATCH`); an invalid value falls back to the default without a message | `SAREK_DOMAIN_COUNT`, `SAREK_CPU_POOL_MAX_DOMAINS`, `SAREK_CPU_POOL_IDLE_MS`, `SPOC_METAL_BATCH`, `SPOC_VULKAN_BATCH` |
+| A positive number (surrounding spaces ignored, except for `SPOC_METAL_BATCH` and `SPOC_VULKAN_BATCH`); an invalid value falls back to the default without a message | `SAREK_DOMAIN_COUNT`, `SAREK_CPU_POOL_MAX_DOMAINS`, `SAREK_CPU_POOL_IDLE_MS`, `SAREK_CONVERGENCE_MAX_DEPTH`, `SPOC_METAL_BATCH`, `SPOC_VULKAN_BATCH` |
 | A positive number; an invalid value is an error | `SPOC_VULKAN_FENCE_TIMEOUT_S` |
 | Set to anything, even empty | `SPOC_GPU_STATS` |
 
@@ -112,6 +112,14 @@ The rewrite is restricted with `SAREK_OPT_DISABLE=matrix` or `=automatic-float-r
 ## Code generation
 
 `SAREK_OPT_DISABLE=unroll` switches off the automatic unroll hint on small constant-trip `for` loops in the CUDA, HIP, OpenCL, Metal and GLSL generators. See [Kernel language notes](kernel_language.html).
+
+## Convergence analysis
+
+| Variable | Accepted values | Default | Read at | Effect |
+|---|---|---|---|---|
+| `SAREK_CONVERGENCE_MAX_DEPTH` | a positive number | unset (no limit) | PPX | Limits how many nested helper calls the barrier-safety analysis unfolds (helper results, writes made through calls, re-checks of helper bodies; the re-entries of a recursive helper count). A kernel that needs more is refused with an error naming the variable and the limit; it is never accepted unchecked. |
+
+Unset, the analysis is complete, but a recursive helper whose self-calls move a thread-varying argument between its parameters can take a time factorial in its number of parameters (about 6 s with 10 parameters and one self-call per rotation). A limit such as 6 bounds that time at the cost of refusing kernels that need deeper unfolding. The variable is not a dune dependency: after changing it, use a fresh build directory and `DUNE_CACHE=disabled`, or cached PPX output is not re-run.
 
 ## CPU backends
 
