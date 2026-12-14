@@ -95,40 +95,25 @@ let covered (stack : activation list) name (flags : bool list) =
 (** Nested re-checks of helper bodies at calls with varying arguments
     ([check_helper_call]) may involve at most this many distinct helpers; the
     re-entries of a helper already being re-checked do not count. A call that
-    would need one more refuses the kernel ([recheck_depth_error]); it used to
-    be accepted unchecked. The analysis goes on, so the refusal is reported with
-    the other errors it finds. *)
+    would need one more refuses the kernel ({!Recheck_depth_exceeded}); it used
+    to be accepted unchecked. The strict analysis stops there: other errors it
+    would find are not reported, and [unfold_limit_variable] does not raise this
+    cap. *)
 let max_recheck_depth = 8
 
-let recheck_depth_message =
-  Printf.sprintf
-    "this helper call needs its body re-checked for thread-varying arguments \
-     inside the re-checks of %d other helpers; the convergence analysis stops \
-     there and cannot show that every barrier and warp collective is reached \
-     by all threads together. Reduce the nesting of calls to synchronising \
-     helpers that pass thread-varying arguments."
-    max_recheck_depth
-
-(** The refusal of a call whose re-check would involve more than
-    [max_recheck_depth] distinct helpers. *)
-let recheck_depth_error loc =
-  Sarek_error.Invalid_kernel (recheck_depth_message, loc)
-
-let is_recheck_depth_error = function
-  | Sarek_error.Invalid_kernel (msg, _) -> msg = recheck_depth_message
-  | _ -> false
+exception Recheck_depth_exceeded of Sarek_ast.loc
 
 (** The environment variable that limits how deep the strict analysis unfolds
     helper calls. The result unfolding and the scan of the writes made through a
-    call share one stack of activations, the re-check of H-1 has its own; each
-    helper call they enter pushes one, re-entries of a recursive helper
-    included. A call that would be entered with this many activations already on
-    its stack refuses the kernel ({!Unfold_limit_exceeded}), and the strict
-    analysis stops: its other errors are not reported (the legacy analysis's
-    are). Unset (the default), there is no limit: the analysis is complete, but
-    a recursive helper whose self-calls move a varying argument between its
-    parameters can take a time factorial in its number of parameters. The limit
-    trades that time for refusals. *)
+    call share one stack of activations, the re-check of H-1 has its own (two
+    stacks); each helper call they enter pushes one, re-entries of a recursive
+    helper included. A call that would be entered with this many activations
+    already on its stack refuses the kernel ({!Unfold_limit_exceeded}), and the
+    strict analysis stops: its other errors are not reported (the legacy
+    analysis's are). Unset (the default), there is no limit: the analysis is
+    complete, but a recursive helper whose self-calls move a varying argument
+    between its parameters can take a time factorial in its number of
+    parameters. The limit trades that time for refusals. *)
 let unfold_limit_variable = "SAREK_CONVERGENCE_MAX_DEPTH"
 
 (** A positive integer, surrounding spaces ignored; anything else is no limit.
@@ -1048,7 +1033,7 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
             && List.length
                  (List.sort_uniq compare (List.map fst ctx.call_stack))
                >= max_recheck_depth
-          then [recheck_depth_error f.te_loc]
+          then raise (Recheck_depth_exceeded f.te_loc)
           else
             let () = check_unfold_limit ctx.call_stack f.te_loc in
             let ctx_body =
@@ -1061,9 +1046,7 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
                 call_stack = (name, flags) :: ctx.call_stack;
               }
             in
-            List.filter
-              (fun e -> is_sync_error e || is_recheck_depth_error e)
-              (check_expr ctx_body def.hd_body))
+            List.filter is_sync_error (check_expr ctx_body def.hd_body))
   | _ -> []
 
 (** Check a module item *)
@@ -1085,10 +1068,8 @@ let add_strict_sync_errors ~legacy ~strict =
   let extra =
     List.fold_left
       (fun acc e ->
-        if
-          (is_sync_error e || is_recheck_depth_error e)
-          && not (List.mem e legacy || List.mem e acc)
-        then e :: acc
+        if is_sync_error e && not (List.mem e legacy || List.mem e acc) then
+          e :: acc
         else acc)
       []
       strict
@@ -1110,6 +1091,19 @@ let rec has_sync_point (te : texpr) : bool =
       true
   | _ -> List.exists has_sync_point (sub_exprs te)
 
+(** The refusal of a call whose re-check would be nested deeper than
+    [max_recheck_depth]. *)
+let recheck_depth_error loc =
+  Sarek_error.Invalid_kernel
+    ( Printf.sprintf
+        "this helper call needs its body re-checked for thread-varying \
+         arguments inside the re-checks of %d other helpers; the convergence \
+         analysis stops there and cannot show that every barrier and warp \
+         collective is reached by all threads together. Reduce the nesting of \
+         calls to synchronising helpers that pass thread-varying arguments."
+        max_recheck_depth,
+      loc )
+
 (** The refusal of a call entered past the limit [limit] of
     [unfold_limit_variable]. *)
 let unfold_limit_error loc limit =
@@ -1126,12 +1120,13 @@ let unfold_limit_error loc limit =
         unfold_limit_variable,
       loc )
 
-(** [legacy] errors, then the synchronisation errors (and re-check depth
-    refusals) only [strict ()] finds; an unfolding past [unfold_limit] adds its
+(** [legacy] errors, then the synchronisation errors only [strict ()] finds; a
+    re-check past the depth limit, or an unfolding past [unfold_limit], adds its
     refusal instead. *)
 let with_strict ~legacy ~strict =
   match strict () with
   | strict -> add_strict_sync_errors ~legacy ~strict
+  | exception Recheck_depth_exceeded loc -> legacy @ [recheck_depth_error loc]
   | exception Unfold_limit_exceeded (loc, limit) ->
       legacy @ [unfold_limit_error loc limit]
 
