@@ -19,6 +19,7 @@
   test_ppx_registry
   test_quote_ir
   test_convergence
+  test_convergence_identities
   test_name_resolution
   test_scheme
   test_mono
@@ -54,6 +55,7 @@
   test_ppx_registry
   test_quote_ir
   test_convergence
+  test_convergence_identities
   test_name_resolution
   test_scheme
   test_mono

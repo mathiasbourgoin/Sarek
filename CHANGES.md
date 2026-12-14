@@ -71,6 +71,21 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- Convergence (follow-up to #582 and #636): both issues' kernels pass a helper as an argument and
+  are refused by the typer since PR #643, and a parameter, alias or local helper named like another
+  helper is renamed apart. Other holes of the helper analysis remained. Its recursion guards were
+  keyed on the helper name alone, so a recursive call whose arguments vary differently from the
+  call in progress (`f a b` calling `f 0l a`) was cut: a thread-dependent write or a barrier under
+  the newly varying parameter was accepted. They are now keyed on the helper and its varying
+  arguments, and for the scan of writes made through a call also on the control the call is
+  reached under: a scan in progress under converged control no longer covers the same call reached
+  under thread-varying control, where its writes are thread-dependent (H-3). The re-check of a
+  helper body at a call with varying arguments stopped at 8 nested helpers and accepted the call
+  beyond; such a call now refuses the kernel with a message naming the limit. Only helpers that
+  can reach a synchronisation point are re-checked, and only they count against the limit. The
+  limit is conservative: a valid kernel that passes a thread-varying argument through more than 8
+  nested synchronising helper calls to a uniform barrier is refused too. Rule H-4 in
+  `specs/convergence-semantics.md`. Test: `sarek/tests/unit/test_convergence_identities.ml`.
 - PTX (#632): a kernel reading a module-level constant, in its body or through a helper, failed
   PTX generation with `PTX codegen: unbound variable`. Lowering declared the constant as a `let`
   scoped over an empty body, which the C-like backends' flat declarations masked; the constant now
