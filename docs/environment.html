@@ -93,7 +93,7 @@
     </tr>
     <tr>
       <td>A positive number (surrounding spaces ignored, except for <code class="language-plaintext highlighter-rouge">SPOC_METAL_BATCH</code> and <code class="language-plaintext highlighter-rouge">SPOC_VULKAN_BATCH</code>); an invalid value falls back to the default without a message</td>
-      <td><code class="language-plaintext highlighter-rouge">SAREK_DOMAIN_COUNT</code>, <code class="language-plaintext highlighter-rouge">SAREK_CPU_POOL_MAX_DOMAINS</code>, <code class="language-plaintext highlighter-rouge">SAREK_CPU_POOL_IDLE_MS</code>, <code class="language-plaintext highlighter-rouge">SPOC_METAL_BATCH</code>, <code class="language-plaintext highlighter-rouge">SPOC_VULKAN_BATCH</code></td>
+      <td><code class="language-plaintext highlighter-rouge">SAREK_DOMAIN_COUNT</code>, <code class="language-plaintext highlighter-rouge">SAREK_CPU_POOL_MAX_DOMAINS</code>, <code class="language-plaintext highlighter-rouge">SAREK_CPU_POOL_IDLE_MS</code>, <code class="language-plaintext highlighter-rouge">SAREK_CONVERGENCE_MAX_DEPTH</code>, <code class="language-plaintext highlighter-rouge">SPOC_METAL_BATCH</code>, <code class="language-plaintext highlighter-rouge">SPOC_VULKAN_BATCH</code></td>
     </tr>
     <tr>
       <td>A positive number; an invalid value is an error</td>
@@ -372,6 +372,31 @@ sarek-explain &lt;kernel&gt; - policy refused grant-revoked &lt;grant&gt;
 <h2 id="code-generation">Code generation</h2>
 
 <p><code class="language-plaintext highlighter-rouge">SAREK_OPT_DISABLE=unroll</code> switches off the automatic unroll hint on small constant-trip <code class="language-plaintext highlighter-rouge">for</code> loops in the CUDA, HIP, OpenCL, Metal and GLSL generators. See <a href="kernel_language.html">Kernel language notes</a>.</p>
+
+<h2 id="convergence-analysis">Convergence analysis</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Variable</th>
+      <th>Accepted values</th>
+      <th>Default</th>
+      <th>Read at</th>
+      <th>Effect</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">SAREK_CONVERGENCE_MAX_DEPTH</code></td>
+      <td>a positive number</td>
+      <td>unset (no limit)</td>
+      <td>PPX</td>
+      <td>Limits how many nested helper calls the barrier-safety analysis unfolds, the re-entries of a recursive helper included (helper results and writes made through calls share one count, re-checks of helper bodies have their own). A kernel that needs more is refused with an error naming the variable and the limit; it is never accepted unchecked.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Unset, the analysis is complete, but some recursive helpers make it slow: one whose self-calls move a thread-varying argument between its parameters can take a time factorial in its number of parameters (about 6 s with 10 parameters and one self-call per rotation), and one containing a nested helper that declares a local mutable can take seconds with 4 parameters and more than a minute with 5. A limit bounds that time at the cost of refusing kernels that need deeper unfolding; how small it must be depends on the kernel (6 is enough for the cases above with 5 or more parameters, while some 4-parameter cases still take a second at 12). The variable does not raise the separate cap of 8 distinct helpers re-checked inside each other; when both apply (a chain of 9 synchronising helpers), a value of 8 or more leaves the cap’s refusal, whose message does not name the variable, as the one shown, and a smaller value gives the variable’s own. A refusal by either ends the barrier-safety analysis, so other barrier errors of the kernel may go unreported (the PPX shows only the first error anyway). The slow shapes are tracked in <a href="https://github.com/mathiasbourgoin/Sarek/issues/649">#649</a>. The variable is not a dune dependency: after changing it, use a fresh build directory and <code class="language-plaintext highlighter-rouge">DUNE_CACHE=disabled</code>, or cached PPX output is not re-run.</p>
 
 <h2 id="cpu-backends">CPU backends</h2>
 
