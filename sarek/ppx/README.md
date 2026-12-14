@@ -240,7 +240,7 @@ Without the pragma the PPX rejects the kernel: `function 'fib' is recursive but 
 The PPX rejects, with a located error, kernels that:
 
 - do not type-check, for example adding an `int32` to a `float32`;
-- call `block_barrier ()` under a condition that depends on the thread, which would deadlock the block (`Barrier called in diverged control flow`), or need the barrier-safety analysis to unfold helper calls deeper than its limits (8 distinct synchronising helpers re-checked inside each other, and the optional `SAREK_CONVERGENCE_MAX_DEPTH`, see [Environment Variables](https://mathiasbourgoin.github.io/Sarek/docs/environment.html));
+- call `block_barrier ()` under a condition that depends on the thread, which would deadlock the block (`Barrier called in diverged control flow`), or need the barrier-safety analysis to re-check more than 8 distinct synchronising helpers inside each other, or to unfold helper calls deeper than the optional `SAREK_CONVERGENCE_MAX_DEPTH` (see [Environment Variables](https://mathiasbourgoin.github.io/Sarek/docs/environment.html));
 - use non-tail recursion without a `sarek.inline` bound;
 - use a C, CUDA or OpenCL reserved word as an identifier (`Sarek_reserved`).
 

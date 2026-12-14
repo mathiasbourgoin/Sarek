@@ -35,7 +35,7 @@ let typed src =
 
 (** The convergence verdict: [None] when accepted, else the first error. *)
 let verdict tk =
-  match Sarek_convergence.check_kernel tk with
+  match Sarek_convergence.check_kernel ~max_depth:None tk with
   | Ok () -> None
   | Error (e :: _) -> Some (Sarek_error.error_to_string e)
   | Error [] -> None
