@@ -391,12 +391,12 @@ sarek-explain &lt;kernel&gt; - policy refused grant-revoked &lt;grant&gt;
       <td>a positive number</td>
       <td>unset (no limit)</td>
       <td>PPX</td>
-      <td>Limits how many nested helper calls the barrier-safety analysis unfolds (helper results, writes made through calls, re-checks of helper bodies; the re-entries of a recursive helper count). A kernel that needs more is refused with an error naming the variable and the limit; it is never accepted unchecked.</td>
+      <td>Limits how many nested helper calls the barrier-safety analysis unfolds, the re-entries of a recursive helper included (helper results and writes made through calls share one count, re-checks of helper bodies have their own). A kernel that needs more is refused with an error naming the variable and the limit; it is never accepted unchecked.</td>
     </tr>
   </tbody>
 </table>
 
-<p>Unset, the analysis is complete, but a recursive helper whose self-calls move a thread-varying argument between its parameters can take a time factorial in its number of parameters (about 6 s with 10 parameters and one self-call per rotation). A limit such as 6 bounds that time at the cost of refusing kernels that need deeper unfolding. The variable is not a dune dependency: after changing it, use a fresh build directory and <code class="language-plaintext highlighter-rouge">DUNE_CACHE=disabled</code>, or cached PPX output is not re-run.</p>
+<p>Unset, the analysis is complete, but some recursive helpers make it slow: one whose self-calls move a thread-varying argument between its parameters can take a time factorial in its number of parameters (about 6 s with 10 parameters and one self-call per rotation), and one containing a nested helper that declares a local mutable can take seconds with 4 parameters and more than a minute with 5. A limit bounds that time at the cost of refusing kernels that need deeper unfolding; how small it must be depends on the kernel (6 is enough for the cases above with 5 or more parameters, while some 4-parameter cases still take a second at 12). The variable does not raise the separate cap of 8 distinct helpers re-checked inside each other. The variable is not a dune dependency: after changing it, use a fresh build directory and <code class="language-plaintext highlighter-rouge">DUNE_CACHE=disabled</code>, or cached PPX output is not re-run.</p>
 
 <h2 id="cpu-backends">CPU backends</h2>
 
