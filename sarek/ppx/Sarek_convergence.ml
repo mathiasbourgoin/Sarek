@@ -67,8 +67,38 @@ type helper_def = {
 type variance = {
   strict : bool;
   defs : (string * helper_def) list;  (** helpers in scope, innermost first *)
-  visiting : string list;  (** helpers being unfolded: recursion guard *)
+  visiting : activation list;  (** helpers being unfolded: recursion guard *)
 }
+
+(** A helper being unfolded or re-checked, with the varying flags of its
+    arguments. Helper names are unique in a typed kernel (PR #643), so the name
+    identifies the helper. It does not identify the exact definition: a helper
+    nested in another one is rebuilt, with its own captured variance, at each
+    re-check of the enclosing helper. A call is cut only when an activation of
+    the same helper with at least these varying arguments is already in
+    progress: the answer is monotone in the flags, so that activation covers the
+    call. Keying on the name alone cut a recursive call whose arguments vary
+    differently ([f a b] calling [f 0l a]) and missed what that call does. The
+    scan of the writes made through a call adds one flag, the control the call
+    is reached under (diverged or not): a scan in progress under converged
+    control does not cover the same call reached under divergent control. *)
+and activation = string * bool list
+
+let covered (stack : activation list) name (flags : bool list) =
+  List.exists
+    (fun (n, outer) ->
+      n = name
+      && List.length outer = List.length flags
+      && List.for_all2 (fun f g -> (not f) || g) flags outer)
+    stack
+
+(** Nested re-checks of helper bodies at calls with varying arguments
+    ([check_helper_call]) are limited to this depth. A call that would need a
+    deeper re-check refuses the kernel ({!Recheck_depth_exceeded}); it used to
+    be accepted unchecked. *)
+let max_recheck_depth = 8
+
+exception Recheck_depth_exceeded of Sarek_ast.loc
 
 let legacy_variance = {strict = false; defs = []; visiting = []}
 
@@ -158,7 +188,7 @@ type ctx = {
           transitively (specs/convergence-semantics.md, rule H-2): a call to one
           in diverged flow is an error at the call site. *)
   variance : variance;
-  call_stack : string list;
+  call_stack : activation list;
       (** Helpers whose body is being re-checked at a call (strict analysis) *)
 }
 
@@ -470,27 +500,28 @@ and call_defs (vi : variance) (def : helper_def) (args : texpr list) :
     base_defs
     (zip def.hd_params args)
 
-(* Known pre-existing gap (#582): the recursion guard is keyed on the callee's
-   name, so a parameter that shadows the helper being unfolded drops the call:
-   in [let f f = m := f 0 in f h], the inner [f 0] sees "f" in [visiting] and is
-   left uniform, although [call_defs] did bind the parameter to the argument
-   helper. The [TEApp] arm of [assigned_varying_scan] has the same flaw. *)
+(* The recursion guard is keyed on the activation (helper, varying flags), see
+   [covered]. The shape of #582 ([let f f = m := f 0 in f h], a parameter
+   shadowing the helper being unfolded) no longer types: a helper is not an
+   argument and a shadowing binder is renamed apart (PR #643). *)
 and helper_result_varying vi env (f : texpr) (args : texpr list) : bool =
   match helper_name f with
-  | Some name when not (List.mem name vi.visiting) -> (
+  | Some name -> (
       match List.assoc_opt name vi.defs with
       | Some def ->
           let flags = List.map (varying vi env) args in
+          (not (covered vi.visiting name flags))
+          &&
           let vi' =
             {
               vi with
-              visiting = name :: vi.visiting;
+              visiting = (name, flags) :: vi.visiting;
               defs = call_defs vi def args;
             }
           in
           varying vi' (helper_call_env def flags) def.hd_body
       | None -> false)
-  | _ -> false
+  | None -> false
 
 (** Strict analysis: is the mutable [name] assigned, anywhere in [body], a
     thread-varying value or under thread-varying control flow? Then its value
@@ -602,20 +633,25 @@ and assigned_varying_scan vi env name (body : texpr) : bool =
             param's write uniform, so safe kernels stay accepted. *)
         let via_helper =
           match helper_name f with
-          | Some h when not (List.mem h vi.visiting) -> (
+          | Some h -> (
               match List.assoc_opt h vi.defs with
               | None -> false
               | Some def ->
                   let flags = List.map (varying vi env) args in
+                  (* the last flag: the call is reached under divergent
+                     control (H-3) *)
+                  let key = flags @ [mode = Diverged] in
+                  (not (covered vi.visiting h key))
+                  &&
                   let vi_call =
                     {
                       vi with
-                      visiting = h :: vi.visiting;
+                      visiting = (h, key) :: vi.visiting;
                       defs = call_defs vi def args;
                     }
                   in
                   scan mode vi_call (helper_call_env def flags) def.hd_body)
-          | _ -> false
+          | None -> false
         in
         via_helper || List.exists (scan mode vi env) (sub_exprs e)
     | _ -> List.exists (scan mode vi env) (sub_exprs e)
@@ -691,6 +727,29 @@ let rec first_sync ~(helpers : (string * sync_kind) list) (te : texpr) :
     when List.mem_assoc name helpers ->
       List.assoc_opt name helpers
   | _ -> List.find_map (first_sync ~helpers) (sub_exprs te)
+
+(** The names [te] refers to, as variables or calls. *)
+let rec referenced_names (te : texpr) : string list =
+  match te.te with
+  | TEVar (name, _) | TEGlobalRef (name, _) -> [name]
+  | _ -> List.concat_map referenced_names (sub_exprs te)
+
+(** Can the body of [def] reach a synchronisation point: one in its body (nested
+    helpers included), or one reached by a helper of [scope] it names (called or
+    aliased), transitively, each helper resolved in its own definition scope? *)
+let reaches_sync (scope : (string * helper_def) list) (def : helper_def) =
+  let rec go seen scope body =
+    Option.is_some (first_sync ~helpers:[] body)
+    || List.exists
+         (fun name ->
+           match List.assoc_opt name scope with
+           | Some d when not (List.memq d !seen) ->
+               seen := d :: !seen ;
+               go seen (body_defs d) d.hd_body
+           | _ -> false)
+         (referenced_names body)
+  in
+  go (ref [def]) scope def.hd_body
 
 (** The error a call reaching [kind] gives in diverged flow. *)
 let sync_error (kind : sync_kind) loc : Sarek_error.error =
@@ -905,24 +964,31 @@ let rec check_expr ctx (te : texpr) : Sarek_error.error list =
 (** Strict analysis: a call to a helper whose body is checked with the
     parameters that the call makes thread-varying. The definition itself is
     checked with uniform parameters, so a shuffle under [if param > k] is only
-    seen here. Only synchronisation errors are reported; a helper already being
-    re-checked is not entered again. *)
+    seen here. Only synchronisation errors are reported, so only a helper that
+    reaches a synchronisation point is re-checked. A call covered by an
+    activation already being re-checked (see [covered]) is not entered again; a
+    call that needs a re-check deeper than [max_recheck_depth] refuses the
+    kernel. *)
 and check_helper_call ctx (f : texpr) (args : texpr list) :
     Sarek_error.error list =
-  let strict_call =
-    ctx.variance.strict && ctx.mode = Converged
-    && List.length ctx.call_stack < 8
-  in
+  let strict_call = ctx.variance.strict && ctx.mode = Converged in
   match (strict_call, helper_name f) with
-  | true, Some name when not (List.mem name ctx.call_stack) -> (
+  | true, Some name -> (
       match List.assoc_opt name ctx.variance.defs with
       | None -> []
       | Some def ->
           let flags = List.map (varying ctx.variance ctx.varying_vars) args in
-          (* Known pre-existing gap (#582): a helper-reference argument is not
-             "varying" as a scalar, so this also skips re-checking the body with
-             the parameter bound to that helper. *)
-          if not (List.mem true flags) then []
+          let scope = call_defs ctx.variance def args in
+          (* A helper that reaches no synchronisation point cannot give a
+             re-check error: it is not re-checked, and does not count against
+             the depth limit. *)
+          if
+            (not (List.mem true flags))
+            || covered ctx.call_stack name flags
+            || not (reaches_sync scope def)
+          then []
+          else if List.length ctx.call_stack >= max_recheck_depth then
+            raise (Recheck_depth_exceeded f.te_loc)
           else
             let ctx_body =
               {
@@ -930,9 +996,8 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
                 varying_vars = helper_call_env def flags;
                 (* Parameters bind to their argument helpers, never to outer
                    helpers the parameter names shadow — see call_defs. *)
-                variance =
-                  {ctx.variance with defs = call_defs ctx.variance def args};
-                call_stack = name :: ctx.call_stack;
+                variance = {ctx.variance with defs = scope};
+                call_stack = (name, flags) :: ctx.call_stack;
               }
             in
             List.filter is_sync_error (check_expr ctx_body def.hd_body))
@@ -980,17 +1045,35 @@ let rec has_sync_point (te : texpr) : bool =
       true
   | _ -> List.exists has_sync_point (sub_exprs te)
 
+(** The refusal of a call whose re-check would be nested deeper than
+    [max_recheck_depth]. *)
+let recheck_depth_error loc =
+  Sarek_error.Invalid_kernel
+    ( Printf.sprintf
+        "this helper call needs its body re-checked for thread-varying \
+         arguments more than %d helper calls deep; the convergence analysis \
+         stops there and cannot show that every barrier and warp collective is \
+         reached by all threads together. Reduce the nesting of helper calls \
+         that pass thread-varying arguments."
+        max_recheck_depth,
+      loc )
+
+(** [legacy] errors, then the synchronisation errors only [strict ()] finds; a
+    re-check past the depth limit adds its refusal instead. *)
+let with_strict ~legacy ~strict =
+  match strict () with
+  | strict -> add_strict_sync_errors ~legacy ~strict
+  | exception Recheck_depth_exceeded loc -> legacy @ [recheck_depth_error loc]
+
 (** Check an expression as a whole kernel body: the legacy analysis, then the
     strict analysis for synchronisation points. *)
 let check_toplevel_expr (te : texpr) : Sarek_error.error list =
   Hashtbl.reset assigned_memo ;
   Def_pair_tbl.reset same_defs_memo ;
-  add_strict_sync_errors
-    ~legacy:(check_expr init_ctx te)
-    ~strict:
-      (check_expr
-         {init_ctx with variance = {legacy_variance with strict = true}}
-         te)
+  with_strict ~legacy:(check_expr init_ctx te) ~strict:(fun () ->
+      check_expr
+        {init_ctx with variance = {legacy_variance with strict = true}}
+        te)
 
 (** Check a kernel for convergence safety *)
 let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
@@ -1042,18 +1125,15 @@ let check_kernel (kernel : tkernel) : (unit, Sarek_error.error list) result =
   let ctx = {init_ctx with sync_helpers} in
   let strict_ctx = {ctx with variance = {strict = true; defs; visiting = []}} in
   let all_errors =
-    add_strict_sync_errors
-      ~legacy:(check_kernel_with ctx kernel)
-      ~strict:
-        (if
-           has_sync_point kernel.tkern_body
-           || List.exists
-                (function
-                  | TMFun (_, _, _, b) | TMConst (_, _, _, b) ->
-                      has_sync_point b)
-                kernel.tkern_module_items
-         then check_kernel_with strict_ctx kernel
-         else [])
+    with_strict ~legacy:(check_kernel_with ctx kernel) ~strict:(fun () ->
+        if
+          has_sync_point kernel.tkern_body
+          || List.exists
+               (function
+                 | TMFun (_, _, _, b) | TMConst (_, _, _, b) -> has_sync_point b)
+               kernel.tkern_module_items
+        then check_kernel_with strict_ctx kernel
+        else [])
   in
   if all_errors = [] then Ok () else Error all_errors
 
