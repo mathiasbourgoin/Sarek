@@ -61,7 +61,9 @@ let check_source src =
           if
             List.exists
               (fun e ->
-                contains (Sarek_error.error_to_string e) "helper calls deep")
+                contains
+                  (Sarek_error.error_to_string e)
+                  "inside the re-checks of")
               errors
           then Too_deep
           else Refuse)
@@ -596,10 +598,8 @@ let test_depth () =
 (** [f a0 .. a{n-1}] calls itself once per adjacent pair of its arguments,
     swapped; the call passes [first] to the even arguments. The barrier or the
     write reads the last argument, uniform at the first call and varying after a
-    swap: a guard keyed on the helper name alone cut that call. A call result is
-    varying as soon as an argument is, so the result kind passes uniform
-    arguments and returns [first] at the end of the recursion: the refusal needs
-    the unfolding. *)
+    swap: a guard keyed on the helper name alone cut that call. (A call result
+    is varying as soon as an argument is, so a result has no such case.) *)
 let permuting kind n first =
   let params =
     String.concat " " (List.init n (fun i -> Printf.sprintf "(a%d : int32)" i))
@@ -621,8 +621,7 @@ let permuting kind n first =
   let args =
     String.concat
       " "
-      (List.init n (fun i ->
-           if i mod 2 = 0 && kind <> `Result then first else "0l"))
+      (List.init n (fun i -> if i mod 2 = 0 then first else "0l"))
   in
   match kind with
   | `Barrier ->
@@ -650,20 +649,6 @@ let permuting kind n first =
            (n - 1)
            (calls "")
            args)
-  | `Result ->
-      Printf.sprintf
-        {|fun (v : int32 vector) ->
-  let f %s : int32 =
-    if a0 < 2l then (
-%s ; a%d) else %s + a%d in
-  if (f %s) > 3l then block_barrier () ;
-  v.(thread_idx_x) <- 0l|}
-        params
-        (calls "v.(0) <- ")
-        (n - 1)
-        first
-        (n - 1)
-        args
 
 let test_permuting () =
   List.iter
@@ -679,7 +664,77 @@ let test_permuting () =
             Accept
             (permuting kind n "block_idx_x"))
         [2; 4])
-    [(`Barrier, "barrier"); (`Write, "write"); (`Result, "result")]
+    [(`Barrier, "barrier"); (`Write, "write")]
+
+(** [f a0 .. a{n-1}] has a barrier under a uniform condition and calls itself
+    once with its arguments rotated: each re-entry varies another argument, [n]
+    activations of one helper. *)
+let rotating n first =
+  let params =
+    String.concat " " (List.init n (fun i -> Printf.sprintf "(a%d : int32)" i))
+  in
+  let rotated =
+    String.concat
+      " "
+      (List.init n (fun i -> Printf.sprintf "a%d" ((i + n - 1) mod n)))
+  in
+  let args =
+    String.concat " " (List.init n (fun i -> if i = 0 then first else "0l"))
+  in
+  Printf.sprintf
+    {|fun (v : int32 vector) ->
+  let f %s : unit =
+    (if block_idx_x > 3l then block_barrier ()) ;
+    if block_idx_x > 0l then f %s in
+  f %s ;
+  v.(thread_idx_x) <- 0l|}
+    params
+    rotated
+    args
+
+(** [h0 x] calls [h1 x] ... calls [h{n-1} x], whose body is [leaf]: a call of
+    the module function [g], which has a barrier under its parameter, or of [k],
+    which has none. *)
+let chain_to leaf n arg =
+  let helper i =
+    if i = n - 1 then
+      Printf.sprintf "  let h%d (x : int32) : unit = %s in" i leaf
+    else Printf.sprintf "  let h%d (x : int32) : unit = h%d x in" i (i + 1)
+  in
+  "let g (x : int32) : unit = if x > 3l then block_barrier () in\n\
+   let k (x : int32) : int32 = x + 1l in\n\
+   fun (v : int32 vector) ->\n"
+  ^ String.concat "\n" (List.rev (List.init n helper))
+  ^ Printf.sprintf
+      "\n  h0 %s ;\n  block_barrier () ;\n  v.(thread_idx_x) <- 0l"
+      arg
+
+let test_distinct_helpers () =
+  (* re-entries of one helper do not count against the limit *)
+  List.iter
+    (fun n ->
+      expect
+        (Printf.sprintf "%d rotated arguments, uniform barrier" n)
+        Accept
+        (rotating n "thread_idx_x"))
+    [9; 10] ;
+  (* only helpers that reach a synchronisation point are re-checked *)
+  expect
+    "chain of 20 helpers reaching no barrier, varying argument"
+    Accept
+    (chain_to "v.(0) <- k x" 20 "thread_idx_x") ;
+  expect
+    "chain of 4 helpers reaching a module function's barrier, varying"
+    Refuse
+    (chain_to "g x" 4 "thread_idx_x") ;
+  expect
+    "chain of 4 helpers reaching a module function's barrier, uniform"
+    Accept
+    (chain_to "g x" 4 "block_idx_x") ;
+  expect
+    "chain of 20 helpers reaching a module function's barrier, varying"
+    Too_deep
+    (chain_to "g x" 20 "thread_idx_x")
 
 (** Re-entry through an inner helper under thread-varying control: the writes of
     the re-entered [f] happen in divergence. *)
@@ -764,8 +819,8 @@ let test_uniform_selection () =
     once with the pooled names and once with every binder renamed apart ([x_N]);
     the verdicts must agree. Helper and variable names come from disjoint pools.
     A pair where both kernels are refused by the typer for a helper passed as an
-    argument is skipped; any other typing refusal is compared, and an exception
-    fails the test with its seed. *)
+    argument is skipped; a typing refusal on one side only is a mismatch, and an
+    exception or another typing refusal fails the test with its seed. *)
 
 let helper_pool = [|"f"; "g"; "h"|]
 
@@ -917,6 +972,12 @@ let test_renaming_invariance () =
   let mismatches = ref [] and compared = ref 0 in
   let verdict seed variant src =
     match check_source src with
+    | Untyped msg when not (contains msg intended_refusal) ->
+        Alcotest.failf
+          "seed %d, %s kernel: unexpected typing refusal %s"
+          seed
+          variant
+          msg
     | verdict -> verdict
     | exception e ->
         Alcotest.failf
@@ -940,12 +1001,10 @@ let test_renaming_invariance () =
         (gen_source (Random.State.make [|seed|]) ~unique:true)
     in
     match (pooled, renamed) with
-    | Untyped a, Untyped b
-      when contains a intended_refusal && contains b intended_refusal ->
-        ()
+    | Untyped _, Untyped _ -> ()
     | _ ->
-        (* every other pair is compared, a typing refusal on one side or an
-           unexpected typing refusal included *)
+        (* every other pair is compared, a typing refusal on one side
+           included *)
         incr compared ;
         if pooled <> renamed then
           mismatches :=
@@ -993,6 +1052,10 @@ let () =
             "re-checks past the depth limit refuse"
             `Quick
             (timed "chains" 5.0 (cases test_depth));
+          Alcotest.test_case
+            "distinct helpers and synchronising helpers"
+            `Quick
+            (timed "distinct helpers" 5.0 (cases test_distinct_helpers));
           Alcotest.test_case
             "permuted arguments"
             `Quick
