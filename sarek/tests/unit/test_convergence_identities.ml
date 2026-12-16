@@ -947,6 +947,71 @@ let reentry cond =
        \  f 0l ;"
        cond)
 
+(** {1 Module constants (#644)}
+
+    A module constant is varying when its initialiser is: a thread intrinsic,
+    another varying constant, or a helper call that returns a thread-dependent
+    value. Each refused kernel has a twin whose constant reads [block_idx_x]. *)
+
+let module_const ~prelude ~body index =
+  Printf.sprintf
+    "%s\nfun (v : int32 vector) ->\n%s\n  v.(thread_idx_x) <- 0l"
+    (Printf.sprintf prelude index)
+    body
+
+let test_module_constants () =
+  let pair msg ~prelude ~body =
+    expect
+      (msg ^ ", thread index")
+      Refuse
+      (module_const ~prelude ~body "thread_idx_x") ;
+    expect
+      (msg ^ ", block index")
+      Accept
+      (module_const ~prelude ~body "block_idx_x")
+  in
+  pair
+    "constant read in a guard"
+    ~prelude:"let (n : int32) = %s in"
+    ~body:"  (if n > 3l then block_barrier ()) ;" ;
+  pair
+    "constant read by a local helper whose barrier depends on it"
+    ~prelude:"let (n : int32) = %s in"
+    ~body:
+      "  let h (x : int32) : unit = if n > 3l then block_barrier () in\n\
+      \  h 0l ;" ;
+  pair
+    "constant read by a module function whose barrier depends on it"
+    ~prelude:
+      "let (n : int32) = %s in\n\
+       let g (x : int32) : unit = if n > x then block_barrier () in"
+    ~body:"  g 3l ;" ;
+  pair
+    "constant derived from another varying constant"
+    ~prelude:"let (n : int32) = %s in\nlet (k : int32) = n + 1l in"
+    ~body:"  (if k > 3l then block_barrier ()) ;" ;
+  pair
+    "constant from a helper call with uniform arguments"
+    ~prelude:"let f (x : int32) : int32 = x + %s in\nlet (n : int32) = f 0l in"
+    ~body:"  (if n > 3l then block_barrier ()) ;" ;
+  (* a uniform constant stays uniform *)
+  expect
+    "literal constant in a guard"
+    Accept
+    (module_const
+       ~prelude:"let (n : int32) = 4l in%s"
+       ~body:"  (if n > 3l then block_barrier ()) ;"
+       "") ;
+  expect
+    "constant from a literal, read by a helper"
+    Accept
+    (module_const
+       ~prelude:"let (n : int32) = 4l in%s"
+       ~body:
+         "  let h (x : int32) : unit = if n > x then block_barrier () in\n\
+         \  h 3l ;"
+       "")
+
 let test_reentry () =
   expect
     "re-entry through an inner helper, varying control"
@@ -1267,6 +1332,10 @@ let () =
       ( "regressions",
         [
           Alcotest.test_case "re-entry" `Quick (cases test_reentry);
+          Alcotest.test_case
+            "module constants (#644)"
+            `Quick
+            (cases test_module_constants);
           Alcotest.test_case
             "uniform selection"
             `Quick
