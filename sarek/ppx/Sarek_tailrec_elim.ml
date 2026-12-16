@@ -47,18 +47,43 @@ open Sarek_types
     relative ordering. Verified before making the change, not after. *)
 let fresh_transform_id () = Sarek_typed_ast.fresh_var_id ()
 
+(** {2 Names of the loop scaffolding (#645)}
+
+    Codegen emits [var_name], so the names the pass binds around the user's body
+    must not be names the user can write: they were [_tmp_<i>], [__<param>],
+    [_continue], [_result] and [spoc_prof_cond], and a user variable of that
+    name read in the loop then read the pass's binding (in #645 a barrier helper
+    called on a module constant [_tmp_0] got the thread-dependent first argument
+    instead). They all start with {!Sarek_reserved.generated_prefix}, which the
+    typer refuses for user binders. The sub-prefixes [var_] and [tmp_] keep a
+    loop variable, a temporary and the fixed names apart. *)
+
+let scaffold_prefix = Sarek_reserved.generated_prefix ^ "tailrec_"
+
+(** The loop variable of parameter [name]. *)
+let loop_var_name name = scaffold_prefix ^ "var_" ^ name
+
+(** The temporary holding the [i]-th argument of a self-call. *)
+let temp_name i = scaffold_prefix ^ "tmp_" ^ string_of_int i
+
+let continue_name = scaffold_prefix ^ "continue"
+
+let result_name = scaffold_prefix ^ "result"
+
+let prof_cond_name = scaffold_prefix ^ "prof_cond"
+
 (** Transform a tail-recursive function into a loop.
 
     Uses a simple continue-flag approach suitable for GPU code:
-    - _continue: bool mutable, starts true
-    - _result: mutable of result type, stores the return value
-    - Loop while _continue
-    - Base case: _result := value; _continue := false
+    - continue flag ({!continue_name}): bool mutable, starts true
+    - result ({!result_name}): mutable of result type, stores the return value
+    - Loop while the continue flag is set
+    - Base case: result := value; continue flag := false
     - Recursive call: update loop vars (continue stays true) *)
 let eliminate_tail_recursion (fname : string) (params : tparam list)
     (body : texpr) (loc : Sarek_ast.loc) : texpr =
-  (* Create loop variable IDs for each parameter - use __name to avoid C
-     redeclaration. Vector ([TVec]) parameters are EXCLUDED: on GPU backends a
+  (* Create loop variable IDs for each parameter, named by [loop_var_name] to
+     avoid a C redeclaration and any user name. Vector ([TVec]) parameters are EXCLUDED: on GPU backends a
      vector/buffer cannot be reassigned (GLSL/WGSL cannot even take one as a
      function argument), so it stays a plain parameter reference — never a
      mutable loop variable — and a recursive call must pass it unchanged (see
@@ -89,7 +114,7 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
         with
         | Some (n, _, loop_id, _) ->
             (* Replace with reference to loop variable *)
-            {expr with te = TEVar ("__" ^ n, loop_id)}
+            {expr with te = TEVar (loop_var_name n, loop_id)}
         | None -> expr)
     | TELet (n, id, v, b) ->
         {expr with te = TELet (n, id, substitute_params v, substitute_params b)}
@@ -197,15 +222,15 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
 
   (* Helper: create assignment to loop variable *)
   let mk_loop_assign name id value =
-    {te = TEAssign ("__" ^ name, id, value); ty = t_unit; te_loc = loc}
+    {te = TEAssign (loop_var_name name, id, value); ty = t_unit; te_loc = loc}
   in
 
-  (* Helper: create assignment to _continue := false (to break from loop) *)
+  (* Helper: create assignment to continue flag := false (to break from loop) *)
   let mk_break () =
     {
       te =
         TEAssign
-          ( "_continue",
+          ( continue_name,
             continue_id,
             {te = TEBool false; ty = t_bool; te_loc = loc} );
       ty = t_unit;
@@ -213,9 +238,9 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
     }
   in
 
-  (* Helper: create assignment to _result *)
+  (* Helper: create assignment to the result *)
   let mk_result_assign value =
-    {te = TEAssign ("_result", result_id, value); ty = t_unit; te_loc = loc}
+    {te = TEAssign (result_name, result_id, value); ty = t_unit; te_loc = loc}
   in
 
   (* Transform the body: replace recursive calls with assignments *)
@@ -223,17 +248,19 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
     match expr.te with
     | TEApp (fn, args) when Sarek_tailrec_analysis.is_self_call fname fn ->
         (* Replace recursive call with assignment to loop variables.
-           _continue stays true, so loop continues.
+           the continue flag stays true, so loop continues.
 
            IMPORTANT: We must evaluate all arguments BEFORE assigning them,
            otherwise `gcd b (a mod b)` would become:
              __a := __b;
              __b := __a mod __b;  // Wrong! Uses new __a, not old
            Instead we generate:
-             let _tmp_0 = __b in
-             let _tmp_1 = __a mod __b in
-             __a := _tmp_0;
-             __b := _tmp_1;
+             let tmp_0 = __b in
+             let tmp_1 = __a mod __b in
+             __a := tmp_0;
+             __b := tmp_1;
+           (temporaries and loop variables named by [temp_name] and
+           [loop_var_name]).
         *)
         (* Pair each parameter with its argument. A vector parameter must be
            passed back unchanged (it has no loop variable to update); passing a
@@ -280,7 +307,7 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
           List.mapi
             (fun i (_p, arg) ->
               let tmp_id = fresh_transform_id () in
-              let tmp_name = "_tmp_" ^ string_of_int i in
+              let tmp_name = temp_name i in
               (tmp_name, tmp_id, arg))
             scalar_pairs
         in
@@ -343,7 +370,7 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
                   cases );
         }
     | TEReturn e ->
-        (* Return becomes: _result := e; _continue := false *)
+        (* Return becomes: result := e; continue flag := false *)
         {
           te = TESeq [mk_result_assign (transform e); mk_break ()];
           ty = t_unit;
@@ -352,7 +379,7 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
     | _ ->
         (* For non-tail expressions that return a value, wrap as result assignment *)
         if Sarek_tailrec_analysis.count_recursive_calls fname expr = 0 then
-          (* Base case: _result := expr; _continue := false *)
+          (* Base case: result := expr; continue flag := false *)
           {
             te = TESeq [mk_result_assign expr; mk_break ()];
             ty = t_unit;
@@ -363,24 +390,24 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
 
   (* Build the loop structure *)
 
-  (* 1. Initialize loop variables from parameters - use __name prefix to avoid C redeclaration *)
+  (* 1. Initialize loop variables from parameters, named by [loop_var_name] *)
   let init_loop_vars =
     List.map
       (fun (name, orig_id, loop_id, ty) ->
         let param_ref = {te = TEVar (name, orig_id); ty; te_loc = loc} in
-        ("__" ^ name, loop_id, param_ref, ty))
+        (loop_var_name name, loop_id, param_ref, ty))
       loop_vars
   in
 
-  (* 2. Initialize _continue to true *)
+  (* 2. Initialize the continue flag to true *)
   let init_continue =
-    ( "_continue",
+    ( continue_name,
       continue_id,
       {te = TEBool true; ty = t_bool; te_loc = loc},
       t_bool )
   in
 
-  (* 3. Initialize _result to a default value of the appropriate type.
+  (* 3. Initialize the result to a default value of the appropriate type.
      This value will be overwritten before use, but we need a valid initializer. *)
   let init_result =
     let rec default_for_type ty =
@@ -410,24 +437,24 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
           {te = TEInt 0; ty = result_ty; te_loc = loc}
     in
     let init_val = default_for_type result_ty in
-    ("_result", result_id, init_val, result_ty)
+    (result_name, result_id, init_val, result_ty)
   in
 
   (* 4. Transform body - first substitute param refs, then transform recursive calls *)
   let transformed_body = substitute_params (transform body) in
 
-  (* 5. While loop: while _continue do transformed_body done *)
+  (* 5. While loop: while continue flag do transformed_body done *)
   let loop_cond =
-    {te = TEVar ("_continue", continue_id); ty = t_bool; te_loc = loc}
+    {te = TEVar (continue_name, continue_id); ty = t_bool; te_loc = loc}
   in
 
   let while_loop =
     {te = TEWhile (loop_cond, transformed_body); ty = t_unit; te_loc = loc}
   in
 
-  (* 6. Return _result *)
+  (* 6. Return the result *)
   let return_result =
-    {te = TEVar ("_result", result_id); ty = result_ty; te_loc = loc}
+    {te = TEVar (result_name, result_id); ty = result_ty; te_loc = loc}
   in
 
   (* 7. Wrap everything in let bindings *)
@@ -439,10 +466,10 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
       body_expr
   in
 
-  (* Also need spoc_prof_cond for Kirc's while loop generation *)
+  (* The profiling condition of the old Kirc while-loop generation *)
   let spoc_prof_cond_id = fresh_transform_id () in
   let init_spoc_prof_cond =
-    ( "spoc_prof_cond",
+    ( prof_cond_name,
       spoc_prof_cond_id,
       {te = TEBool true; ty = t_bool; te_loc = loc},
       t_bool )
@@ -451,7 +478,7 @@ let eliminate_tail_recursion (fname : string) (params : tparam list)
   let final_body =
     {te = TESeq [while_loop; return_result]; ty = result_ty; te_loc = loc}
   in
-  (* Order: loop vars first, then continue, then result, then spoc_prof_cond (innermost) *)
+  (* Order: loop vars first, then continue, then result, then the profiling condition (innermost) *)
   wrap_lets
     final_body
     (init_spoc_prof_cond :: init_result :: init_continue :: init_loop_vars)

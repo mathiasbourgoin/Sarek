@@ -436,3 +436,22 @@
  (package sarek)
  (action
   (run %{dep:test_module_const_order.exe})))
+
+; Tail-recursion names (#645): the temporaries, loop variables, continue flag
+; and result of the tail-recursion pass used names a user may write (_tmp_0,
+; __a, _continue, _result), which then captured the user's variable. Asserts
+; the results on the Interpreter, PTX generation and the names the pass binds.
+; Run with: dune exec sarek/tests/codegen_golden/test_tailrec_names.exe
+
+(executable
+ (name test_tailrec_names)
+ (modules test_tailrec_names)
+ (libraries sarek sarek.stdlib sarek.interp spoc.ir sarek_codegen spoc_core)
+ (preprocess
+  (pps sarek_ppx)))
+
+(rule
+ (alias runtest)
+ (package sarek)
+ (action
+  (run %{dep:test_tailrec_names.exe})))
