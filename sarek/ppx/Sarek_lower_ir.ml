@@ -1003,6 +1003,13 @@ let rec lower_expr (state : state) (te : texpr) : Ir.expr =
                typed tree built otherwise; the body-local predicate is pinned
                by test_lower_ir_refusal_triggers, the parameter arm by
                nothing. *)
+            (* [mod_consts_order] is in reverse declaration order, and each
+               step wraps the body built so far, so the last-declared constant
+               is wrapped first and the first-declared ends outermost: every
+               [SLet] scopes over the constants declared after it, whose
+               initializers may read it. Until #647 the list was in
+               declaration order (the constants were registered last-first)
+               and this fold took its [List.rev]; the two reversals cancelled. *)
             let fun_body_ir =
               List.fold_left
                 (fun body name ->
@@ -1086,7 +1093,7 @@ let rec lower_expr (state : state) (te : texpr) : Ir.expr =
                               name_of_helper
                         | None -> Ir.SLet (v, init, body)))
                 fun_body_ir
-                (List.rev state.mod_consts_order)
+                state.mod_consts_order
             in
             (* Convert tparam list to var list *)
             (* backlog-158: the parameter's identity is the TYPER's id, not its
@@ -1677,13 +1684,16 @@ let lower_kernel (kernel : tkernel) : Ir.kernel =
     (fun (p : tparam) -> register_types_from_typ state p.tparam_type)
     kernel.tkern_params ;
 
-  (* Lower module-level constants. Each constant scopes over the constants
-     after it and over the kernel body: an [SLet] with an empty body followed
-     by the rest of a sequence is out of scope there by the IR's semantics
-     (the PTX emitter refused every later use, #632). *)
+  (* Lower module-level constants, in SOURCE order (#647): an explicit
+     [fold_left], so the order does not rest on how a [List] map evaluates.
+     Each constant scopes
+     over the constants after it and over the kernel body: an [SLet] with an
+     empty body followed by the rest of a sequence is out of scope there by the
+     IR's semantics (the PTX emitter refused every later use, #632). The [SLet]
+     chain is built from this list below, once the body is lowered. *)
   let module_consts =
-    List.fold_right
-      (fun item acc ->
+    List.fold_left
+      (fun acc item ->
         match item with
         | TMConst (name, id, ty, expr) ->
             let v = make_var name id ty false in
@@ -1694,21 +1704,24 @@ let lower_kernel (kernel : tkernel) : Ir.kernel =
                lowered lazily FROM the body, so by the time any helper needs a
                constant, every constant is registered.
 
-               The residual ordering case, checked and stated rather than left
-               implicit: a helper can also be lowered while a CONSTANT's own
-               initializer is lowered (a constant may call a module function). At
-               that moment the constants declared after it are not yet in the
-               table, so such a helper gets only the earlier ones. That is the
-               correct scope — OCaml's own scoping gives the initializer access to
-               earlier bindings only — so the limitation matches the language
-               rather than being a gap. A helper referencing a LATER constant is
-               not expressible. *)
+               The residual ordering case: a helper can also be lowered while a
+               CONSTANT's own initializer is lowered (a constant may call a
+               module function). At that moment only the constants declared
+               before it are in the table, so such a helper gets only the
+               earlier ones. That is the correct scope — OCaml's own scoping
+               gives the initializer access to earlier bindings only — and it
+               holds only because the initializers are lowered in source order:
+               a [List.fold_right] here lowered them last-first, so such a
+               helper saw only the LATER constants and read an earlier one
+               undeclared (#647). A helper referencing a LATER constant is not
+               expressible. *)
             Hashtbl.replace state.mod_consts name (v, init) ;
             state.mod_consts_order <- name :: state.mod_consts_order ;
             (v, init) :: acc
         | TMFun _ -> acc)
-      all_mod_items
       []
+      all_mod_items
+    |> List.rev
   in
 
   (* Lower body *)

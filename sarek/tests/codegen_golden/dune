@@ -416,3 +416,23 @@
  (package sarek)
  (action
   (run %{dep:test_ptx_module_const.exe})))
+
+; Module constants lowered in source order (#647): a helper lowered from a
+; constant's initialiser saw only the later constants, so the kernel
+; `let c1 = 11l in let h x = x + c1 in let c2 = h 3l in ...` emitted h reading
+; c1 with no declaration. Asserts the declaration order in the kernel body and
+; in the helper, PTX generation, and the result on the Interpreter.
+; Run with: dune exec sarek/tests/codegen_golden/test_module_const_order.exe
+
+(executable
+ (name test_module_const_order)
+ (modules test_module_const_order)
+ (libraries sarek sarek.stdlib sarek.interp spoc.ir sarek_codegen spoc_core)
+ (preprocess
+  (pps sarek_ppx)))
+
+(rule
+ (alias runtest)
+ (package sarek)
+ (action
+  (run %{dep:test_module_const_order.exe})))

@@ -126,6 +126,13 @@ The sections below list the changes month by month.
   review sample of 11 such kernels, 1 was accepted before and 10 after). Test:
   `sarek/tests/codegen_golden/test_ptx_module_const.ml` (PTX values, fusion verdicts, and a fused
   pair run on the Interpreter).
+- Lowering (#647): a module constant whose initialiser calls a helper that reads an earlier
+  constant (`let c1 = 11l in let h x = x + c1 in let c2 = h 3l in ...`) emitted the helper reading
+  that constant with no declaration: a device compile error on CUDA, OpenCL, Metal, GLSL and WGSL,
+  `unbound variable` on PTX and the Interpreter. The initialisers were lowered last-first, so a
+  helper lowered from one saw only the later constants; they are now lowered in source order. Test:
+  `sarek/tests/codegen_golden/test_module_const_order.ml` (declaration order in the kernel body and
+  the helper, PTX generation, the result on the Interpreter).
 - **Breaking** (#640): a name now means the same binder in the typer, the convergence analysis,
   the tail-recursion pass and the generated code. The typer no longer lets a `let` inside a
   sequence element or an `if` branch reach the code after it; a variable and a helper of the same
