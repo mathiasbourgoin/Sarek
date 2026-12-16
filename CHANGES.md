@@ -94,10 +94,11 @@ The sections below list the changes month by month.
   Module constants now get the variance of their initialiser, in definition order; each module item
   sees only the constants defined before it, a kernel or module-function parameter named like a
   constant is uniform, and the constants are analysed only in a kernel with a synchronisation point
-  (no compile-time cost otherwise). An initialiser whose analysis reaches
-  `SAREK_CONVERGENCE_MAX_DEPTH` refuses the kernel with that variable's message. Spec
-  `specs/convergence-semantics.md` §3. Test: `sarek/tests/unit/test_convergence_identities.ml`
-  (module constants).
+  (a barrier, a superstep or a warp collective; no compile-time cost otherwise). An initialiser
+  whose analysis reaches `SAREK_CONVERGENCE_MAX_DEPTH` refuses the kernel with that variable's
+  message. Exception: an initialiser that applies a selector (`(if c then a else b) 1l`) is not
+  analysed through it and the constant stays uniform (#655). Spec `specs/convergence-semantics.md`
+  §3. Test: `sarek/tests/unit/test_convergence_identities.ml` (module constants).
 - Convergence (follow-up to #582 and #636): both issues' kernels pass a helper as an argument and
   are refused by the typer since PR #643, and a parameter, alias or local helper named like another
   helper is renamed apart. Other holes of the helper analysis remained. Its recursion guards were
