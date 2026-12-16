@@ -234,19 +234,10 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
          extra [mov] is dead), but an aggregate constructor binds leaves that
          can alias their operands' registers. Unassigned aliases of unassigned
          sources keep sharing, as before. *)
-      let rec has_assigned_leaf = function
-        | EVar src -> Hashtbl.mem alloc.assigned_vars src.var_name
-        | ECast (_, inner) -> has_assigned_leaf inner
-        | ETuple es -> List.exists has_assigned_leaf es
-        | ERecord (_, fields) ->
-            List.exists (fun (_, field_e) -> has_assigned_leaf field_e) fields
-        | EVariant (_, _, args) -> List.exists has_assigned_leaf args
-        | EIntrinsic (_, _, args) -> List.exists has_assigned_leaf args
-        | ERecordField (base, _) -> has_assigned_leaf base
-        | _ -> false
-      in
       let b =
-        if Hashtbl.mem alloc.assigned_vars v.var_name || has_assigned_leaf e
+        if
+          Hashtbl.mem alloc.assigned_vars v.var_name
+          || has_assigned_leaf alloc e
         then copy_binding buf alloc b
         else b
       in
@@ -375,6 +366,23 @@ let rec emit_stmt buf alloc (env : env) (stmt : stmt) : unit =
          (FR-022), arm bodies emitted as statements, no result. Payload
          bindings are arm-scoped. *)
       let scrut = emit_value buf alloc env scrut_e in
+      (* The pattern variables are bound to the scrutinee's registers. An arm
+         that assigns the scrutinee's source (or a pattern variable) would move
+         the other name too, so the scrutinee is copied at the match when a
+         pattern binds a variable and either side is assigned: OCaml binds the
+         pattern variables to the value at the time of the match (#605, the
+         [SLet] alias case is #574). Same scan as [SLet]: through a cast, the
+         leaves of a constructor and the base of a projection. Otherwise the
+         registers are shared, as before. *)
+      let pattern_vars = List.concat_map (fun (p, _) -> pattern_names p) arms in
+      let scrut =
+        if
+          pattern_vars <> []
+          && (has_assigned_leaf alloc scrut_e
+             || List.exists (Hashtbl.mem alloc.assigned_vars) pattern_vars)
+        then copy_binding buf alloc scrut
+        else scrut
+      in
       emit_match_arms
         buf
         alloc

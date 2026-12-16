@@ -102,6 +102,22 @@ let forget_name alloc name =
 
 let pattern_names = function PWild -> [] | PConstr (_, vars) -> vars
 
+(** Does the value of [e] live in (or alias) the register of a name the kernel
+    assigns? Scans through a cast, into the leaves of a record, tuple or variant
+    constructor or an intrinsic's arguments, and through the base of a field
+    projection. A binding of such a value must be copied, or the later write
+    moves it too (#574 for [SLet], #605 for [SMatch]). *)
+let rec has_assigned_leaf alloc = function
+  | EVar src -> Hashtbl.mem alloc.assigned_vars src.var_name
+  | ECast (_, inner) -> has_assigned_leaf alloc inner
+  | ETuple es -> List.exists (has_assigned_leaf alloc) es
+  | ERecord (_, fields) ->
+      List.exists (fun (_, field_e) -> has_assigned_leaf alloc field_e) fields
+  | EVariant (_, _, args) -> List.exists (has_assigned_leaf alloc) args
+  | EIntrinsic (_, _, args) -> List.exists (has_assigned_leaf alloc) args
+  | ERecordField (base, _) -> has_assigned_leaf alloc base
+  | _ -> false
+
 (** A pattern that matches unconditionally: wildcard, or the variable pattern
     the lowering encodes as [PConstr ("", [x])]. *)
 let pattern_is_catch_all = function

@@ -45,6 +45,16 @@ val emit_match_arms :
   emit_arm:('a -> unit) ->
   unit
 
+(** The variables a match pattern binds, in order. *)
+val pattern_names : pattern -> string list
+
+(** [has_assigned_leaf alloc e] holds when the value of [e] can share a register
+    with a name the kernel assigns ([alloc.assigned_vars]): a variable, through
+    a cast, the leaves of a record, tuple or variant constructor, an intrinsic's
+    arguments, or the base of a field projection. A binding of such a value is
+    copied (an [SLet] initializer, #574; an [SMatch] scrutinee, #605). *)
+val has_assigned_leaf : reg_alloc -> expr -> bool
+
 (** [emit_binop buf alloc env op e1 e2] emits a binary operation. Type is
     inferred from the register-name prefix of the first operand. *)
 val emit_binop : Buffer.t -> reg_alloc -> env -> binop -> expr -> expr -> string

@@ -49,7 +49,37 @@ let coopmat_element ~layout ~base ~stride r c =
   | Row_major -> base + (r * stride) + c
   | Col_major -> base + (c * stride) + r
 
+(* The match patterns that are not a constructor test: the variable pattern
+   the lowering encodes as [PConstr ("", [x])] (it matches anything and binds
+   the whole value) and the tuple pattern [PConstr ("tuple", vars)] (it binds
+   the components positionally: a synthesized [_tup_*] record or an [ETuple]
+   value). Binds the variables and returns [true] for those, [false] for a
+   constructor pattern. Both [SMatch] and [EMatch] used to read them as
+   constructors named [""] and ["tuple"], match no arm and raise "Pattern match
+   failure" (found with #605). *)
+
 (** Main intrinsic dispatcher - tries each category in order *)
+let bind_structural_pattern env (v : value) = function
+  | PConstr ("", [x]) ->
+      Hashtbl.replace env.vars_by_name x v ;
+      true
+  | PConstr ("tuple", vars) ->
+      let components =
+        match v with
+        | VRecord (_, a) | VArray a -> a
+        | _ ->
+            Interp_error.raise_error
+              (Pattern_match_failure {context = "tuple pattern on a non-tuple"})
+      in
+      if List.length vars <> Array.length components then
+        Interp_error.raise_error
+          (Pattern_match_failure {context = "tuple pattern arity"}) ;
+      List.iteri
+        (fun i x -> Hashtbl.replace env.vars_by_name x components.(i))
+        vars ;
+      true
+  | PConstr _ | PWild -> false
+
 let rec eval_intrinsic state path name args =
   (* Global-memory atomics and fences are path-independent (they may be opened
      from Gpu or referenced unqualified), so try them first. *)
@@ -253,6 +283,7 @@ and eval_control_flow state env = function
         | [] ->
             Interp_error.raise_error
               (Pattern_match_failure {context = "EMatch"})
+        | (pat, body) :: _ when bind_structural_pattern env v pat -> body
         | (PConstr (name, vars), body) :: rest ->
             if variant_tag_of_ctor name = tag then begin
               (* Bind the constructor's payload variables positionally, exactly
@@ -452,6 +483,7 @@ and exec_stmt state env stmt =
         | [] ->
             Interp_error.raise_error
               (Pattern_match_failure {context = "SMatch"})
+        | (pat, body) :: _ when bind_structural_pattern env v pat -> body
         | (PConstr (name, vars), body) :: rest ->
             if variant_tag_of_ctor name = tag then begin
               (* Bind pattern variables by name *)
