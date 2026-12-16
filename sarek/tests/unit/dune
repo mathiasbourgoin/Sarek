@@ -809,7 +809,16 @@
  (preprocess
   (pps sarek_ppx))
  (flags
-  (:standard -w -33)))
+  (:standard -w -32-33)))
+
+; The Interpreter's variable and tuple match patterns (#605): bound in value
+; and statement position, clean errors for a malformed tuple pattern.
+
+(test
+ (name test_interp_match_patterns)
+ (package sarek)
+ (modules test_interp_match_patterns)
+ (libraries sarek sarek.interp spoc.ir alcotest))
 
 ; Issue #573: a runtime for-loop bound at Int32.max_int (or min_int) must not
 ; spin forever. CPU-only: the Interpreter is the value oracle and the PTX text

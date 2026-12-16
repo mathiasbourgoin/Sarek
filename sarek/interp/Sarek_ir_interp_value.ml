@@ -515,6 +515,11 @@ let alloc_kernel_array (ty : elttype) (size : int) : value array =
     assignment — so the rule holds uniformly rather than at whichever site
     someone remembered.
 
+    The variable and tuple pattern binders of [SMatch]/[EMatch] detach too
+    ([bind_structural_pattern] in {!Sarek_ir_interp_eval}, #605):
+    [match r with x -> r.mx <- ...] must leave [x] at the value [r] had at the
+    match.
+
     NOT covered: the variant-pattern binders in [SMatch]/[EMatch], which write
     [vars_by_name] directly. Their payloads come from a scrutinee that is itself
     already a local in every shape expressible today, so there is no container

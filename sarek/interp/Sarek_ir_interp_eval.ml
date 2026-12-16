@@ -49,19 +49,26 @@ let coopmat_element ~layout ~base ~stride r c =
   | Row_major -> base + (r * stride) + c
   | Col_major -> base + (c * stride) + r
 
-(* The match patterns that are not a constructor test: the variable pattern
-   the lowering encodes as [PConstr ("", [x])] (it matches anything and binds
-   the whole value) and the tuple pattern [PConstr ("tuple", vars)] (it binds
-   the components positionally: a synthesized [_tup_*] record or an [ETuple]
-   value). Binds the variables and returns [true] for those, [false] for a
-   constructor pattern. Both [SMatch] and [EMatch] used to read them as
-   constructors named [""] and ["tuple"], match no arm and raise "Pattern match
-   failure" (found with #605). *)
+(** The match patterns that are not a constructor test: the variable pattern the
+    lowering encodes as [PConstr ("", [x])] (it matches anything and binds the
+    whole value) and the tuple pattern [PConstr ("tuple", vars)] (it binds the
+    components positionally: a synthesized [_tup_*] record or an [ETuple]
+    value). Binds the variables and returns [true] for those, [false] for a
+    constructor pattern.
 
-(** Main intrinsic dispatcher - tries each category in order *)
+    Before (#605), [SMatch] and [EMatch] read them as constructors named [""]
+    and ["tuple"]. [variant_tag_of_ctor ""] is [0], so a variable arm was
+    selected WITHOUT binding its variable when the scrutinee's tag decoded to 0
+    (a float, record or tuple scrutinee, or the int 0), which then failed with
+    "Unbound variable", and every other scrutinee raised "Pattern match
+    failure".
+
+    A binder is a local, so a record is detached on the way in, as
+    {!Sarek_ir_interp_value.bind_var} does: [match r with x -> r.mx <- ...] must
+    leave [x] at the value [r] had at the match. *)
 let bind_structural_pattern env (v : value) = function
   | PConstr ("", [x]) ->
-      Hashtbl.replace env.vars_by_name x v ;
+      Hashtbl.replace env.vars_by_name x (detach_record v) ;
       true
   | PConstr ("tuple", vars) ->
       let components =
@@ -75,11 +82,13 @@ let bind_structural_pattern env (v : value) = function
         Interp_error.raise_error
           (Pattern_match_failure {context = "tuple pattern arity"}) ;
       List.iteri
-        (fun i x -> Hashtbl.replace env.vars_by_name x components.(i))
+        (fun i x ->
+          Hashtbl.replace env.vars_by_name x (detach_record components.(i)))
         vars ;
       true
   | PConstr _ | PWild -> false
 
+(** Main intrinsic dispatcher - tries each category in order *)
 let rec eval_intrinsic state path name args =
   (* Global-memory atomics and fences are path-independent (they may be opened
      from Gpu or referenced unqualified), so try them first. *)

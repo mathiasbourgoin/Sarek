@@ -43,6 +43,85 @@ let unassigned_kernel =
   [%kernel
     fun (o : float32 vector) (p : int32) -> match p with a -> o.(a) <- 1.0]
 
+(* Shapes reachable from source, each wrong before the fix. *)
+
+(* The match in a loop body. *)
+let loop_kernel =
+  [%kernel
+    fun (o : float32 vector) (p : int32) ->
+      let n = mut p in
+      let k = mut 0l in
+      while k < 1l do
+        (match n with
+        | a ->
+            n := n + 8l ;
+            o.(a) <- 1.0) ;
+        k := k + 1l
+      done]
+
+(* An assignment to the scrutinee before the match, in a while body: the store
+   goes to o[p + 1]. *)
+let assigned_before_kernel =
+  [%kernel
+    fun (o : float32 vector) (p : int32) ->
+      let n = mut p in
+      let k = mut 0l in
+      while k < 1l do
+        n := n + 1l ;
+        (match n with
+        | a ->
+            n := n + 8l ;
+            o.(a) <- 1.0) ;
+        k := k + 1l
+      done]
+
+(* Nested matches: the inner scrutinee is the outer pattern variable. *)
+let nested_kernel =
+  [%kernel
+    fun (o : float32 vector) (p : int32) ->
+      let n = mut p in
+      match n with
+      | a -> (
+          match a with
+          | b ->
+              n := n + 8l ;
+              o.(b) <- 1.0)]
+
+(* The match inside a helper. *)
+let helper_kernel =
+  [%kernel
+    let h (x : int32) : int32 =
+      let n = mut x in
+      match n with
+      | a ->
+          n := n + 8l ;
+          a
+    in
+    fun (o : float32 vector) (p : int32) -> o.(h p) <- 1.0]
+
+type rm = {mutable mx : int32; my : int32} [@@sarek.type]
+
+(* A record field as the scrutinee's root. *)
+let field_root_kernel =
+  [%kernel
+    fun (o : float32 vector) (p : int32) ->
+      let r = mut {mx = p; my = 0l} in
+      match r.mx with
+      | a ->
+          r.mx <- r.mx + 8l ;
+          o.(a) <- 1.0]
+
+(* The whole record as the scrutinee: [x] is the value [r] had at the match,
+   on the Interpreter too (its binder detaches the record). *)
+let whole_record_kernel =
+  [%kernel
+    fun (o : float32 vector) (p : int32) ->
+      let r = mut {mx = p; my = 0l} in
+      match r with
+      | x ->
+          r.mx <- p + 8l ;
+          o.(x.mx) <- 1.0]
+
 let ir_of (_, kirc) =
   match kirc.Sarek.Kirc_types.body_ir with
   | Some ir -> ir
@@ -142,6 +221,24 @@ let variant_ctor_kernel () =
             (pick (EVar n), variant_arms a (SAssign (LVar n, add8 (EVar n)))) );
   }
 
+(* Hand-built: the pattern variable itself is assigned; the scrutinee is not.
+   [match p with a -> a := a + 8; o.(p) <- 1]. Without the copy [a] is [p]'s
+   register and the assignment moves [p]: the store lands at o[p + 8]. *)
+let assigned_pattern_var_kernel () =
+  let a = mk_var "a" 2 TInt32 in
+  {
+    default_kernel with
+    kern_name = "match_pattern_var_assigned";
+    kern_params = [o_param; DParam (p_var, None)];
+    kern_body =
+      SMatch
+        ( EVar p_var,
+          [
+            ( PConstr ("", ["a"]),
+              SSeq [SAssign (LVar a, add8 (EVar a)); store p_var] );
+          ] );
+  }
+
 (** {1 PTX text} *)
 
 let ptx_of k = Sarek_codegen.Sarek_ir_ptx.generate ~sm_target:"sm_75" k
@@ -184,65 +281,80 @@ let store_index insns =
         "expected one store address multiply, got %d"
         (List.length l)
 
-let index_of pred insns =
-  let rec go i = function
-    | [] -> None
-    | x :: rest -> if pred x then Some i else go (i + 1) rest
-  in
-  go 0 insns
+(** The instructions that write [reg] (its first operand), with their positions.
+    Stores have an address, not a destination, as first operand. *)
+let writes_of insns reg =
+  List.mapi (fun i x -> (i, x)) insns
+  |> List.filter (fun (_, (op, operands)) ->
+      (not (starts_with "st." op))
+      && match operands with dst :: _ -> dst = reg | [] -> false)
 
-(** The store index register is written exactly once, by a [mov] (the copy at
-    the match), and that write precedes the first [add] (the update). Before the
-    fix the index was the scrutinee's own register, written a second time by the
-    update. *)
+(** The store index register is written exactly once. Following single-write
+    [mov]s back from it, the chain must reach a [mov] whose SOURCE is a register
+    the kernel writes again later: that is the copy of the scrutinee made at the
+    match, and the later write is the update. Before the fix the store index was
+    the scrutinee's own register, written a second time by the update. A copy of
+    an immediate ([mov %r, 8]) or a chain that never meets an updated register
+    fails. *)
 let check_copied name k =
   let insns = instructions (ptx_of k) in
   let idx = store_index insns in
-  let writes =
-    List.filter
-      (fun (op, operands) ->
-        (not (starts_with "st." op))
-        && match operands with dst :: _ -> dst = idx | [] -> false)
-      insns
+  let rec trace reg depth =
+    if depth > 8 then
+      Alcotest.failf "%s: no copy of an updated register behind %s" name idx ;
+    match writes_of insns reg with
+    | [(copy_i, (op, [_; src]))]
+      when starts_with "mov." op && String.length src > 0 && src.[0] = '%' -> (
+        match List.filter (fun (i, _) -> i > copy_i) (writes_of insns src) with
+        | _ :: _ -> ()
+        | [] -> trace src (depth + 1))
+    | [(_, (op, _))] ->
+        Alcotest.failf
+          "%s: %s is written by %s, not by a copy of an updated register"
+          name
+          reg
+          op
+    | writes ->
+        Alcotest.failf
+          "%s: %s is written %d times, expected once (the copy)"
+          name
+          reg
+          (List.length writes)
   in
-  (match writes with
-  | [(op, _)] ->
-      Alcotest.(check bool)
-        (name ^ ": the store index is written by a mov (the copy)")
-        true
-        (starts_with "mov." op)
-  | _ ->
-      Alcotest.failf
-        "%s: the store index %s is written %d times, expected once (the copy)"
-        name
-        idx
-        (List.length writes)) ;
-  let copy_i =
-    index_of
-      (fun (op, operands) ->
-        starts_with "mov." op && List.nth_opt operands 0 = Some idx)
-      insns
-  and update_i = index_of (fun (op, _) -> starts_with "add." op) insns in
-  match (copy_i, update_i) with
-  | Some c, Some u ->
-      Alcotest.(check bool)
-        (name ^ ": the copy precedes the update")
-        true
-        (c < u)
-  | _ -> Alcotest.failf "%s: no copy or no update in the PTX" name
+  trace idx 0
 
 (** {1 Interpreter} *)
 
-let check_interp name k =
+(** Run with [p = 2]: the store must land at [o[p + at]] and nowhere else (in
+    particular not at [o[p + at + 8]], where the update moves the scrutinee). *)
+let check_interp ?(at = 0) name k =
   let out = Array.make 16 (Interp.VFloat32 0.0) in
   Interp.run_kernel
     k
     ~block:(1, 1, 1)
     ~grid:(1, 1, 1)
     [("o", Interp.ArgArray out); ("p", Interp.ArgScalar (Interp.VInt32 2l))] ;
-  let is v = function Interp.VFloat32 x -> Float.equal x v | _ -> false in
-  Alcotest.(check bool) (name ^ ": o[p] = 1.0") true (is 1.0 out.(2)) ;
-  Alcotest.(check bool) (name ^ ": o[p + 8] untouched") true (is 0.0 out.(10))
+  let expected =
+    Array.init 16 (fun i -> Interp.VFloat32 (if i = 2 + at then 1.0 else 0.0))
+  in
+  Alcotest.(check bool)
+    (Printf.sprintf "%s: only o[p + %d] = 1.0" name at)
+    true
+    (out = expected)
+
+(** The store index is [p]'s [ld.param] register and nothing else writes it. *)
+let p_reg_untouched name k =
+  let insns = instructions (ptx_of k) in
+  let idx = store_index insns in
+  match writes_of insns idx with
+  | [(_, (op, [_; "[param_p]"]))] when starts_with "ld.param" op -> ()
+  | writes ->
+      Alcotest.failf
+        "%s: the store index %s is written %d times, expected only by its \
+         ld.param"
+        name
+        idx
+        (List.length writes)
 
 (** {1 Negative control} *)
 
@@ -272,10 +384,10 @@ let test_unassigned () =
   check_interp "unassigned" k
 
 let () =
-  let both name mk =
+  let both ?at name mk =
     [
       Alcotest.test_case (name ^ " (Interpreter)") `Quick (fun () ->
-          check_interp name (mk ()));
+          check_interp ?at name (mk ()));
       Alcotest.test_case (name ^ " (PTX)") `Quick (fun () ->
           check_copied name (mk ()));
     ]
@@ -288,6 +400,34 @@ let () =
       ("variant variable", both "match s with Pick a" variant_var_kernel);
       ( "variant constructor",
         both "match Pick n with Pick a" variant_ctor_kernel );
+      ( "assigned pattern variable",
+        [
+          Alcotest.test_case
+            "match p with a -> a := a + 8 (Interpreter)"
+            `Quick
+            (fun () ->
+              check_interp
+                "assigned pattern variable"
+                (assigned_pattern_var_kernel ()));
+          Alcotest.test_case
+            "match p with a -> a := a + 8 (PTX)"
+            `Quick
+            (fun () ->
+              p_reg_untouched
+                "assigned pattern variable"
+                (assigned_pattern_var_kernel ()));
+        ] );
+      ( "in a loop",
+        both "while ... match n with a" (fun () -> ir_of loop_kernel) );
+      ( "assigned before the match",
+        both ~at:1 "n := n + 1; match n with a" (fun () ->
+            ir_of assigned_before_kernel) );
+      ("nested matches", both "match a with b" (fun () -> ir_of nested_kernel));
+      ("in a helper", both "helper h" (fun () -> ir_of helper_kernel));
+      ( "record field root",
+        both "match r.mx with a" (fun () -> ir_of field_root_kernel) );
+      ( "whole record",
+        both "match r with x" (fun () -> ir_of whole_record_kernel) );
       ( "negative control",
         [Alcotest.test_case "unassigned scrutinee" `Quick test_unassigned] );
     ]
