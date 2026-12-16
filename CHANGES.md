@@ -133,9 +133,17 @@ The sections below list the changes month by month.
   helper lowered from one saw only the later constants; they are now lowered in source order. Library
   (`[@sarek.module]`) constants read by a helper that an inline constant's initialiser calls were
   broken the same way and are fixed too. A barrier constant read by a helper called from a constant's
-  initialiser used to be accepted silently by the convergence check; it is now refused. Test:
+  initialiser used to be accepted silently by the convergence check; it is now refused. A helper
+  reading a module constant evaluates the constant's initialiser once per call, so lowering refuses
+  the constant when that initialiser synchronises; it caught only a barrier or fence intrinsic named
+  directly in the initialiser. It now also follows the helpers the initialiser calls (`let sync x =
+  block_barrier (); x in let c1 = sync 11l in ...` put the barrier in every helper reading `c1`,
+  under that helper's call sites' control: a deadlock on the Interpreter when called from one
+  thread) and refuses the warp collectives (`warp_shuffle` and the others), naming the constant
+  and the helper chain. Initialisers calling only pure helpers stay accepted. Tests:
   `sarek/tests/codegen_golden/test_module_const_order.ml` (declaration order in the kernel body and
-  the helper, PTX generation, the result on the Interpreter).
+  the helper, PTX generation, the result on the Interpreter) and
+  `sarek/tests/unit/test_module_const_sync.ml` (the refusals, and a pure helper chain accepted).
 - **Breaking** (#640): a name now means the same binder in the typer, the convergence analysis,
   the tail-recursion pass and the generated code. The typer no longer lets a `let` inside a
   sequence element or an `if` branch reach the code after it; a variable and a helper of the same

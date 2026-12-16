@@ -489,26 +489,103 @@ let rec stmt_binders (st : Ir.stmt) (acc : (string, unit) Hashtbl.t) : unit =
 let synchronising_intrinsics =
   ["block_barrier"; "warp_barrier"; "memory_fence_block"; "memory_fence_device"]
 
-let rec expr_barrier (e : Ir.expr) : string option =
-  let first =
-    List.fold_left
-      (fun acc x -> match acc with Some _ -> acc | None -> expr_barrier x)
-      None
-  in
+(* Is this IR intrinsic name a synchronising operation? The block-level list
+   above, every core primitive that needs warp convergence (votes, ballot), and
+   the warp shuffles, whose IR names carry the value type
+   ([warp_shuffle_down_f32]) and so are not the primitive names
+   [is_warp_convergence_point] knows. *)
+let is_synchronising_intrinsic name =
+  List.mem name synchronising_intrinsics
+  || Sarek_core_primitives.is_warp_convergence_point name
+  || Sarek_warp.is_shuffle_name name
+
+(* The first synchronising operation an expression reaches, as
+   [(operation, helpers)]: [helpers] is the call chain through which it is
+   reached, outermost first, empty when the expression contains it directly.
+
+   [helper_body] resolves a called helper to its lowered body; a call it cannot
+   resolve is not followed. [visited] holds the helpers already walked, so a
+   recursive helper is walked once (#647: a constant's initialiser can reach a
+   barrier through a helper it calls, and copying that initialiser into another
+   helper's prefix put the barrier under that helper's call sites' control). *)
+let rec expr_sync ~helper_body ~visited (e : Ir.expr) :
+    (string * string list) option =
+  let first = List.find_map (expr_sync ~helper_body ~visited) in
   match e with
   | Ir.EIntrinsic (_, name, args) ->
-      if List.mem name synchronising_intrinsics then Some name else first args
+      if is_synchronising_intrinsic name then Some (name, []) else first args
   | Ir.EConst _ | Ir.EVar _ | Ir.EArrayLen _ -> None
   | Ir.EBinop (_, a, b) | Ir.EArrayReadExpr (a, b) -> first [a; b]
-  | Ir.EUnop (_, a) | Ir.ECast (_, a) | Ir.ERecordField (a, _) -> expr_barrier a
-  | Ir.EArrayRead (_, i) -> expr_barrier i
-  | Ir.EArrayCreate (_, sz, _) -> expr_barrier sz
+  | Ir.EUnop (_, a) | Ir.ECast (_, a) | Ir.ERecordField (a, _) -> first [a]
+  | Ir.EArrayRead (_, i) -> first [i]
+  | Ir.EArrayCreate (_, sz, _) -> first [sz]
   | Ir.ETuple es -> first es
-  | Ir.EApp (f, args) -> first (f :: args)
+  | Ir.EApp (f, args) -> (
+      match first (f :: args) with
+      | Some _ as found -> found
+      | None -> (
+          match f with
+          | Ir.EVar v -> helper_sync ~helper_body ~visited v.Ir.var_name
+          | _ -> None))
   | Ir.ERecord (_, fs) -> first (List.map snd fs)
   | Ir.EVariant (_, _, args) -> first args
   | Ir.EIf (c, t, e2) -> first [c; t; e2]
   | Ir.EMatch (sc, cases) -> first (sc :: List.map snd cases)
+
+and helper_sync ~helper_body ~visited name =
+  if Hashtbl.mem visited name then None
+  else begin
+    Hashtbl.replace visited name () ;
+    match helper_body name with
+    | None -> None
+    | Some body ->
+        Option.map
+          (fun (op, via) -> (op, name :: via))
+          (stmt_sync ~helper_body ~visited body)
+  end
+
+and stmt_sync ~helper_body ~visited (st : Ir.stmt) :
+    (string * string list) option =
+  let goe = expr_sync ~helper_body ~visited in
+  let gos = stmt_sync ~helper_body ~visited in
+  let either a b = match a () with Some _ as found -> found | None -> b () in
+  match st with
+  | Ir.SBarrier -> Some ("block_barrier", [])
+  | Ir.SWarpBarrier -> Some ("warp_barrier", [])
+  | Ir.SMemFence -> Some ("memory_fence", [])
+  | Ir.SAssign (lv, e) ->
+      either (fun () -> lvalue_sync goe lv) (fun () -> goe e)
+  | Ir.SSeq sts -> List.find_map gos sts
+  | Ir.SIf (c, t, e) ->
+      either
+        (fun () -> goe c)
+        (fun () -> List.find_map gos (t :: Option.to_list e))
+  | Ir.SWhile (c, b) -> either (fun () -> goe c) (fun () -> gos b)
+  | Ir.SFor (_, lo, hi, _, b) ->
+      either (fun () -> List.find_map goe [lo; hi]) (fun () -> gos b)
+  | Ir.SMatch (sc, cases) ->
+      either
+        (fun () -> goe sc)
+        (fun () -> List.find_map gos (List.map snd cases))
+  | Ir.SReturn e | Ir.SExpr e -> goe e
+  | Ir.SLet (_, e, b) | Ir.SLetMut (_, e, b) ->
+      either (fun () -> goe e) (fun () -> gos b)
+  | Ir.SPragma (_, b) | Ir.SBlock b -> gos b
+  (* Opaque: the native code is not visible to this walk. *)
+  | Ir.SEmpty | Ir.SNative _ -> None
+
+and lvalue_sync goe = function
+  | Ir.LVar _ -> None
+  | Ir.LArrayElem (_, i) -> goe i
+  | Ir.LArrayElemExpr (a, i) -> List.find_map goe [a; i]
+  | Ir.LRecordField (lv, _) -> lvalue_sync goe lv
+
+(* The synchronising operation an expression contains directly, without
+   following helper calls: the same walker, with no helper resolved. *)
+let expr_barrier (e : Ir.expr) : string option =
+  Option.map
+    fst
+    (expr_sync ~helper_body:(fun _ -> None) ~visited:(Hashtbl.create 1) e)
 
 (** Lowering state *)
 type state = {
@@ -1059,8 +1136,24 @@ let rec lower_expr (state : state) (te : texpr) : Ir.expr =
                     match Hashtbl.find_opt state.mod_consts name with
                     | None -> body
                     | Some (v, init) -> (
-                        match expr_barrier init with
-                        | Some intr ->
+                        (* Followed through the helpers the initializer calls
+                           (#647): [let sync x = block_barrier (); x in
+                           let c1 = sync 11l in ...] carries no intrinsic in
+                           [c1]'s own initializer, and the barrier still ran
+                           once per call of every helper reading [c1], under
+                           that call's control. *)
+                        let helper_body n =
+                          Option.map
+                            (fun (hf : Ir.helper_func) -> hf.Ir.hf_body)
+                            (Hashtbl.find_opt state.lowered_funs n)
+                        in
+                        match
+                          expr_sync
+                            ~helper_body
+                            ~visited:(Hashtbl.create 4)
+                            init
+                        with
+                        | Some (intr, via) ->
                             (* Duplicating a barrier per call site changes
                                convergence, so this is refused rather than
                                silently changed. Names both the constant and the
@@ -1079,7 +1172,7 @@ let rec lower_expr (state : state) (te : texpr) : Ir.expr =
                             Ppxlib.Location.raise_errorf
                               ~loc:helper_loc
                               "Module constant %S is referenced by helper %S \
-                               and its initializer calls %S, a synchronising \
+                               and its initializer calls %S%s, a synchronising \
                                operation. Making it visible to the helper \
                                means evaluating the initializer once per call, \
                                which would execute %S once per call site and \
@@ -1089,6 +1182,11 @@ let rec lower_expr (state : state) (te : texpr) : Ir.expr =
                               name
                               name_of_helper
                               intr
+                              (match via with
+                              | [] -> ""
+                              | _ ->
+                                  " (through helper " ^ String.concat " -> " via
+                                  ^ ")")
                               intr
                               name_of_helper
                         | None -> Ir.SLet (v, init, body)))

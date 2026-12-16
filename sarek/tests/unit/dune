@@ -92,6 +92,16 @@
  (preprocess
   (pps ppxlib.metaquot)))
 
+; #647: a module constant whose initialiser reaches a barrier or a warp
+; collective (directly or through the helpers it calls) is refused when a
+; helper reads it; pure helper chains stay accepted.
+
+(test
+ (name test_module_const_sync)
+ (package sarek)
+ (modules test_module_const_sync)
+ (libraries sarek_ppx_lib sarek_stdlib alcotest ppxlib))
+
 (test
  (name test_cpu_runtime)
  (package sarek)
