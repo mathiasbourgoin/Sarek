@@ -130,7 +130,10 @@ The sections below list the changes month by month.
   constant (`let c1 = 11l in let h x = x + c1 in let c2 = h 3l in ...`) emitted the helper reading
   that constant with no declaration: a device compile error on CUDA, OpenCL, Metal, GLSL and WGSL,
   `unbound variable` on PTX and the Interpreter. The initialisers were lowered last-first, so a
-  helper lowered from one saw only the later constants; they are now lowered in source order. Test:
+  helper lowered from one saw only the later constants; they are now lowered in source order. Library
+  (`[@sarek.module]`) constants read by a helper that an inline constant's initialiser calls were
+  broken the same way and are fixed too. A barrier constant read by a helper called from a constant's
+  initialiser used to be accepted silently by the convergence check; it is now refused. Test:
   `sarek/tests/codegen_golden/test_module_const_order.ml` (declaration order in the kernel body and
   the helper, PTX generation, the result on the Interpreter).
 - **Breaking** (#640): a name now means the same binder in the typer, the convergence analysis,
