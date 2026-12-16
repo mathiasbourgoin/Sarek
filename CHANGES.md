@@ -91,9 +91,13 @@ The sections below list the changes month by month.
   thread_idx_x in` before the kernel, a constant derived from it, or the result of a helper that
   reads the thread) was taken as uniform, so a barrier guarded by it, directly or in a helper, was
   accepted (the Interpreter then reports a BSP deadlock at run time; Native runs it silently).
-  Module constants now get the variance of their initialiser, in definition order, and module
-  functions see the varying constants defined before them. Spec `specs/convergence-semantics.md` §3.
-  Test: `sarek/tests/unit/test_convergence_identities.ml` (module constants).
+  Module constants now get the variance of their initialiser, in definition order; each module item
+  sees only the constants defined before it, a kernel or module-function parameter named like a
+  constant is uniform, and the constants are analysed only in a kernel with a synchronisation point
+  (no compile-time cost otherwise). An initialiser whose analysis reaches
+  `SAREK_CONVERGENCE_MAX_DEPTH` refuses the kernel with that variable's message. Spec
+  `specs/convergence-semantics.md` §3. Test: `sarek/tests/unit/test_convergence_identities.ml`
+  (module constants).
 - Convergence (follow-up to #582 and #636): both issues' kernels pass a helper as an argument and
   are refused by the typer since PR #643, and a parameter, alias or local helper named like another
   helper is renamed apart. Other holes of the helper analysis remained. Its recursion guards were

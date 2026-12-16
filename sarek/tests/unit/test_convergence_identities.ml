@@ -994,6 +994,85 @@ let test_module_constants () =
     "constant from a helper call with uniform arguments"
     ~prelude:"let f (x : int32) : int32 = x + %s in\nlet (n : int32) = f 0l in"
     ~body:"  (if n > 3l then block_barrier ()) ;" ;
+  (* each item sees only the constants defined before it: a local [n] of a
+     function defined before the varying constant [n] is its own *)
+  List.iter
+    (fun (form, local_n) ->
+      expect
+        ("function defined before a varying constant, local n by " ^ form)
+        Accept
+        (Printf.sprintf
+           "let g (x : int32) : unit = %s in\n\
+            let (n : int32) = thread_idx_x in\n\
+            fun (v : int32 vector) ->\n\
+           \  g 3l ;\n\
+           \  v.(n) <- 0l"
+           local_n))
+    [
+      ("let", "let n = 4l in if n > x then block_barrier ()");
+      ("let mut", "let n = mut 4l in if n > x then block_barrier ()");
+      ("for", "for n = 0l to 3l do (if n > x then block_barrier ()) done");
+    ] ;
+  (* a kernel parameter named like a varying constant is uniform: the typer
+     renames it apart from an inline constant, not from an external
+     ([@sarek.module]) one, which this kernel gets as the first module item *)
+  (let typed src =
+     let payload = Ppxlib.Parse.expression (Lexing.from_string src) in
+     match
+       Sarek_typer.infer_kernel
+         Sarek_env.(empty |> with_stdlib)
+         (Sarek_parse.parse_payload payload)
+     with
+     | Ok tk -> tk
+     | Error _ -> Alcotest.failf "untyped: %s" src
+   in
+   let const =
+     typed
+       "let (nconst : int32) = thread_idx_x in\n\
+        fun (v : int32 vector) -> v.(thread_idx_x) <- nconst"
+   in
+   let kernel =
+     typed
+       "fun (v : int32 vector) (nconst : int32) ->\n\
+       \  (if nconst > 3l then block_barrier ()) ;\n\
+       \  v.(thread_idx_x) <- nconst"
+   in
+   let with_external =
+     {
+       kernel with
+       Sarek_typed_ast.tkern_module_items = const.tkern_module_items;
+       tkern_external_item_count = 1;
+     }
+   in
+   match Sarek_convergence.check_kernel ~max_depth:None with_external with
+   | Ok () -> ()
+   | Error _ ->
+       failed :=
+         "kernel parameter named like an external varying constant: refused"
+         :: !failed) ;
+  (* the constants are analysed only when the kernel synchronises: with an
+     unfolding limit of 1, a constant computed through two helpers reaches the
+     limit, which names the variable; without a barrier nothing is analysed *)
+  let through_helpers body =
+    "let f2 (x : int32) : int32 = x in\n\
+     let f1 (x : int32) : int32 = f2 x in\n\
+     let (n : int32) = f1 4l in\n\
+     fun (v : int32 vector) ->\n" ^ body ^ "\n  v.(thread_idx_x) <- n"
+  in
+  expect
+    ~max_depth:1
+    "constant through two helpers, barrier, limit 1"
+    (Over_limit 1)
+    (through_helpers "  (if n > 3l then block_barrier ()) ;") ;
+  expect
+    ~max_depth:1
+    "constant through two helpers, no barrier, limit 1"
+    Accept
+    (through_helpers "  v.(0) <- 1l ;") ;
+  expect
+    "constant through two helpers, barrier, no limit"
+    Accept
+    (through_helpers "  (if n > 3l then block_barrier ()) ;") ;
   (* a uniform constant stays uniform *)
   expect
     "literal constant in a guard"
