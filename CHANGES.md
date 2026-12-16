@@ -98,6 +98,16 @@ The sections below list the changes month by month.
   `sarek_tailrec_prof_cond`), which the typer refuses for user binders; the generated code of a
   tail-recursive helper changes only in these names. Test:
   `sarek/tests/codegen_golden/test_tailrec_names.ml`.
+- PTX (#605): a variable bound by a statement-level `match` shared the scrutinee's register, so an
+  arm that assigned the scrutinee's source moved the pattern variable too
+  (`let n = mut p in match n with a -> n := n + 8l; o.(a) <- 1.0` stored to `o[p + 8]`, not
+  `o[p]`). The scrutinee is now copied at the match when a pattern binds a variable and the
+  scrutinee's source (scanned like an `SLet` initialiser, #574) or a pattern variable is assigned
+  in the kernel; this also covers a tuple pattern over an assigned tuple and a variant payload
+  (an assigned variant variable, or a constructor over an assigned variable). Other matches are
+  emitted as before. The Interpreter raised "Pattern match failure" on a variable pattern
+  (`match n with a`) and on a tuple pattern, in statement and value position; it now binds them.
+  Test: `sarek/tests/unit/test_ptx_match_copy.ml`.
 - Convergence (#644): a module constant whose initialiser is thread-dependent (`let (n : int32) =
   thread_idx_x in` before the kernel, a constant derived from it, or the result of a helper that
   reads the thread) was taken as uniform, so a barrier guarded by it, directly or in a helper, was

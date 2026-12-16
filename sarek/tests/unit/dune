@@ -796,6 +796,21 @@
  (modules test_ptx_stable_vars)
  (libraries sarek sarek.codegen spoc.ir spoc.registry alcotest))
 
+; A match pattern variable must not share the register of an assigned
+; scrutinee (#605). The issue's kernel through the PPX, hand-built tuple and
+; variant witnesses, and an unassigned negative control. CPU-only: the
+; Interpreter is the value oracle, the PTX text pins the copy.
+
+(test
+ (name test_ptx_match_copy)
+ (package sarek)
+ (modules test_ptx_match_copy)
+ (libraries sarek sarek.stdlib sarek.interp sarek.codegen spoc.ir alcotest)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33)))
+
 ; Issue #573: a runtime for-loop bound at Int32.max_int (or min_int) must not
 ; spin forever. CPU-only: the Interpreter is the value oracle and the PTX text
 ; check pins the counter/guard shape, since no PTX executes here.
