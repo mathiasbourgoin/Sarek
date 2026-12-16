@@ -87,6 +87,17 @@ The sections below list the changes month by month.
 
 ### Fixed
 
+- Tail recursion (#645): the loop the tail-recursion pass builds bound names a user may write
+  (`_tmp_<i>` for the arguments of a self-call, `__<param>` for the loop variables, `_continue`,
+  `_result`, `spoc_prof_cond`), so a user variable of that name read in the recursive helper read
+  the pass's binding instead: with a module constant `_tmp_0`, a barrier helper called on it got the
+  thread-dependent first argument and the Interpreter reported a BSP deadlock on a kernel the
+  analysis (rightly, on the source) accepted, and a value-only variant computed 7003 instead of
+  7015. These names now start with the reserved `sarek_` prefix (`sarek_tailrec_tmp_<i>`,
+  `sarek_tailrec_var_<param>`, `sarek_tailrec_continue`, `sarek_tailrec_result`,
+  `sarek_tailrec_prof_cond`), which the typer refuses for user binders; the generated code of a
+  tail-recursive helper changes only in these names. Test:
+  `sarek/tests/codegen_golden/test_tailrec_names.ml`.
 - Convergence (#644): a module constant whose initialiser is thread-dependent (`let (n : int32) =
   thread_idx_x in` before the kernel, a constant derived from it, or the result of a helper that
   reads the thread) was taken as uniform, so a barrier guarded by it, directly or in a helper, was

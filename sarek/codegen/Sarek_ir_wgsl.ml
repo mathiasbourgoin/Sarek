@@ -353,10 +353,11 @@ let wgsl_reserved_keywords =
 
     - {b Reserved prefix} (WGSL §4.4.1): an identifier must not start with a
       double underscore. The frontend's tail-recursion elimination
-      ([Sarek_tailrec_elim]) renames every eliminated loop parameter to
-      ["__" ^ name], and the native backend emits ["__v%d"]/["__m%d"]
-      temporaries, so any kernel whose recursion is turned into a loop reached
-      this emitter with a [__]-prefixed variable. C-family targets (CUDA,
+      ([Sarek_tailrec_elim]) renamed every eliminated loop parameter to
+      ["__" ^ name] (["sarek_tailrec_var_" ^ name] since #645), and the native
+      backend emits ["__v%d"]/["__m%d"] temporaries, so any kernel whose
+      recursion was turned into a loop reached this emitter with a [__]-prefixed
+      variable, as does a user name starting with [__]. C-family targets (CUDA,
       OpenCL, GLSL, Metal) accept those names, WGSL rejects them outright at
       parse time ("Identifier starts with a reserved prefix"), which made the
       emitted shader unusable on every WebGPU implementation. Prefixing keeps
