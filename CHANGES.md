@@ -105,9 +105,15 @@ The sections below list the changes month by month.
   scrutinee's source (scanned like an `SLet` initialiser, #574) or a pattern variable is assigned
   in the kernel; this also covers a tuple pattern over an assigned tuple and a variant payload
   (an assigned variant variable, or a constructor over an assigned variable). Other matches are
-  emitted as before. The Interpreter raised "Pattern match failure" on a variable pattern
-  (`match n with a`) and on a tuple pattern, in statement and value position; it now binds them.
-  Test: `sarek/tests/unit/test_ptx_match_copy.ml`.
+  emitted as before. The Interpreter read a variable pattern (`match n with a`) and a tuple pattern
+  as constructors named `""` and `"tuple"`, in statement and value position. Since the tag of `""`
+  is 0, a variable arm was selected without binding its variable when the scrutinee was a float, a
+  record, a tuple or the int 0 (then `Unbound variable`), and any other scrutinee raised "Pattern
+  match failure"; both patterns now bind, detaching a record like a `let` does. Tests:
+  `sarek/tests/unit/test_ptx_match_copy.ml` (the issue's kernel and shapes reachable from source: a
+  match in a loop, after an assignment in a while body, nested, in a helper, over a record field and
+  over a whole record; hand-built tuple, variant and assigned-pattern-variable witnesses) and
+  `sarek/tests/unit/test_interp_match_patterns.ml`.
 - Convergence (#644): a module constant whose initialiser is thread-dependent (`let (n : int32) =
   thread_idx_x in` before the kernel, a constant derived from it, or the result of a helper that
   reads the thread) was taken as uniform, so a barrier guarded by it, directly or in a helper, was
