@@ -103,6 +103,7 @@ may-vary at another. Rules, by construct (`v(e)` is the abstract value of `e`,
 | intrinsic function call | join of its arguments ⊔ its declared variance |
 | `TEVar x` | `v(x)` from the fixpoint |
 | `let x = e in b`, `let x = mut e in b` | `v(x) ⊒ v(e)`; value is `v(b)` |
+| module constant `let (x : t) = e in` before the kernel (#644) | `v(x) = v(e)`, in definition order (an earlier varying constant, a helper call); module functions see the constants defined before them |
 | `x := e` (C-1) | `v(x) ⊒ v(e) ⊔ ctl`: a variable assigned a varying value, or assigned under varying control, may vary; loops iterate to the fixpoint |
 | `r.f <- e` on a local record variable `r` | as `r := e` |
 | `if c then a else b`, `match c with ...` (C-2) | `v(c) ⊔ v(a) ⊔ v(b)`; pattern variables get `v(c)` |

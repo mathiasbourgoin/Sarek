@@ -1053,7 +1053,15 @@ and check_helper_call ctx (f : texpr) (args : texpr list) :
 let check_module_item ctx (item : tmodule_item) : Sarek_error.error list =
   match item with
   | TMConst (_, _, _, e) -> check_expr ctx e
-  | TMFun (_, _, _, e) -> check_expr ctx e
+  | TMFun (_, _, params, e) ->
+      (* its parameters are uniform, whatever module constant they hide *)
+      let varying_vars =
+        List.fold_left
+          (fun env p -> StringSet.remove p.tparam_name env)
+          ctx.varying_vars
+          params
+      in
+      check_expr {ctx with varying_vars} e
 
 (** Run [check] over the module items and the body of [kernel] with [ctx]. *)
 let check_kernel_with ctx (kernel : tkernel) : Sarek_error.error list =
@@ -1176,10 +1184,15 @@ let check_kernel ?(max_depth = env_unfold_limit ()) (kernel : tkernel) :
       []
       kernel.tkern_module_items
   in
-  (* Module functions as strict-analysis helpers; they capture nothing. *)
-  let defs =
+  (* Module functions as strict-analysis helpers, and the module constants
+     whose value is thread-varying (#644), in definition order: a constant is
+     varying when its initialiser is, through a thread intrinsic, an earlier
+     varying constant or a helper call; a function captures the varying
+     constants defined before it. A constant whose analysis reaches the
+     unfolding limit is taken as varying. *)
+  let defs, const_env =
     List.fold_left
-      (fun scope (item : tmodule_item) ->
+      (fun (scope, env) (item : tmodule_item) ->
         match item with
         | TMFun (name, _, params, body) ->
             let def =
@@ -1188,15 +1201,24 @@ let check_kernel ?(max_depth = env_unfold_limit ()) (kernel : tkernel) :
                 hd_params = List.map (fun p -> p.tparam_name) params;
                 hd_body = body;
                 hd_defs = scope;
-                hd_captured = StringSet.empty;
+                hd_captured = env;
               }
             in
-            (name, def) :: List.remove_assoc name scope
-        | TMConst _ -> scope)
-      []
+            ((name, def) :: List.remove_assoc name scope, env)
+        | TMConst (name, _, _, value) ->
+            let vi = {strict = true; defs = scope; visiting = []} in
+            let is_varying =
+              match varying vi env value with
+              | v -> v
+              | exception Unfold_limit_exceeded _ -> true
+            in
+            ( scope,
+              if is_varying then StringSet.add name env
+              else StringSet.remove name env ))
+      ([], StringSet.empty)
       kernel.tkern_module_items
   in
-  let ctx = {init_ctx with sync_helpers} in
+  let ctx = {init_ctx with sync_helpers; varying_vars = const_env} in
   let strict_ctx = {ctx with variance = {strict = true; defs; visiting = []}} in
   let all_errors =
     with_strict ~legacy:(check_kernel_with ctx kernel) ~strict:(fun () ->
