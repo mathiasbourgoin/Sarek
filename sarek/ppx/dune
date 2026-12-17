@@ -6,7 +6,7 @@
  (name sarek_oxcaml_ast_probe)
  (package sarek)
  (modules)
- (enabled_if %{ocaml-config:ox}))
+ (enabled_if (= %{ocaml_version} 5.4.0+ox)))
 
 (library
  (name sarek_frontend)
