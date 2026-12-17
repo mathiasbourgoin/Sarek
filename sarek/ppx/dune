@@ -1,3 +1,13 @@
+; Probe library enabled from the OCaml compiler's own configuration (`ox` is
+; true only in OxCaml). A select predicate must be a library name, so this
+; exposes the compiler discriminator without keying the AST choice off an
+; unrelated PPX package being installed.
+(library
+ (name sarek_oxcaml_ast_probe)
+ (package sarek)
+ (modules)
+ (enabled_if %{ocaml-config:ox}))
+
 (library
  (name sarek_frontend)
  (public_name sarek.frontend)
@@ -7,19 +17,18 @@
   spoc.ir
   ; OxCaml's Parsetree differs from stock OCaml's (Pexp_setinstvar removed,
   ; 14 expression constructors added, and several existing variants reshaped).
-  ; ppxlib_jane is present in an OxCaml switch and lets dune pick the matching
-  ; Sarek_unsupported implementation; stock OCaml has no such package and gets
-  ; Sarek_unsupported_stock.ml unchanged.
+  ; The compiler config probe lets dune pick the matching implementation;
+  ; stock OCaml keeps the wildcard-free stock tables unchanged.
   (select
    Sarek_unsupported.ml
    from
-   (ppxlib_jane -> Sarek_unsupported_oxcaml.ml)
-   (-> Sarek_unsupported_stock.ml))
+   (sarek_oxcaml_ast_probe -> Sarek_unsupported.oxcaml.ml)
+   (-> Sarek_unsupported.stock.ml))
   (select
    Sarek_ppx_compat.ml
    from
-   (ppxlib_jane -> Sarek_ppx_compat_oxcaml.ml)
-   (-> Sarek_ppx_compat_stock.ml)))
+   (sarek_oxcaml_ast_probe -> Sarek_ppx_compat.oxcaml.ml)
+   (-> Sarek_ppx_compat.stock.ml)))
  ; -warn-error +8 is load-bearing, not decoration: Sarek_unsupported's refusal
  ; tables are deliberately wildcard-free so the COMPILER is what notices when
  ; ppxlib grows a Parsetree constructor. Measured 2026-07-31 with an arm deleted

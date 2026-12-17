@@ -33,6 +33,10 @@ let labelled_arrow_type_msg =
    arguments only (a labelled PARAMETER is refused for the same reason), so \
    the label would have to be dropped from the type. Write `t -> u`."
 
+let labelled_tuple_type_msg =
+  "a labelled tuple type (`x:t * y:u`) is not supported in a kernel: kernel \
+   tuples are positional only. Write `t * u`."
+
 (** Parse a core_type to type_expr.
 
     The final arm refuses rather than returning a placeholder: it used to answer
@@ -63,6 +67,8 @@ let rec parse_type (ct : core_type) : Sarek_ast.type_expr =
   | CtArrow ((Labelled _ | Optional _), _, _) ->
       raise (Parse_error_exn (labelled_arrow_type_msg, ct.ptyp_loc))
   | CtTuple ts -> Sarek_ast.TETuple (List.map parse_type ts)
+  | CtLabelledTuple ->
+      raise (Parse_error_exn (labelled_tuple_type_msg, ct.ptyp_loc))
   | CtOther ->
       raise
         (Parse_error_exn
