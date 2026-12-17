@@ -200,6 +200,9 @@ let rec core_type_to_sarek_type_expr ~loc (ct : core_type) =
           core_type_to_sarek_type_expr ~loc b )
   | CtTuple l ->
       Sarek_ast.TETuple (List.map (core_type_to_sarek_type_expr ~loc) l)
+  | CtLabelledTuple ->
+      Location.raise_errorf ~loc
+        "Labelled tuple types are not supported in [@@@@sarek.type]"
   | _ ->
       Location.raise_errorf
         ~loc
