@@ -201,7 +201,8 @@ let rec core_type_to_sarek_type_expr ~loc (ct : core_type) =
   | CtTuple l ->
       Sarek_ast.TETuple (List.map (core_type_to_sarek_type_expr ~loc) l)
   | CtLabelledTuple ->
-      Location.raise_errorf ~loc
+      Location.raise_errorf
+        ~loc
         "Labelled tuple types are not supported in [@@@@sarek.type]"
   | _ ->
       Location.raise_errorf
@@ -2290,7 +2291,10 @@ module Real64_lowering = struct
             | Pexp_function _ -> wrap body
             | _ -> mk_open body
           in
-          {fn with pexp_desc = Pexp_function (params, constr, Pfunction_body body')}
+          {
+            fn with
+            pexp_desc = Pexp_function (params, constr, Pfunction_body body');
+          }
       (* not a function: expand_kernel will report "Kernel must be a function" *)
       | _ -> fn
     in

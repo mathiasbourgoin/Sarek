@@ -400,17 +400,8 @@ let expand_sarek_intrinsic_fun ~ctxt payload =
   let loc = Expansion_context.Extension.extension_point_loc ctxt in
   match payload with
   | PStr
-      [
-        {
-          pstr_desc =
-            Pstr_value
-              ( _,
-                [
-                  {pvb_pat; pvb_expr = record_expr; _};
-                ] );
-          _;
-        };
-      ] ->
+      [{pstr_desc = Pstr_value (_, [{pvb_pat; pvb_expr = record_expr; _}]); _}]
+    ->
       (* Extract type information from constraint *)
       let fun_name, type_constraint =
         match Sarek_ppx_compat.pattern_view pvb_pat.ppat_desc with
@@ -472,9 +463,7 @@ let expand_sarek_intrinsic_fun ~ctxt payload =
       let device_fun_ref_pat =
         Ast_builder.Default.pvar ~loc device_fun_ref_name
       in
-      let device_fun_ref_expr =
-        evar_lident ~loc device_fun_ref_name
-      in
+      let device_fun_ref_expr = evar_lident ~loc device_fun_ref_name in
 
       (* Module path for both runtime and PPX-time registration *)
       let module_path = module_path_of_loc loc in

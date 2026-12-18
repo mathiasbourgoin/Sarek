@@ -43,11 +43,9 @@ let pattern_view (d : pattern_desc) =
   | Ppat_construct (lid, payload) ->
       PatConstruct
         ( lid,
-          Option.map
-            (fun (binders, pat) -> (List.map fst binders, pat))
-            payload )
-  | Ppat_tuple (ps, closed) ->
-      PatTuple (ps, closed = Asttypes.Open)
+          Option.map (fun (binders, pat) -> (List.map fst binders, pat)) payload
+        )
+  | Ppat_tuple (ps, closed) -> PatTuple (ps, closed = Asttypes.Open)
   | _ -> PatOther
 
 let let_parts (d : expression_desc) =
@@ -56,21 +54,15 @@ let let_parts (d : expression_desc) =
   | _ -> None
 
 let constraint_parts (d : expression_desc) =
-  match d with
-  | Pexp_constraint (e, ty, _) -> Some (e, ty)
-  | _ -> None
+  match d with Pexp_constraint (e, ty, _) -> Some (e, ty) | _ -> None
 
 let tuple_parts (d : expression_desc) =
-  match d with
-  | Pexp_tuple es -> Some es
-  | _ -> None
+  match d with Pexp_tuple es -> Some es | _ -> None
 
 let function_constraint (ct : function_constraint) = ct.ret_type_constraint
 
 let param_newtype_loc (d : function_param_desc) =
-  match d with
-  | Pparam_newtype (s, _) -> Some s.loc
-  | _ -> None
+  match d with Pparam_newtype (s, _) -> Some s.loc | _ -> None
 
 let constructor_args_view (args : constructor_arguments) =
   match args with
@@ -87,12 +79,7 @@ let type_kind_view = function
 let constructor_tuple ts =
   Pcstr_tuple
     (List.map
-       (fun t ->
-         {
-           pca_modalities = [];
-           pca_type = t;
-           pca_loc = t.ptyp_loc;
-         })
+       (fun t -> {pca_modalities = []; pca_type = t; pca_loc = t.ptyp_loc})
        ts)
 
 let include_structure ~loc ~mod_ =

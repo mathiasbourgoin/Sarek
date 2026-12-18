@@ -62,8 +62,7 @@ let rec parse_type (ct : core_type) : Sarek_ast.type_expr =
      the type is lost by looking through it. *)
   | CtPoly ct -> parse_type ct
   | CtVar name -> Sarek_ast.TEVar name
-  | CtArrow (Nolabel, t1, t2) ->
-      Sarek_ast.TEArrow (parse_type t1, parse_type t2)
+  | CtArrow (Nolabel, t1, t2) -> Sarek_ast.TEArrow (parse_type t1, parse_type t2)
   | CtArrow ((Labelled _ | Optional _), _, _) ->
       raise (Parse_error_exn (labelled_arrow_type_msg, ct.ptyp_loc))
   | CtTuple ts -> Sarek_ast.TETuple (List.map parse_type ts)
@@ -243,8 +242,8 @@ let existential_pattern_msg =
 
 (** Parse a Ppxlib pattern to Sarek pattern *)
 let labelled_tuple_pattern_msg =
-  "a labelled or open tuple pattern is not supported in a kernel: kernel \
-   tuple patterns are positional and closed."
+  "a labelled or open tuple pattern is not supported in a kernel: kernel tuple \
+   patterns are positional and closed."
 
 let rec parse_pattern (pat : Ppxlib.pattern) : Sarek_ast.pattern =
   let loc = loc_of_ppxlib pat.ppat_loc in
@@ -277,9 +276,7 @@ let rec parse_pattern (pat : Ppxlib.pattern) : Sarek_ast.pattern =
     | PatTuple (ps, is_open) ->
         if is_open || List.exists (fun (lbl, _) -> lbl <> None) ps then
           raise (Parse_error_exn (labelled_tuple_pattern_msg, pat.ppat_loc))
-        else
-          Sarek_ast.PTuple
-            (List.map (fun (_, p) -> parse_pattern p) ps)
+        else Sarek_ast.PTuple (List.map (fun (_, p) -> parse_pattern p) ps)
     | PatAlias _ | PatOther ->
         raise
           (Parse_error_exn
@@ -456,8 +453,7 @@ let collect_fun_params (expr : expression) :
           | Pparam_val (_, _, pat) ->
               raise
                 (Parse_error_exn
-                   ( "Labelled parameters not supported in kernels",
-                     pat.ppat_loc ))
+                   ("Labelled parameters not supported in kernels", pat.ppat_loc))
           | desc -> (
               match Sarek_ppx_compat.param_newtype_loc desc with
               | Some loc ->
