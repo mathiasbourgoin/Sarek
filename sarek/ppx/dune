@@ -2,7 +2,24 @@
  (name sarek_frontend)
  (public_name sarek.frontend)
  (wrapped false)
- (libraries ppxlib spoc.ir)
+ (libraries
+  ppxlib
+  spoc.ir
+  ; OxCaml's Parsetree differs from stock OCaml's (Pexp_setinstvar removed,
+  ; 14 expression constructors added, and several existing variants reshaped).
+  ; ppxlib_jane is present in an OxCaml switch and lets dune pick the matching
+  ; Sarek_unsupported implementation; stock OCaml has no such package and gets
+  ; Sarek_unsupported_stock.ml unchanged.
+  (select
+   Sarek_unsupported.ml
+   from
+   (ppxlib_jane -> Sarek_unsupported_oxcaml.ml)
+   (-> Sarek_unsupported_stock.ml))
+  (select
+   Sarek_ppx_compat.ml
+   from
+   (ppxlib_jane -> Sarek_ppx_compat_oxcaml.ml)
+   (-> Sarek_ppx_compat_stock.ml)))
  ; -warn-error +8 is load-bearing, not decoration: Sarek_unsupported's refusal
  ; tables are deliberately wildcard-free so the COMPILER is what notices when
  ; ppxlib grows a Parsetree constructor. Measured 2026-07-31 with an arm deleted
@@ -26,6 +43,7 @@
   Sarek_error
   Sarek_reserved
   Sarek_unsupported
+  Sarek_ppx_compat
   Sarek_parse
   Sarek_parse_helpers
   Sarek_ast
