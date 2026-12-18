@@ -31,6 +31,23 @@ let parse_unop = Sarek_parse_helpers.parse_unop
 
 let parse_type = Sarek_parse_helpers.parse_type
 
+let let_nonrec_single (d : expression_desc) =
+  match Sarek_ppx_compat.let_parts d with
+  | Some (Immutable, Nonrecursive, [vb], body) -> Some (vb, body)
+  | _ -> None
+
+let labelled_tuple_expr_msg =
+  "a labelled tuple expression is not supported in a kernel: kernel tuples are \
+   positional only."
+
+let unlabeled_tuple_exprs ~loc (d : expression_desc) =
+  match Sarek_ppx_compat.tuple_parts d with
+  | None -> None
+  | Some pairs ->
+      if List.exists (fun (lbl, _) -> lbl <> None) pairs then
+        raise (Parse_error_exn (labelled_tuple_expr_msg, loc))
+      else Some (List.map snd pairs)
+
 (** The refusal for a [when] guard on a match case (backlog-191).
 
     Before this refusal existed, [parse_expression]'s [Pexp_match] arm read
@@ -282,63 +299,69 @@ let binding_result_type (vb : value_binding) (nparams : int) :
     be a compile-time constant; the typer refuses [= ()] (no size, #450). The
     shorthand without a size is refused here. *)
 let rec parse_let_shared parse_expr (expr : expression) : Sarek_ast.expr_desc =
-  match expr.pexp_desc with
+  match Sarek_ppx_compat.let_parts expr.pexp_desc with
   (* Pattern: let name : type = size in body
      Note: when size is (), we treat it as no size specified *)
-  | Pexp_let
-      ( Nonrecursive,
-        [
-          {
-            pvb_pat = {ppat_desc = Ppat_constraint (name_pat, elem_type); _};
-            pvb_expr = size_expr;
-            _;
-          };
-        ],
-        body_expr ) ->
-      let name =
-        match name_pat.ppat_desc with
-        | Ppat_var {txt; _} -> txt
-        | _ ->
-            raise
-              (Parse_error_exn ("Expected variable name", name_pat.ppat_loc))
-      in
-      let elem_ty = parse_type elem_type in
-      (* Check if size is unit - if so, no size specified *)
-      let size =
-        match size_expr.pexp_desc with
-        | Pexp_construct ({txt = Lident "()"; _}, None) -> None
-        | _ -> Some (parse_expr size_expr)
-      in
-      let body = parse_expr body_expr in
-      Sarek_ast.ELetShared (name, elem_ty, size, body)
-  (* Shorthand: name : type in body (no size; refused, #450) *)
-  | Pexp_constraint ({pexp_desc = Pexp_sequence (name_expr, _); _}, _) -> (
-      match name_expr.pexp_desc with
-      | Pexp_ident {txt = Lident _; _} ->
-          raise
-            (Parse_error_exn
-               ( "let%shared without a size is not supported: write \
-                  'let%shared (name : type) = size in body' with a constant \
-                  size",
-                 expr.pexp_loc ))
+  | Some
+      ( Immutable,
+        Nonrecursive,
+        [{pvb_pat; pvb_expr = size_expr; _}],
+        body_expr ) -> (
+      match Sarek_ppx_compat.pattern_view pvb_pat.ppat_desc with
+      | PatConstraint (name_pat, Some elem_type) ->
+          let name =
+            match name_pat.ppat_desc with
+            | Ppat_var {txt; _} -> txt
+            | _ ->
+                raise
+                  (Parse_error_exn ("Expected variable name", name_pat.ppat_loc))
+          in
+          let elem_ty = parse_type elem_type in
+          (* Check if size is unit - if so, no size specified *)
+          let size =
+            match size_expr.pexp_desc with
+            | Pexp_construct ({txt = Lident "()"; _}, None) -> None
+            | _ -> Some (parse_expr size_expr)
+          in
+          let body = parse_expr body_expr in
+          Sarek_ast.ELetShared (name, elem_ty, size, body)
       | _ ->
           raise
             (Parse_error_exn
-               ("Expected identifier for shared array name", expr.pexp_loc)))
-  | _ ->
-      raise
-        (Parse_error_exn
-           ("Expected 'let%shared (name : type) = size in body'", expr.pexp_loc))
+               ("Expected 'let%shared (name : type) = size in body'",
+                expr.pexp_loc)))
+  | _ -> (
+      (* Shorthand: name : type in body (no size; refused, #450) *)
+      match Sarek_ppx_compat.constraint_parts expr.pexp_desc with
+      | Some ({pexp_desc = Pexp_sequence (name_expr, _); _}, _) -> (
+          match name_expr.pexp_desc with
+          | Pexp_ident {txt = Lident _; _} ->
+              raise
+                (Parse_error_exn
+                   ( "let%shared without a size is not supported: write \
+                      'let%shared (name : type) = size in body' with a \
+                      constant size",
+                     expr.pexp_loc ))
+          | _ ->
+              raise
+                (Parse_error_exn
+                   ("Expected identifier for shared array name", expr.pexp_loc)))
+      | _ ->
+          raise
+            (Parse_error_exn
+               ("Expected 'let%shared (name : type) = size in body'",
+                expr.pexp_loc)))
 
 (** Parse let%superstep: [let%superstep[@divergent] name = body in cont], the
     attribute optional. [@divergent] is accepted for source compatibility and
     has no effect on checking or lowering (specs/convergence-semantics.md SS-4);
     any other attribute is refused. *)
 and parse_superstep parse_expr (expr : expression) : Sarek_ast.expr_desc =
-  match expr.pexp_desc with
+  match Sarek_ppx_compat.let_parts expr.pexp_desc with
   (* Pattern: let name = body in cont *)
-  | Pexp_let
-      ( Nonrecursive,
+  | Some
+      ( Immutable,
+        Nonrecursive,
         [{pvb_pat; pvb_expr = step_body; pvb_attributes; _}],
         cont_expr ) ->
       let name =
@@ -382,6 +405,28 @@ and parse_superstep parse_expr (expr : expression) : Sarek_ast.expr_desc =
 (** Parse an expression *)
 and parse_expression (expr : expression) : Sarek_ast.expr =
   let loc = loc_of_ppxlib expr.pexp_loc in
+  let e =
+    match let_nonrec_single expr.pexp_desc with
+    | Some (vb, body) -> parse_let_form vb body
+    | None -> (
+        match Sarek_ppx_compat.constraint_parts expr.pexp_desc with
+        | Some (inner, Some ty) ->
+            Sarek_ast.ETyped (parse_expression inner, parse_type ty)
+        | Some (_, None) ->
+            raise
+              (Parse_error_exn
+                 ( "a type annotation with no type (`(e : _)`) is not supported \
+                    in a kernel",
+                   expr.pexp_loc ))
+        | None -> (
+            match unlabeled_tuple_exprs ~loc:expr.pexp_loc expr.pexp_desc with
+            | Some es ->
+                Sarek_ast.ETuple (List.map parse_expression es)
+            | None -> parse_expression_desc expr))
+  in
+  {Sarek_ast.e; Sarek_ast.expr_loc = loc}
+
+and parse_expression_desc (expr : expression) : Sarek_ast.expr_desc =
   let e =
     match expr.pexp_desc with
     (* Unit *)
@@ -493,8 +538,6 @@ and parse_expression (expr : expression) : Sarek_ast.expr =
             args
         in
         Sarek_ast.EApp (fn_expr, arg_exprs)
-    (* Let binding *)
-    | Pexp_let (Nonrecursive, [vb], body) -> parse_let_form vb body
     (* If-then-else *)
     | Pexp_ifthenelse (cond, then_e, else_opt) ->
         Sarek_ast.EIf
@@ -592,11 +635,6 @@ and parse_expression (expr : expression) : Sarek_ast.expr =
     (* Constructor application *)
     | Pexp_construct ({txt = Lident name; _}, arg_opt) ->
         Sarek_ast.EConstr (name, Option.map parse_expression arg_opt)
-    (* Tuple *)
-    | Pexp_tuple es -> Sarek_ast.ETuple (List.map parse_expression es)
-    (* Type annotation *)
-    | Pexp_constraint (e, ty) ->
-        Sarek_ast.ETyped (parse_expression e, parse_type ty)
     (* Open expression *)
     | Pexp_open
         ({popen_expr = {pmod_desc = Pmod_ident {txt; loc = mod_loc}; _}; _}, e)
@@ -642,8 +680,8 @@ and parse_expression (expr : expression) : Sarek_ast.expr =
         ({txt = "native"; _}, PStr [{pstr_desc = Pstr_eval (inner_expr, _); _}])
       -> (
         (* Parse tuple (gpu_fun, ocaml_expr) *)
-        match inner_expr.pexp_desc with
-        | Pexp_tuple [gpu; ocaml] -> Sarek_ast.ENative {gpu; ocaml}
+        match unlabeled_tuple_exprs ~loc:inner_expr.pexp_loc inner_expr.pexp_desc with
+        | Some [gpu; ocaml] -> Sarek_ast.ENative {gpu; ocaml}
         | _ ->
             raise
               (Parse_error_exn
@@ -670,7 +708,7 @@ and parse_expression (expr : expression) : Sarek_ast.expr =
           (Parse_error_exn
              (Sarek_unsupported.expression_refusal d, expr.pexp_loc))
   in
-  {Sarek_ast.e; Sarek_ast.expr_loc = loc}
+  e
 
 (** Extract body for mutable assignment: x := v *)
 and parse_assign_form (lhs : expression) (rhs : expression) :
@@ -689,14 +727,20 @@ and parse_pragma_form (opts_expr : expression) (body : expression) :
   let rec collect_strings acc expr =
     match expr.pexp_desc with
     | Pexp_construct ({txt = Lident "[]"; _}, None) -> List.rev acc
-    | Pexp_construct
-        ({txt = Lident "::"; _}, Some {pexp_desc = Pexp_tuple [hd; tl]; _}) -> (
-        match hd.pexp_desc with
-        | Pexp_constant (Pconst_string (s, _, _)) ->
-            collect_strings (s :: acc) tl
+    | Pexp_construct ({txt = Lident "::"; _}, Some cons) -> (
+        match unlabeled_tuple_exprs ~loc:cons.pexp_loc cons.pexp_desc with
+        | Some [hd; tl] -> (
+            match hd.pexp_desc with
+            | Pexp_constant (Pconst_string (s, _, _)) ->
+                collect_strings (s :: acc) tl
+            | _ ->
+                raise
+                  (Parse_error_exn
+                     ("pragma options must be strings", hd.pexp_loc)))
         | _ ->
             raise
-              (Parse_error_exn ("pragma options must be strings", hd.pexp_loc)))
+              (Parse_error_exn
+                 ("pragma expects a list of strings", opts_expr.pexp_loc)))
     | _ ->
         raise
           (Parse_error_exn
@@ -757,9 +801,9 @@ and parse_let_form (vb : value_binding) (body : expression) :
      though the spelling works; unwrapping is how it gets HERE, not how it
      succeeds. Caught by CodeRabbit on #398. *)
   let rec is_tuple_pattern (p : pattern) =
-    match p.ppat_desc with
-    | Ppat_tuple _ -> true
-    | Ppat_constraint (p, _) -> is_tuple_pattern p
+    match Sarek_ppx_compat.pattern_view p.ppat_desc with
+    | PatTuple _ -> true
+    | PatConstraint (p, _) -> is_tuple_pattern p
     | _ -> false
   in
   if is_tuple_pattern pvb_pat then begin
@@ -873,35 +917,41 @@ let check_payload_type_decl (td : type_declaration) : unit =
               enforced and would be silently ignored.",
              loc ))
   | Public -> ()) ;
-  (match (td.ptype_kind, td.ptype_manifest) with
-  | Ptype_abstract, Some _ ->
+  (match (Sarek_ppx_compat.type_kind_view td.ptype_kind, td.ptype_manifest) with
+  | `Abstract, Some _ ->
       raise
         (Parse_error_exn
            ( "a type alias (`type t = u`) is not supported in a kernel: types \
               are resolved by name and no alias is followed, so uses of `t` \
               would not find `u`. Use `u` directly.",
              loc ))
-  | Ptype_abstract, None ->
+  | `Abstract, None ->
       raise
         (Parse_error_exn
            ( "an abstract type (`type t`) is not supported in a kernel: it has \
               no representation to generate a device struct from.",
              loc ))
-  | Ptype_open, _ ->
+  | `Open, _ ->
       raise
         (Parse_error_exn
            ( "an extensible variant (`type t = ..`) is not supported in a \
               kernel: a variant's device representation is fixed by its \
               declaration order, which a later extension would change.",
              loc ))
-  | (Ptype_record _ | Ptype_variant _), Some _ ->
+  | (`Record | `Variant), Some _ ->
       raise
         (Parse_error_exn
            ( "a type declaration with both a manifest and a representation \
               (`type t = u = { ... }`) is not supported in a kernel: only the \
               representation is read, so the manifest would be discarded.",
              loc ))
-  | (Ptype_record _ | Ptype_variant _), None -> ()) ;
+  | (`Record | `Variant), None -> ()
+  | `Other, _ ->
+      raise
+        (Parse_error_exn
+           ( "an unboxed-product record type declaration \
+              (`type t = #{ ... }`) is not supported in a kernel.",
+             loc ))) ;
   List.iter
     (fun (attr : attribute) ->
       match attr.attr_name.txt with
@@ -1180,58 +1230,65 @@ let parse_payload (payload : expression) : Sarek_ast.kernel =
            open does not populate. Inside the kernel BODY the same construct IS
            kept, because the native backend re-emits it. *)
         collect_mods types_acc mods_acc body
-    | Pexp_let (rec_flag, [vb], body) ->
-        (* Capture top-level let as module const/fun *)
-        let pvb_pat = vb.pvb_pat and pvb_expr = vb.pvb_expr in
-        let is_recursive = rec_flag = Recursive in
-        let name =
-          match extract_name_from_pattern pvb_pat with
-          | Some n -> n
-          | None ->
-              raise
-                (Parse_error_exn ("Expected variable pattern", pvb_pat.ppat_loc))
-        in
-        let module_items =
-          match collect_fun_params pvb_expr with
-          | params, Some (Fun_body fn_body) when params <> [] ->
-              let ty = binding_result_type vb (List.length params) in
-              let parsed_params =
-                List.map
-                  (fun p -> extract_param_from_pattern (pattern_of_param p))
-                  params
-              in
-              let fn_body = parse_expression fn_body in
-              Sarek_ast.MFun
-                (name, is_recursive, parsed_params, constrain_body ty fn_body)
-              :: mods_acc
-          | _, Some (Fun_cases _) ->
-              raise
-                (Parse_error_exn
-                   ( "Pattern-matching functions not supported in module items",
-                     pvb_expr.pexp_loc ))
-          | _ ->
-              let value = parse_expression pvb_expr in
-              let ty =
-                match binding_result_type vb 0 with
-                | Some t -> t
-                | None ->
-                    raise
-                      (Parse_error_exn
-                         (module_const_needs_type_msg, pvb_pat.ppat_loc))
-              in
-              Sarek_ast.MConst (name, ty, value) :: mods_acc
-        in
-        collect_mods types_acc module_items body
-    | Pexp_let (_, (_ :: _ :: _ as vbs), _) ->
-        raise
-          (Parse_error_exn
-             ( "simultaneous bindings (`let a = ... and b = ... in`) are not \
-                supported at the top of a kernel payload: the whole `let` used \
-                to fall through as if it were the kernel function — not one of \
-                the bindings was read — and failed later with the unrelated \
-                \"Kernel must be a function\". Write them as separate `let`s.",
-               (List.nth vbs 1).pvb_loc ))
-    | _ -> (List.rev types_acc, List.rev mods_acc, e)
+    | d -> (
+        match Sarek_ppx_compat.let_parts d with
+        | Some (Immutable, rec_flag, [vb], body) ->
+            (* Capture top-level let as module const/fun *)
+            let pvb_pat = vb.pvb_pat and pvb_expr = vb.pvb_expr in
+            let is_recursive = rec_flag = Recursive in
+            let name =
+              match extract_name_from_pattern pvb_pat with
+              | Some n -> n
+              | None ->
+                  raise
+                    (Parse_error_exn
+                       ("Expected variable pattern", pvb_pat.ppat_loc))
+            in
+            let module_items =
+              match collect_fun_params pvb_expr with
+              | params, Some (Fun_body fn_body) when params <> [] ->
+                  let ty = binding_result_type vb (List.length params) in
+                  let parsed_params =
+                    List.map
+                      (fun p -> extract_param_from_pattern (pattern_of_param p))
+                      params
+                  in
+                  let fn_body = parse_expression fn_body in
+                  Sarek_ast.MFun
+                    ( name,
+                      is_recursive,
+                      parsed_params,
+                      constrain_body ty fn_body )
+                  :: mods_acc
+              | _, Some (Fun_cases _) ->
+                  raise
+                    (Parse_error_exn
+                       ( "Pattern-matching functions not supported in module \
+                          items",
+                         pvb_expr.pexp_loc ))
+              | _ ->
+                  let value = parse_expression pvb_expr in
+                  let ty =
+                    match binding_result_type vb 0 with
+                    | Some t -> t
+                    | None ->
+                        raise
+                          (Parse_error_exn
+                             (module_const_needs_type_msg, pvb_pat.ppat_loc))
+                  in
+                  Sarek_ast.MConst (name, ty, value) :: mods_acc
+            in
+            collect_mods types_acc module_items body
+        | Some (_, _, (_ :: _ :: _ as vbs), _) ->
+            raise
+              (Parse_error_exn
+                 ( "simultaneous bindings (`let a = ... and b = ... in`) are not \
+                    supported at the top of a kernel payload: the whole `let` used \
+                    to fall through as if it were the kernel function — not one of \
+                    the bindings was read — and failed later with the unrelated \
+                    \"Kernel must be a function\". Write them as separate `let`s.",
+                   (List.nth vbs 1).pvb_loc ))
+        | Some _ | None -> (List.rev types_acc, List.rev mods_acc, e))
   in
   let type_decls, module_items, core = collect_mods [] [] payload in
   let kern = parse_kernel_function core in

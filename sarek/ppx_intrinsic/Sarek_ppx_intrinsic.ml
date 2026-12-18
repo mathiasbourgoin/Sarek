@@ -21,6 +21,9 @@
 
 open Ppxlib
 
+let evar_lident ~loc name =
+  Ast_builder.Default.pexp_ident ~loc {txt = Lident name; loc}
+
 (** Parsed type representation for intrinsic declarations *)
 type parsed_type =
   | PTSimple of string (* e.g., "int32", "float" *)
@@ -30,28 +33,28 @@ type parsed_type =
 
 (** Extract parsed type from a core_type *)
 let rec parsed_type_of_core_type (ct : core_type) : parsed_type =
-  match ct.ptyp_desc with
-  | Ptyp_constr ({txt = Lident "array"; _}, [elem_type]) ->
+  match Sarek_ppx_compat.core_type_view ct.ptyp_desc with
+  | CtConstr ({txt = Lident "array"; _}, [elem_type]) ->
       PTArray (parsed_type_of_core_type elem_type)
-  | Ptyp_constr ({txt = Lident "vector"; _}, [elem_type]) ->
+  | CtConstr ({txt = Lident "vector"; _}, [elem_type]) ->
       (* Vector is for global memory *)
       PTVec (parsed_type_of_core_type elem_type)
-  | Ptyp_constr ({txt = Lident name; _}, _) -> PTSimple name
-  | Ptyp_constr ({txt = Ldot (_, name); _}, _) -> PTSimple name
-  | Ptyp_arrow (_, arg, ret) ->
+  | CtConstr ({txt = Lident name; _}, _) -> PTSimple name
+  | CtConstr ({txt = Ldot (_, name); _}, _) -> PTSimple name
+  | CtArrow (_, arg, ret) ->
       PTArrow (parsed_type_of_core_type arg, parsed_type_of_core_type ret)
   | _ -> PTSimple "unknown"
 
 (** Extract type name from a core_type for registry registration (string
     representation) *)
 let rec type_name_of_core_type (ct : core_type) : string =
-  match ct.ptyp_desc with
-  | Ptyp_constr ({txt = Lident "array"; _}, [elem_type]) ->
+  match Sarek_ppx_compat.core_type_view ct.ptyp_desc with
+  | CtConstr ({txt = Lident "array"; _}, [elem_type]) ->
       type_name_of_core_type elem_type ^ " array"
-  | Ptyp_constr ({txt = Lident "vector"; _}, [elem_type]) ->
+  | CtConstr ({txt = Lident "vector"; _}, [elem_type]) ->
       type_name_of_core_type elem_type ^ " vector"
-  | Ptyp_constr ({txt = Lident name; _}, _) -> name
-  | Ptyp_constr ({txt = Ldot (_, name); _}, _) -> name
+  | CtConstr ({txt = Lident name; _}, _) -> name
+  | CtConstr ({txt = Ldot (_, name); _}, _) -> name
   | _ -> "unknown"
 
 (** Name of the dune library whose module is being preprocessed, from the
@@ -306,8 +309,8 @@ let expand_sarek_intrinsic_type ~ctxt payload =
 
 (** Extract argument types and return type from a function type *)
 let rec extract_fun_types (ct : core_type) : string list * string =
-  match ct.ptyp_desc with
-  | Ptyp_arrow (_, arg_type, ret_type) ->
+  match Sarek_ppx_compat.core_type_view ct.ptyp_desc with
+  | CtArrow (_, arg_type, ret_type) ->
       let more_args, final_ret = extract_fun_types ret_type in
       (type_name_of_core_type arg_type :: more_args, final_ret)
   | _ -> ([], type_name_of_core_type ct)
@@ -366,7 +369,7 @@ let host_impl_registration ~loc ~module_path_expr ~fun_name arg_types ret_type =
     let call =
       Ast_builder.Default.pexp_apply
         ~loc
-        (Ast_builder.Default.evar ~loc fun_name)
+        (evar_lident ~loc fun_name)
         (List.map (fun a -> (Nolabel, a)) args)
     in
     let result =
@@ -403,23 +406,24 @@ let expand_sarek_intrinsic_fun ~ctxt payload =
             Pstr_value
               ( _,
                 [
-                  {
-                    pvb_pat =
-                      {
-                        ppat_desc =
-                          Ppat_constraint
-                            ( {ppat_desc = Ppat_var {txt = fun_name; _}; _},
-                              type_constraint );
-                        _;
-                      };
-                    pvb_expr = record_expr;
-                    _;
-                  };
+                  {pvb_pat; pvb_expr = record_expr; _};
                 ] );
           _;
         };
       ] ->
       (* Extract type information from constraint *)
+      let fun_name, type_constraint =
+        match Sarek_ppx_compat.pattern_view pvb_pat.ppat_desc with
+        | PatConstraint
+            ({ppat_desc = Ppat_var {txt = fun_name; _}; _}, Some type_constraint)
+          ->
+            (fun_name, type_constraint)
+        | _ ->
+            Location.raise_errorf
+              ~loc
+              "let%%sarek_intrinsic expects: let%%sarek_intrinsic (name : \
+               type) = { device = ...; ocaml = ... }"
+      in
       let arg_types, ret_type = extract_fun_types type_constraint in
       let arity = List.length arg_types in
       (* Extract device and ocaml fields from the record expression *)
@@ -469,7 +473,7 @@ let expand_sarek_intrinsic_fun ~ctxt payload =
         Ast_builder.Default.pvar ~loc device_fun_ref_name
       in
       let device_fun_ref_expr =
-        Ast_builder.Default.evar ~loc device_fun_ref_name
+        evar_lident ~loc device_fun_ref_name
       in
 
       (* Module path for both runtime and PPX-time registration *)
@@ -490,7 +494,7 @@ let expand_sarek_intrinsic_fun ~ctxt payload =
         (* Mutable ref for extension chaining *)
         [%stri
           let [%p device_fun_ref_pat] : (string -> string) ref =
-            ref [%e Ast_builder.Default.evar ~loc device_fun_name]];
+            ref [%e evar_lident ~loc device_fun_name]];
         (* Runtime registration for JIT - uses the ref for extensibility *)
         [%stri
           let () =
@@ -564,13 +568,9 @@ let sarek_intrinsic_extension =
       let loc = Expansion_context.Extension.extension_point_loc ctxt in
       let items = expand_sarek_intrinsic ~ctxt (PStr payload) in
       (* Wrap multiple items in include struct ... end *)
-      Ast_builder.Default.pstr_include
+      Sarek_ppx_compat.include_structure
         ~loc
-        {
-          pincl_mod = Ast_builder.Default.pmod_structure ~loc items;
-          pincl_loc = loc;
-          pincl_attributes = [];
-        })
+        ~mod_:(Ast_builder.Default.pmod_structure ~loc items))
 
 (** Extension for %sarek_extend - allows extending intrinsics for new backends.
 

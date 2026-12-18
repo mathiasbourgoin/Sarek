@@ -188,17 +188,17 @@ let value_from_ocaml ~loc ~(what : string) (ct : core_type)
   | _ -> [%expr failwith [%e estr ("Unsupported field type: " ^ what)]]
 
 let rec core_type_to_sarek_type_expr ~loc (ct : core_type) =
-  match ct.ptyp_desc with
-  | Ptyp_constr ({txt; _}, args) ->
+  match Sarek_ppx_compat.core_type_view ct.ptyp_desc with
+  | CtConstr ({txt; _}, args) ->
       let name = String.concat "." (flatten_longident txt) in
       let args = List.map (core_type_to_sarek_type_expr ~loc) args in
       Sarek_ast.TEConstr (name, args)
-  | Ptyp_var v -> Sarek_ast.TEVar v
-  | Ptyp_arrow (_, a, b) ->
+  | CtVar v -> Sarek_ast.TEVar v
+  | CtArrow (_, a, b) ->
       Sarek_ast.TEArrow
         ( core_type_to_sarek_type_expr ~loc a,
           core_type_to_sarek_type_expr ~loc b )
-  | Ptyp_tuple l ->
+  | CtTuple l ->
       Sarek_ast.TETuple (List.map (core_type_to_sarek_type_expr ~loc) l)
   | _ ->
       Location.raise_errorf
@@ -316,22 +316,22 @@ let calc_type_size_early (labels : label_declaration list) : int =
 
 (* Alignment of one variant constructor's payload (max over its args). *)
 let variant_payload_align (cd : constructor_declaration) : int =
-  match cd.pcd_args with
-  | Pcstr_tuple [] -> 1
-  | Pcstr_tuple cts ->
+  match Sarek_ppx_compat.constructor_args_view cd.pcd_args with
+  | `Tuple [] -> 1
+  | `Tuple cts ->
       List.fold_left
         (fun m ct -> max m (get_type_align_from_core_type ct))
         1
         cts
-  | Pcstr_record _ -> 1
+  | `Record _ -> 1
 
 (* Aligned (padded) payload size of one variant constructor — its C union member
    size: args laid out from 0 on their natural boundaries, padded to the
    payload's own alignment. *)
 let variant_payload_byte_size (cd : constructor_declaration) : int =
-  match cd.pcd_args with
-  | Pcstr_tuple [] -> 0
-  | Pcstr_tuple cts ->
+  match Sarek_ppx_compat.constructor_args_view cd.pcd_args with
+  | `Tuple [] -> 0
+  | `Tuple cts ->
       let running, maxalign =
         List.fold_left
           (fun (off, ma) ct ->
@@ -341,7 +341,7 @@ let variant_payload_byte_size (cd : constructor_declaration) : int =
           cts
       in
       align_up running maxalign
-  | Pcstr_record _ -> 0 (* TODO: support inline records *)
+  | `Record _ -> 0 (* TODO: support inline records *)
 
 (* Payload region offset for a variant: max(4, max payload-member alignment)
    over all constructors (mirrors Sarek_ir_layout variant_layout). *)
@@ -402,14 +402,14 @@ let register_sarek_type_decl ~loc (td : type_declaration) =
         let cons =
           List.map
             (fun cd ->
-              match cd.pcd_args with
-              | Pcstr_tuple [] -> (cd.pcd_name.txt, None)
-              | Pcstr_tuple [ct] ->
+              match Sarek_ppx_compat.constructor_args_view cd.pcd_args with
+              | `Tuple [] -> (cd.pcd_name.txt, None)
+              | `Tuple [ct] ->
                   (cd.pcd_name.txt, Some (core_type_to_sarek_type_expr ~loc ct))
-              | Pcstr_tuple cts ->
+              | `Tuple cts ->
                   let args = List.map (core_type_to_sarek_type_expr ~loc) cts in
                   (cd.pcd_name.txt, Some (Sarek_ast.TETuple args))
-              | Pcstr_record _ ->
+              | `Record _ ->
                   Location.raise_errorf
                     ~loc
                     "Inline records not supported in [@@@@sarek.type]")
@@ -1068,13 +1068,13 @@ let generate_custom_value ~loc (td : type_declaration) : structure_item list =
           (fun i cd ->
             let tag_pat = Ast_builder.Default.pint ~loc i in
             let ctor_expr =
-              match cd.pcd_args with
-              | Pcstr_tuple [] ->
+              match Sarek_ppx_compat.constructor_args_view cd.pcd_args with
+              | `Tuple [] ->
                   Ast_builder.Default.pexp_construct
                     ~loc
                     {txt = Lident cd.pcd_name.txt; loc}
                     None
-              | Pcstr_tuple [ct] ->
+              | `Tuple [ct] ->
                   (* Read payload at the aligned payload offset. *)
                   let payload_off =
                     Ast_builder.Default.eint ~loc (single_payload_off ct)
@@ -1084,7 +1084,7 @@ let generate_custom_value ~loc (td : type_declaration) : structure_item list =
                     ~loc
                     {txt = Lident cd.pcd_name.txt; loc}
                     (Some payload_expr)
-              | Pcstr_tuple cts ->
+              | `Tuple cts ->
                   (* Multiple args: read each at its aligned offset. *)
                   let args =
                     List.map2
@@ -1100,7 +1100,7 @@ let generate_custom_value ~loc (td : type_declaration) : structure_item list =
                     ~loc
                     {txt = Lident cd.pcd_name.txt; loc}
                     (Some (Ast_builder.Default.pexp_tuple ~loc args))
-              | Pcstr_record _ ->
+              | `Record _ ->
                   Ast_builder.Default.pexp_construct
                     ~loc
                     {txt = Lident cd.pcd_name.txt; loc}
@@ -1112,13 +1112,13 @@ let generate_custom_value ~loc (td : type_declaration) : structure_item list =
       (* Add a fallback case *)
       let fallback_ctor = List.hd constrs in
       let fallback_expr =
-        match fallback_ctor.pcd_args with
-        | Pcstr_tuple [] ->
+        match Sarek_ppx_compat.constructor_args_view fallback_ctor.pcd_args with
+        | `Tuple [] ->
             Ast_builder.Default.pexp_construct
               ~loc
               {txt = Lident fallback_ctor.pcd_name.txt; loc}
               None
-        | Pcstr_tuple [ct] ->
+        | `Tuple [ct] ->
             let payload_off =
               Ast_builder.Default.eint ~loc (single_payload_off ct)
             in
@@ -1127,7 +1127,7 @@ let generate_custom_value ~loc (td : type_declaration) : structure_item list =
               ~loc
               {txt = Lident fallback_ctor.pcd_name.txt; loc}
               (Some payload_expr)
-        | Pcstr_tuple cts ->
+        | `Tuple cts ->
             (* For fallback case with multiple arguments, generate default values *)
             let args =
               List.map
@@ -1187,8 +1187,8 @@ let generate_custom_value ~loc (td : type_declaration) : structure_item list =
         List.mapi
           (fun i cd ->
             let tag_expr = Ast_builder.Default.eint ~loc i in
-            match cd.pcd_args with
-            | Pcstr_tuple [] ->
+            match Sarek_ppx_compat.constructor_args_view cd.pcd_args with
+            | `Tuple [] ->
                 let ctor_pat =
                   Ast_builder.Default.ppat_construct
                     ~loc
@@ -1205,7 +1205,7 @@ let generate_custom_value ~loc (td : type_declaration) : structure_item list =
                         base_off
                         (Int32.of_int [%e tag_expr])];
                 }
-            | Pcstr_tuple [ct] ->
+            | `Tuple [ct] ->
                 let payload_pat = Ast_builder.Default.pvar ~loc "payload" in
                 let ctor_pat =
                   Ast_builder.Default.ppat_construct
@@ -1230,7 +1230,7 @@ let generate_custom_value ~loc (td : type_declaration) : structure_item list =
                         (Int32.of_int [%e tag_expr]) ;
                       [%e write_payload]];
                 }
-            | Pcstr_tuple cts ->
+            | `Tuple cts ->
                 (* Multiple args: match tuple, write each *)
                 let arg_pats =
                   List.mapi
@@ -1269,7 +1269,7 @@ let generate_custom_value ~loc (td : type_declaration) : structure_item list =
                     write_stmts
                 in
                 {pc_lhs = ctor_pat; pc_guard = None; pc_rhs = body}
-            | Pcstr_record _ ->
+            | `Record _ ->
                 let ctor_pat =
                   Ast_builder.Default.ppat_construct
                     ~loc
@@ -1545,9 +1545,9 @@ let generate_interp_helpers ~loc (td : type_declaration) : structure_item list =
         [%expr Hashtbl.hash [%e Ast_builder.Default.estring ~loc cname] mod 256]
       in
       let payload_cts (cd : constructor_declaration) : core_type list =
-        match cd.pcd_args with
-        | Pcstr_tuple cts -> cts
-        | Pcstr_record _ ->
+        match Sarek_ppx_compat.constructor_args_view cd.pcd_args with
+        | `Tuple cts -> cts
+        | `Record _ ->
             Location.raise_errorf
               ~loc
               "sarek: inline records in [@@@@sarek.type] variant constructors \
@@ -1778,15 +1778,15 @@ let generate_type_registration ~loc (td : type_declaration) :
           (fun (cd : constructor_declaration) ->
             let cname = Ast_builder.Default.estring ~loc cd.pcd_name.txt in
             let carg =
-              match cd.pcd_args with
-              | Pcstr_tuple [] -> [%expr None]
-              | Pcstr_tuple [t] ->
+              match Sarek_ppx_compat.constructor_args_view cd.pcd_args with
+              | `Tuple [] -> [%expr None]
+              | `Tuple [t] ->
                   let tname =
                     Ast_builder.Default.estring ~loc (type_name_of_core_type t)
                   in
                   [%expr Some [%e tname]]
-              | Pcstr_tuple _ -> [%expr Some "tuple"] (* Simplified for now *)
-              | Pcstr_record _ -> [%expr Some "record"]
+              | `Tuple _ -> [%expr Some "tuple"] (* Simplified for now *)
+              | `Record _ -> [%expr Some "record"]
               (* Inline record *)
             in
             [%expr
@@ -2257,54 +2257,41 @@ module Real64_lowering = struct
 
   (* Inject a [let open M in] around the innermost function body so the
      substrate's ops (df64_* helpers, float64 operators) resolve exactly as in
-     a hand-written body.
-
-     Done in the frozen Ast_502 representation via the repo's own converters
-     (Sarek_parse_helpers.expression_{to,of}_502), mirroring how
-     collect_fun_params walks the fun chain. This is version-robust: the
-     ambient ppxlib AST merged [Pexp_fun] into [Pexp_function] in 5.2+, but
-     Ast_502 always exposes [Pexp_function (params, _, Pfunction_body body)]. *)
+     a hand-written body. *)
   let open_in_body modname (e : expression) : expression =
-    let module P = Astlib.Ast_502.Parsetree in
-    let module A = Astlib.Ast_502.Asttypes in
-    let mk_open (body : P.expression) : P.expression =
-      let loc = body.P.pexp_loc in
-      let md : P.module_expr =
+    let mk_open (body : expression) : expression =
+      let loc = body.pexp_loc in
+      let md : module_expr =
         {
-          P.pmod_desc = P.Pmod_ident {txt = Longident.Lident modname; loc};
-          P.pmod_loc = loc;
-          P.pmod_attributes = [];
+          pmod_desc = Pmod_ident {txt = Longident.Lident modname; loc};
+          pmod_loc = loc;
+          pmod_attributes = [];
         }
       in
-      let od : P.open_declaration =
+      let od : open_declaration =
         {
-          P.popen_expr = md;
-          P.popen_override = A.Fresh;
-          P.popen_loc = loc;
-          P.popen_attributes = [];
+          popen_expr = md;
+          popen_override = Fresh;
+          popen_loc = loc;
+          popen_attributes = [];
         }
       in
-      {body with P.pexp_desc = P.Pexp_open (od, body)}
+      {body with pexp_desc = Pexp_open (od, body)}
     in
-    let rec wrap (fn : P.expression) : P.expression =
-      match fn.P.pexp_desc with
-      | P.Pexp_function (params, constr, P.Pfunction_body body) ->
+    let rec wrap (fn : expression) : expression =
+      match fn.pexp_desc with
+      | Pexp_function (params, constr, Pfunction_body body) ->
           let body' =
-            match body.P.pexp_desc with
+            match body.pexp_desc with
             (* nested [fun a -> fun b -> ...]: descend to the real body *)
-            | P.Pexp_function _ -> wrap body
+            | Pexp_function _ -> wrap body
             | _ -> mk_open body
           in
-          {
-            fn with
-            P.pexp_desc =
-              P.Pexp_function (params, constr, P.Pfunction_body body');
-          }
+          {fn with pexp_desc = Pexp_function (params, constr, Pfunction_body body')}
       (* not a function: expand_kernel will report "Kernel must be a function" *)
       | _ -> fn
     in
-    let e502 = Sarek_parse_helpers.expression_to_502 e in
-    Sarek_parse_helpers.expression_of_502 (wrap e502)
+    wrap e
 
   let build_variant ~(expr_map : Ast_traverse.map) ~replacement ~open_mod
       (payload : expression) =

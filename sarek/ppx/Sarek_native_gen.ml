@@ -361,8 +361,9 @@ let gen_type_decl_variant ~loc (name : string)
       (fun (cname, arg_opt) ->
         let args =
           match arg_opt with
-          | None -> Pcstr_tuple []
-          | Some ty -> Pcstr_tuple [core_type_of_typ ~loc ty]
+          | None -> Sarek_ppx_compat.constructor_tuple []
+          | Some ty ->
+              Sarek_ppx_compat.constructor_tuple [core_type_of_typ ~loc ty]
         in
         Ast_builder.Default.constructor_declaration
           ~loc
