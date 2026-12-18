@@ -2,11 +2,13 @@
 ; true only in OxCaml). A select predicate must be a library name, so this
 ; exposes the compiler discriminator without keying the AST choice off an
 ; unrelated PPX package being installed.
+
 (library
  (name sarek_oxcaml_ast_probe)
  (package sarek)
  (modules)
- (enabled_if (= %{ocaml_version} 5.4.0+ox)))
+ (enabled_if
+  (= %{ocaml_version} 5.4.0+ox)))
 
 (library
  (name sarek_frontend)

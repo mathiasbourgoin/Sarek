@@ -49,9 +49,7 @@ let let_parts (d : expression_desc) =
   | _ -> None
 
 let constraint_parts (d : expression_desc) =
-  match d with
-  | Pexp_constraint (e, ty) -> Some (e, Some ty)
-  | _ -> None
+  match d with Pexp_constraint (e, ty) -> Some (e, Some ty) | _ -> None
 
 let tuple_parts (d : expression_desc) =
   match d with
@@ -61,9 +59,7 @@ let tuple_parts (d : expression_desc) =
 let function_constraint (ct : type_constraint option) = ct
 
 let param_newtype_loc (d : function_param_desc) =
-  match d with
-  | Pparam_newtype s -> Some s.loc
-  | _ -> None
+  match d with Pparam_newtype s -> Some s.loc | _ -> None
 
 let constructor_args_view (args : constructor_arguments) =
   match args with
@@ -81,11 +77,6 @@ let constructor_tuple ts = Pcstr_tuple ts
 let include_structure ~loc ~mod_ =
   {
     pstr_desc =
-      Pstr_include
-        {
-          pincl_mod = mod_;
-          pincl_loc = loc;
-          pincl_attributes = [];
-        };
+      Pstr_include {pincl_mod = mod_; pincl_loc = loc; pincl_attributes = []};
     pstr_loc = loc;
   }

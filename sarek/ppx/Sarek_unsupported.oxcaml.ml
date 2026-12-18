@@ -20,11 +20,11 @@
     subset has to be a boundary the parser states out loud, not a filter it
     applies quietly.
 
-    This is the OxCaml variant of the tables, selected by [sarek/ppx/dune]
-    when the OxCaml Parsetree is in use. It differs from the stock OCaml tables
-    only in the constructs that AST adds, removes or reshapes; both variants
-    stay wildcard-free so warning 8 remains the compiler-enforced guarantee on
-    each compiler.
+    This is the OxCaml variant of the tables, selected by [sarek/ppx/dune] when
+    the OxCaml Parsetree is in use. It differs from the stock OCaml tables only
+    in the constructs that AST adds, removes or reshapes; both variants stay
+    wildcard-free so warning 8 remains the compiler-enforced guarantee on each
+    compiler.
 
     WHY THE TABLES BELOW HAVE NO WILDCARD ARM. Each [*_refusal] function matches
     every arm of its Parsetree variant explicitly, so the OCaml compiler is what
@@ -274,8 +274,8 @@ let expression_refusal (d : expression_desc) : string =
       "an OxCaml stack-allocated expression is not supported in a kernel: \
        local allocation, stack or heap, has no device representation."
   | Pexp_unboxed_bool _ | Pexp_unboxed_unit ->
-      "an OxCaml unboxed literal (`#true`, `#false`, `#()`) is not supported in \
-       a kernel: unboxed literals have no device representation. Use the \
+      "an OxCaml unboxed literal (`#true`, `#false`, `#()`) is not supported \
+       in a kernel: unboxed literals have no device representation. Use the \
        ordinary `true`, `false` or `()`."
   | Pexp_unboxed_field _ ->
       "an unboxed field access (`r.#f`) is not supported in a kernel: unboxed \
@@ -360,12 +360,12 @@ let pattern_refusal (d : pattern_desc) : string =
        Match `true`, `false` or `()` instead."
   | Ppat_unboxed_tuple _ ->
       "an unboxed tuple pattern (`#(p1, p2)`) is not supported in a kernel: \
-       unboxed tuples have no device representation. Match an ordinary tuple or \
-       bind the components separately."
+       unboxed tuples have no device representation. Match an ordinary tuple \
+       or bind the components separately."
   | Ppat_record_unboxed_product _ ->
       "an unboxed-product record pattern (`#{ ... }`) is not supported in a \
-       kernel: unboxed records have no device representation. Match an ordinary \
-       record type declared with [@@sarek.type] instead."
+       kernel: unboxed records have no device representation. Match an \
+       ordinary record type declared with [@@sarek.type] instead."
 
 (** Refusal text for a core_type the kernel subset does not accept. Reached from
     [Sarek_parse_helpers.parse_type]'s final arm, which until backlog-192

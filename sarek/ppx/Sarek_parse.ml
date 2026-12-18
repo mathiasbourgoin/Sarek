@@ -303,10 +303,8 @@ let rec parse_let_shared parse_expr (expr : expression) : Sarek_ast.expr_desc =
   (* Pattern: let name : type = size in body
      Note: when size is (), we treat it as no size specified *)
   | Some
-      ( Immutable,
-        Nonrecursive,
-        [{pvb_pat; pvb_expr = size_expr; _}],
-        body_expr ) -> (
+      (Immutable, Nonrecursive, [{pvb_pat; pvb_expr = size_expr; _}], body_expr)
+    -> (
       match Sarek_ppx_compat.pattern_view pvb_pat.ppat_desc with
       | PatConstraint (name_pat, Some elem_type) ->
           let name =
@@ -328,8 +326,8 @@ let rec parse_let_shared parse_expr (expr : expression) : Sarek_ast.expr_desc =
       | _ ->
           raise
             (Parse_error_exn
-               ("Expected 'let%shared (name : type) = size in body'",
-                expr.pexp_loc)))
+               ( "Expected 'let%shared (name : type) = size in body'",
+                 expr.pexp_loc )))
   | _ -> (
       (* Shorthand: name : type in body (no size; refused, #450) *)
       match Sarek_ppx_compat.constraint_parts expr.pexp_desc with
@@ -345,12 +343,13 @@ let rec parse_let_shared parse_expr (expr : expression) : Sarek_ast.expr_desc =
           | _ ->
               raise
                 (Parse_error_exn
-                   ("Expected identifier for shared array name", expr.pexp_loc)))
+                   ("Expected identifier for shared array name", expr.pexp_loc))
+          )
       | _ ->
           raise
             (Parse_error_exn
-               ("Expected 'let%shared (name : type) = size in body'",
-                expr.pexp_loc)))
+               ( "Expected 'let%shared (name : type) = size in body'",
+                 expr.pexp_loc )))
 
 (** Parse let%superstep: [let%superstep[@divergent] name = body in cont], the
     attribute optional. [@divergent] is accepted for source compatibility and
@@ -415,13 +414,12 @@ and parse_expression (expr : expression) : Sarek_ast.expr =
         | Some (_, None) ->
             raise
               (Parse_error_exn
-                 ( "a type annotation with no type (`(e : _)`) is not supported \
-                    in a kernel",
+                 ( "a type annotation with no type (`(e : _)`) is not \
+                    supported in a kernel",
                    expr.pexp_loc ))
         | None -> (
             match unlabeled_tuple_exprs ~loc:expr.pexp_loc expr.pexp_desc with
-            | Some es ->
-                Sarek_ast.ETuple (List.map parse_expression es)
+            | Some es -> Sarek_ast.ETuple (List.map parse_expression es)
             | None -> parse_expression_desc expr))
   in
   {Sarek_ast.e; Sarek_ast.expr_loc = loc}
@@ -680,7 +678,9 @@ and parse_expression_desc (expr : expression) : Sarek_ast.expr_desc =
         ({txt = "native"; _}, PStr [{pstr_desc = Pstr_eval (inner_expr, _); _}])
       -> (
         (* Parse tuple (gpu_fun, ocaml_expr) *)
-        match unlabeled_tuple_exprs ~loc:inner_expr.pexp_loc inner_expr.pexp_desc with
+        match
+          unlabeled_tuple_exprs ~loc:inner_expr.pexp_loc inner_expr.pexp_desc
+        with
         | Some [gpu; ocaml] -> Sarek_ast.ENative {gpu; ocaml}
         | _ ->
             raise
@@ -949,8 +949,8 @@ let check_payload_type_decl (td : type_declaration) : unit =
   | `Other, _ ->
       raise
         (Parse_error_exn
-           ( "an unboxed-product record type declaration \
-              (`type t = #{ ... }`) is not supported in a kernel.",
+           ( "an unboxed-product record type declaration (`type t = #{ ... }`) \
+              is not supported in a kernel.",
              loc ))) ;
   List.iter
     (fun (attr : attribute) ->
@@ -1282,11 +1282,12 @@ let parse_payload (payload : expression) : Sarek_ast.kernel =
         | Some (_, _, (_ :: _ :: _ as vbs), _) ->
             raise
               (Parse_error_exn
-                 ( "simultaneous bindings (`let a = ... and b = ... in`) are not \
-                    supported at the top of a kernel payload: the whole `let` used \
-                    to fall through as if it were the kernel function — not one of \
-                    the bindings was read — and failed later with the unrelated \
-                    \"Kernel must be a function\". Write them as separate `let`s.",
+                 ( "simultaneous bindings (`let a = ... and b = ... in`) are \
+                    not supported at the top of a kernel payload: the whole \
+                    `let` used to fall through as if it were the kernel \
+                    function — not one of the bindings was read — and failed \
+                    later with the unrelated \"Kernel must be a function\". \
+                    Write them as separate `let`s.",
                    (List.nth vbs 1).pvb_loc ))
         | Some _ | None -> (List.rev types_acc, List.rev mods_acc, e))
   in
