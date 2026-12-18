@@ -23,3 +23,12 @@
  (libraries sarek_ppx_lib alcotest)
  (instrumentation
   (backend bisect_ppx)))
+
+(test
+ (name test_oxcaml_labelled_tuple)
+ (package sarek)
+ (modules test_oxcaml_labelled_tuple)
+ (libraries sarek_ppx_lib alcotest)
+ (instrumentation
+  (backend bisect_ppx))
+ (enabled_if (= %{ocaml_version} 5.4.0+ox)))
