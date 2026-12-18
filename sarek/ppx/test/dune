@@ -31,4 +31,4 @@
  (libraries sarek_ppx_lib alcotest)
  (instrumentation
   (backend bisect_ppx))
- (enabled_if (= %{ocaml_version} 5.4.0+ox)))
+ (build_if (= %{ocaml_version} 5.4.0+ox)))
