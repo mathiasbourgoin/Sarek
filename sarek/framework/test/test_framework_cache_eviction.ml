@@ -99,16 +99,47 @@ let test_zero_is_unlimited () =
     ["a"; "b"; "c"] ;
   List.iter (check_present dir true) ["a"; "b"; "c"]
 
-(* A value that is not a whole number means the default, far above 2 MiB. *)
+(** An entry of [mb] MiB, last used 100 s ago. The file is sparse: it counts its
+    full size against the budget without using the disk. *)
+let sparse_entry dir name ~mb =
+  let fd =
+    Unix.openfile
+      (Filename.concat dir name)
+      [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL]
+      0o600
+  in
+  Unix.ftruncate fd (mb * kib * kib) ;
+  Unix.close fd ;
+  age dir name 100.0
+
+(* A value that is not a whole number means the default, 512 MiB: an older entry
+   stays at 511 MiB and is evicted at 513 MiB. *)
 let test_bad_value_is_default () =
   List.iter
     (fun max_mb ->
-      let dir = fresh_cache ~max_mb in
-      Framework_cache.put ~key:"a" ~data:(block 1024) ;
-      Framework_cache.put ~key:"b" ~data:(block 1024) ;
-      check_present dir true "a" ;
-      check_present dir true "b")
+      List.iter
+        (fun (mb, kept) ->
+          let dir = fresh_cache ~max_mb in
+          sparse_entry dir "old" ~mb ;
+          Framework_cache.put ~key:"new" ~data:"x" ;
+          check_present dir kept "old")
+        [(511, true); (513, false)])
     [""; "-1"; "1MB"; "0x1"; "1_0"]
+
+(* A whole number too large to count in bytes means no limit, whether or not it
+   still fits in an [int]. *)
+let test_huge_value_is_unlimited () =
+  List.iter
+    (fun max_mb ->
+      let dir = fresh_cache ~max_mb in
+      sparse_entry dir "old" ~mb:513 ;
+      Framework_cache.put ~key:"new" ~data:"x" ;
+      check_present dir true "old")
+    [
+      string_of_int ((max_int / (kib * kib)) + 1);
+      string_of_int max_int;
+      String.make 30 '9';
+    ]
 
 let test_stale_temp_removed () =
   let dir = fresh_cache ~max_mb:"1" in
@@ -152,6 +183,7 @@ let () =
           Alcotest.test_case "oversized entry" `Quick test_oversized_entry_kept;
           Alcotest.test_case "0 is unlimited" `Quick test_zero_is_unlimited;
           Alcotest.test_case "bad value" `Quick test_bad_value_is_default;
+          Alcotest.test_case "huge value" `Quick test_huge_value_is_unlimited;
         ] );
       ( "cleanup",
         [

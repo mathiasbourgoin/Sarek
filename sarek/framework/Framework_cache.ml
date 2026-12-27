@@ -461,19 +461,19 @@ let default_max_size_mb = 512
 let stale_temp_age = 3600.0
 
 (** The size budget in bytes, or [None] for no limit. [SAREK_DISK_CACHE_MAX_MB]
-    is a whole number of MiB, [0] for no limit; any other value means
+    is a whole number of MiB. [0], and a number too large to count in bytes,
+    mean no limit; a value that is not a whole number means
     {!default_max_size_mb}. Read on every store. *)
 let max_size_bytes () =
   let mib = 1024 * 1024 in
   let is_digit = function '0' .. '9' -> true | _ -> false in
-  let megabytes =
-    match Sys.getenv_opt "SAREK_DISK_CACHE_MAX_MB" with
-    | Some value when String.for_all is_digit value ->
-        Option.value (int_of_string_opt value) ~default:default_max_size_mb
-    | Some _ | None -> default_max_size_mb
-  in
-  if megabytes = 0 || megabytes > max_int / mib then None
-  else Some (megabytes * mib)
+  match Sys.getenv_opt "SAREK_DISK_CACHE_MAX_MB" with
+  | Some value when value <> "" && String.for_all is_digit value -> (
+      match int_of_string_opt value with
+      | Some megabytes when megabytes > 0 && megabytes <= max_int / mib ->
+          Some (megabytes * mib)
+      | Some _ | None -> None)
+  | Some _ | None -> Some (default_max_size_mb * mib)
 
 (** Remove [path]; [true] when it is gone, including when another process
     removed it first. *)
