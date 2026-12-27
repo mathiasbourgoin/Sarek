@@ -145,9 +145,10 @@ others cannot write to it, and validates entry keys. Open hardening points
 checked, a symlink in the cache is followed, and the directory is checked before entries are
 opened, not at the moment they are opened. On a machine shared with other users, either run with
 <code class="language-plaintext highlighter-rouge">SAREK_DISK_CACHE=0</code>, which reads and writes no cache file, or keep <code class="language-plaintext highlighter-rouge">XDG_CACHE_HOME</code> under a
-directory only you control. The cache is never emptied
-(<a href="https://github.com/mathiasbourgoin/Sarek/issues/586">#586</a>); delete the <code class="language-plaintext highlighter-rouge">spoc</code> directory to
-clear it. The key, its limits and the variables are in
+directory only you control. The cache is trimmed to a size budget when an entry is stored, not
+on a lookup, so a program that only hits the cache removes nothing. The entry just stored is
+kept even if it alone is larger than the budget. Delete the <code class="language-plaintext highlighter-rouge">spoc</code> directory to clear the cache.
+The key, its limits, the budget and the variables are in
 <a href="environment.html#compile-cache">Environment variables</a>.</p>
 
       </div>
