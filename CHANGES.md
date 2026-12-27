@@ -29,10 +29,12 @@ The sections below list the changes month by month.
 
 - The on-disk kernel cache is bounded (#586). After each store, `Framework_cache` removes the
   least recently used entries until the `spoc` directory's entries fit `SAREK_DISK_CACHE_MAX_MB`
-  (default 512 MiB, `0` for no limit), and removes temporary files older than one hour that a
-  killed process left behind. A cache hit refreshes the entry's modification time. An entry
-  removed by another process during a lookup is a miss, not an error. This applies to every
-  backend that uses the cache (Vulkan, OpenCL, HIP). Test:
+  (default 512 MiB; `0`, or a number too large to count in bytes, for no limit). The entry just
+  written is never removed, so one entry larger than the budget leaves the directory over it.
+  A store also removes temporary files older than one hour that a killed process left behind.
+  A cache hit refreshes the entry's modification time. An entry removed by another process
+  during a lookup is a miss, not an error. This applies to every backend that uses the cache
+  (Vulkan, OpenCL, HIP). Test:
   `sarek/framework/test/test_framework_cache_eviction.ml`.
 - PPX: `SAREK_CONVERGENCE_MAX_DEPTH` (a positive number, read at compile time, unset by default)
   limits how many nested helper calls the barrier-safety analysis unfolds, re-entries of a recursive
