@@ -8,6 +8,7 @@
  *
  * Provides a persistent on-disk cache for compiled kernels (SPIR-V, PTX, etc.)
  * to reduce startup time. Tracks statistics for monitoring cache effectiveness.
+ * The directory is kept under a size budget, least recently used entries first.
  ******************************************************************************)
 
 (** Enable debug logging via environment variable *)
@@ -345,20 +346,24 @@ let read_entry ~uid filename =
   | before -> (
       match entry_problem ~uid before with
       | Some problem -> Refused problem
-      | None ->
-          let fd =
+      | None -> (
+          match
             Unix.openfile
               filename
               [Unix.O_RDONLY; Unix.O_CLOEXEC; Unix.O_NONBLOCK]
               0
-          in
-          Fun.protect
-            ~finally:(fun () -> Unix.close fd)
-            (fun () ->
-              match opened_entry_problem ~uid ~before (Unix.fstat fd) with
-              | Some problem -> Refused problem
-              | None ->
-                  Found (In_channel.input_all (Unix.in_channel_of_descr fd))))
+          with
+          (* Another process may evict the entry between lstat and open. *)
+          | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Absent
+          | fd ->
+              Fun.protect
+                ~finally:(fun () -> Unix.close fd)
+                (fun () ->
+                  match opened_entry_problem ~uid ~before (Unix.fstat fd) with
+                  | Some problem -> Refused problem
+                  | None ->
+                      Found (In_channel.input_all (Unix.in_channel_of_descr fd)))
+          ))
 
 (** Retrieve cached data by key; [None] when absent, when the cache is disabled
     (see {!enabled}), when its directory is not trusted (see {!trusted_dir}) or
@@ -375,6 +380,9 @@ let get ~key =
         let filename = Filename.concat dir key in
         match read_entry ~uid:(Unix.getuid ()) filename with
         | Found data ->
+            (* Mark the entry as recently used, so that {!trim} removes it
+               after the ones nobody reads. Both times at 0.0 means "now". *)
+            (try Unix.utimes filename 0.0 0.0 with Unix.Unix_error _ -> ()) ;
             stats.hits <- stats.hits + 1 ;
             debugf "Cache hit: %s (%d bytes)" key (String.length data) ;
             Some data
@@ -391,6 +399,11 @@ let get ~key =
             warn_io "Cache read error for key %s: %s" key (Printexc.to_string e) ;
             None)
 
+(** Name of an in-flight temporary file: hidden, so no key can name it. *)
+let temp_prefix = ".entry"
+
+let temp_suffix = ".tmp"
+
 (** Create a new file in [dir] for an entry being written: exclusive creation
     ([O_EXCL] never follows a symlink and fails on an existing name), mode
     0o600, close-on-exec, random name (so concurrent writers never share one),
@@ -401,7 +414,11 @@ let create_temp_entry dir =
     let path =
       Filename.concat
         dir
-        (Printf.sprintf ".entry%06x.tmp" (Random.State.bits rng land 0xffffff))
+        (Printf.sprintf
+           "%s%06x%s"
+           temp_prefix
+           (Random.State.bits rng land 0xffffff)
+           temp_suffix)
     in
     match
       Unix.openfile
@@ -435,22 +452,108 @@ let write_atomically ~dir ~filename data =
     (try Sys.remove tmp with Sys_error _ -> ()) ;
     raise e
 
+(** Size budget of the cache directory when [SAREK_DISK_CACHE_MAX_MB] is unset,
+    in MiB. *)
+let default_max_size_mb = 512
+
+(** A temporary file older than this (seconds since its last write) was left
+    behind by a process killed between creating and renaming it. *)
+let stale_temp_age = 3600.0
+
+(** The size budget in bytes, or [None] for no limit. [SAREK_DISK_CACHE_MAX_MB]
+    is a whole number of MiB, [0] for no limit; any other value means
+    {!default_max_size_mb}. Read on every store. *)
+let max_size_bytes () =
+  let mib = 1024 * 1024 in
+  let is_digit = function '0' .. '9' -> true | _ -> false in
+  let megabytes =
+    match Sys.getenv_opt "SAREK_DISK_CACHE_MAX_MB" with
+    | Some value when String.for_all is_digit value ->
+        Option.value (int_of_string_opt value) ~default:default_max_size_mb
+    | Some _ | None -> default_max_size_mb
+  in
+  if megabytes = 0 || megabytes > max_int / mib then None
+  else Some (megabytes * mib)
+
+(** Remove [path]; [true] when it is gone, including when another process
+    removed it first. *)
+let remove_file path =
+  match Unix.unlink path with
+  | () -> true
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> true
+  | exception Unix.Unix_error _ -> false
+
+(** A regular file of [dir] that counts against the size budget. *)
+type cached_file = {name : string; size : int; last_used : float}
+
+(** Remove stale temporary files from a {!trusted_dir}, then remove entries,
+    least recently used first, until what is left fits {!max_size_bytes}. The
+    entry [keep] (the one just written) is never removed, even when it is larger
+    than the budget on its own. Only regular files owned by [uid] whose name is
+    a {!valid_key} or a temporary file name are looked at: anything else in the
+    directory is left alone. Never raises. Lists the whole directory, which is
+    cheap next to the compilation that precedes a store. *)
+let trim ~uid ~keep dir =
+  let now = Unix.gettimeofday () in
+  let scan entries name =
+    let path = Filename.concat dir name in
+    match Unix.lstat path with
+    | exception Unix.Unix_error _ -> entries
+    | {Unix.st_kind = Unix.S_REG; st_uid; st_size; st_mtime; _}
+      when st_uid = uid ->
+        if
+          String.starts_with ~prefix:temp_prefix name
+          && String.ends_with ~suffix:temp_suffix name
+        then begin
+          if now -. st_mtime > stale_temp_age then ignore (remove_file path) ;
+          entries
+        end
+        else if valid_key name then
+          {name; size = st_size; last_used = st_mtime} :: entries
+        else entries
+    | _ -> entries
+  in
+  let entries =
+    match Sys.readdir dir with
+    | names -> Array.fold_left scan [] names
+    | exception Sys_error _ -> []
+  in
+  match max_size_bytes () with
+  | None -> ()
+  | Some budget ->
+      let evict total entry =
+        if total <= budget || entry.name = keep then total
+        else if remove_file (Filename.concat dir entry.name) then begin
+          debugf "Cache evict: %s (%d bytes)" entry.name entry.size ;
+          total - entry.size
+        end
+        else total
+      in
+      let total = List.fold_left (fun sum e -> sum + e.size) 0 entries in
+      let oldest_first =
+        List.sort (fun a b -> Float.compare a.last_used b.last_used) entries
+      in
+      ignore (List.fold_left evict total oldest_first)
+
 (** Store data in cache with given key; see {!write_atomically} for what a
-    concurrent {!get} can observe. No-op when the cache is disabled (see
-    {!enabled}) or its directory is not trusted (see {!trusted_dir}). Raises
-    [Framework_error (Cache_error _)] for a key {!valid_key} refuses, whether or
-    not the cache is enabled; I/O errors are still only logged. *)
+    concurrent {!get} can observe. Then {!trim} the directory. No-op when the
+    cache is disabled (see {!enabled}) or its directory is not trusted (see
+    {!trusted_dir}). Raises [Framework_error (Cache_error _)] for a key
+    {!valid_key} refuses, whether or not the cache is enabled; I/O errors are
+    still only logged. *)
 let put ~key ~data =
   check_key ~operation:"put" key ;
   if not (enabled ()) then ()
   else
     match trusted_dir () with
     | None -> ()
-    | Some dir -> (
-        try
-          write_atomically ~dir ~filename:(Filename.concat dir key) data ;
-          stats.puts <- stats.puts + 1 ;
-          debugf "Cache put: %s (%d bytes)" key (String.length data)
-        with e ->
-          stats.errors <- stats.errors + 1 ;
-          warn_io "Cache write error for key %s: %s" key (Printexc.to_string e))
+    | Some dir ->
+        (try
+           write_atomically ~dir ~filename:(Filename.concat dir key) data ;
+           stats.puts <- stats.puts + 1 ;
+           debugf "Cache put: %s (%d bytes)" key (String.length data)
+         with e ->
+           stats.errors <- stats.errors + 1 ;
+           warn_io "Cache write error for key %s: %s" key (Printexc.to_string e)) ;
+        (* Also after a failed write: a full disk is when trimming helps. *)
+        trim ~uid:(Unix.getuid ()) ~keep:key dir

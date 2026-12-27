@@ -57,6 +57,14 @@
   (backend bisect_ppx)))
 
 (test
+ (name test_framework_cache_eviction)
+ (package sarek)
+ (modules test_framework_cache_eviction)
+ (libraries spoc_framework_registry alcotest unix)
+ (instrumentation
+  (backend bisect_ppx)))
+
+(test
  (name test_framework_cache_hardening)
  (package sarek)
  (modules test_framework_cache_hardening)

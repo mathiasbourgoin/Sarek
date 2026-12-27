@@ -83,7 +83,7 @@ others cannot write to it, and validates entry keys. Open hardening points
 checked, a symlink in the cache is followed, and the directory is checked before entries are
 opened, not at the moment they are opened. On a machine shared with other users, either run with
 `SAREK_DISK_CACHE=0`, which reads and writes no cache file, or keep `XDG_CACHE_HOME` under a
-directory only you control. The cache is never emptied
-([#586](https://github.com/mathiasbourgoin/Sarek/issues/586)); delete the `spoc` directory to
-clear it. The key, its limits and the variables are in
+directory only you control. The cache is trimmed to a size budget when an entry is stored, not
+on a lookup, so a program that only hits the cache removes nothing; delete the `spoc` directory
+to clear it. The key, its limits, the budget and the variables are in
 [Environment variables](environment.html#compile-cache).
