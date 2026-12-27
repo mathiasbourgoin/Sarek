@@ -171,6 +171,47 @@ let test_foreign_files_left_alone () =
     true
     ((Unix.lstat (Filename.concat dir "link")).Unix.st_kind = Unix.S_LNK)
 
+(* The next three tests change an entry between the scan and the eviction, as
+   another process can. The entries are stored with no budget and [evict] is
+   given one by hand: three 400 KiB entries against 1 MiB, "old" first. *)
+let scanned_entries () =
+  let dir = fresh_cache ~max_mb:"0" in
+  List.iter
+    (fun key -> Framework_cache.put ~key ~data:(block 400))
+    ["old"; "next"; "new"] ;
+  age dir "old" 200.0 ;
+  age dir "next" 100.0 ;
+  (dir, Framework_cache.scan ~uid:(Unix.getuid ()) dir)
+
+let evict_to_1mib dir entries =
+  Framework_cache.evict ~budget:(kib * kib) ~keep:"new" dir entries
+
+(* A hit entry stays and the next oldest goes instead. *)
+let test_hit_after_scan () =
+  let dir, entries = scanned_entries () in
+  Alcotest.(check bool) "hit" true (Framework_cache.get ~key:"old" <> None) ;
+  evict_to_1mib dir entries ;
+  check_present dir true "old" ;
+  check_present dir false "next" ;
+  check_present dir true "new"
+
+(* A replaced entry stays and counts at its new size, so nothing has to go. *)
+let test_replaced_after_scan () =
+  let dir, entries = scanned_entries () in
+  Framework_cache.write_atomically
+    ~dir
+    ~filename:(Filename.concat dir "old")
+    (block 10) ;
+  evict_to_1mib dir entries ;
+  List.iter (check_present dir true) ["old"; "next"; "new"]
+
+(* A removed entry no longer counts, so nothing else has to go. *)
+let test_removed_after_scan () =
+  let dir, entries = scanned_entries () in
+  Sys.remove (Filename.concat dir "old") ;
+  evict_to_1mib dir entries ;
+  List.iter (check_present dir true) ["next"; "new"]
+
 let () =
   Alcotest.run
     "Framework_cache eviction"
@@ -184,6 +225,12 @@ let () =
           Alcotest.test_case "0 is unlimited" `Quick test_zero_is_unlimited;
           Alcotest.test_case "bad value" `Quick test_bad_value_is_default;
           Alcotest.test_case "huge value" `Quick test_huge_value_is_unlimited;
+        ] );
+      ( "changed since the scan",
+        [
+          Alcotest.test_case "hit" `Quick test_hit_after_scan;
+          Alcotest.test_case "replaced" `Quick test_replaced_after_scan;
+          Alcotest.test_case "removed" `Quick test_removed_after_scan;
         ] );
       ( "cleanup",
         [

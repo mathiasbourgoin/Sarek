@@ -456,8 +456,11 @@ let write_atomically ~dir ~filename data =
     in MiB. *)
 let default_max_size_mb = 512
 
-(** A temporary file older than this (seconds since its last write) was left
-    behind by a process killed between creating and renaming it. *)
+(** A temporary file whose last write is older than this (seconds) is taken to
+    be left behind by a process killed between creating and renaming it. Age
+    cannot prove that: a writer stalled for longer (a suspended process) loses
+    the file too, and its {!put} then counts an error and stores nothing, so the
+    next {!get} of that key is a miss. *)
 let stale_temp_age = 3600.0
 
 (** The size budget in bytes, or [None] for no limit. [SAREK_DISK_CACHE_MAX_MB]
@@ -483,23 +486,27 @@ let remove_file path =
   | exception Unix.Unix_error (Unix.ENOENT, _, _) -> true
   | exception Unix.Unix_error _ -> false
 
-(** A regular file of [dir] that counts against the size budget. *)
-type cached_file = {name : string; size : int; last_used : float}
+(** A regular file of the cache directory that counts against the size budget,
+    as {!scan} saw it. *)
+type cached_file = {
+  name : string;
+  size : int;
+  last_used : float;  (** Modification time. *)
+  dev : int;
+  ino : int;
+}
 
-(** Remove stale temporary files from a {!trusted_dir}, then remove entries,
-    least recently used first, until what is left fits {!max_size_bytes}. The
-    entry [keep] (the one just written) is never removed, even when it is larger
-    than the budget on its own. Only regular files owned by [uid] whose name is
-    a {!valid_key} or a temporary file name are looked at: anything else in the
-    directory is left alone. Never raises. Lists the whole directory, which is
-    cheap next to the compilation that precedes a store. *)
-let trim ~uid ~keep dir =
+(** Remove stale temporary files from a {!trusted_dir} and list its entries.
+    Only regular files owned by [uid] whose name is a {!valid_key} or a
+    temporary file name are looked at: anything else in the directory is left
+    alone. Never raises. *)
+let scan ~uid dir =
   let now = Unix.gettimeofday () in
-  let scan entries name =
+  let visit entries name =
     let path = Filename.concat dir name in
     match Unix.lstat path with
     | exception Unix.Unix_error _ -> entries
-    | {Unix.st_kind = Unix.S_REG; st_uid; st_size; st_mtime; _}
+    | {Unix.st_kind = Unix.S_REG; st_uid; st_size; st_mtime; st_dev; st_ino; _}
       when st_uid = uid ->
         if
           String.starts_with ~prefix:temp_prefix name
@@ -509,31 +516,65 @@ let trim ~uid ~keep dir =
           entries
         end
         else if valid_key name then
-          {name; size = st_size; last_used = st_mtime} :: entries
+          {
+            name;
+            size = st_size;
+            last_used = st_mtime;
+            dev = st_dev;
+            ino = st_ino;
+          }
+          :: entries
         else entries
     | _ -> entries
   in
-  let entries =
-    match Sys.readdir dir with
-    | names -> Array.fold_left scan [] names
-    | exception Sys_error _ -> []
+  match Sys.readdir dir with
+  | names -> Array.fold_left visit [] names
+  | exception Sys_error _ -> []
+
+(** Remove [entry] from [dir] if the file under its name is still the one
+    {!scan} saw: same device, inode and modification time. Returns how many
+    bytes fewer that name now takes than [scan] counted: the size removed,
+    [entry.size] when another process removed it first, 0 when it was hit since
+    (or cannot be removed), and the difference in size when another file
+    replaced it. Another process can still change the file between this check
+    and the removal; closing that window needs a lock. *)
+let evict_entry dir entry =
+  let path = Filename.concat dir entry.name in
+  match Unix.lstat path with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> entry.size
+  | exception Unix.Unix_error _ -> 0
+  | st
+    when st.Unix.st_dev = entry.dev && st.Unix.st_ino = entry.ino
+         && st.Unix.st_mtime = entry.last_used ->
+      if remove_file path then begin
+        debugf "Cache evict: %s (%d bytes)" entry.name st.Unix.st_size ;
+        st.Unix.st_size
+      end
+      else 0
+  | st -> entry.size - st.Unix.st_size
+
+(** Remove [entries] of [dir], least recently used first, until what is left
+    fits [budget] bytes. The entry [keep] is never removed. *)
+let evict ~budget ~keep dir entries =
+  let step total entry =
+    if total <= budget || entry.name = keep then total
+    else total - evict_entry dir entry
   in
+  let total = List.fold_left (fun sum e -> sum + e.size) 0 entries in
+  let oldest_first =
+    List.sort (fun a b -> Float.compare a.last_used b.last_used) entries
+  in
+  ignore (List.fold_left step total oldest_first)
+
+(** {!scan} a {!trusted_dir}, then {!evict} down to {!max_size_bytes}. The entry
+    [keep] (the one just written) stays, even when it is larger than the budget
+    on its own. Never raises. Lists the whole directory, which is cheap next to
+    the compilation that precedes a store. *)
+let trim ~uid ~keep dir =
+  let entries = scan ~uid dir in
   match max_size_bytes () with
   | None -> ()
-  | Some budget ->
-      let evict total entry =
-        if total <= budget || entry.name = keep then total
-        else if remove_file (Filename.concat dir entry.name) then begin
-          debugf "Cache evict: %s (%d bytes)" entry.name entry.size ;
-          total - entry.size
-        end
-        else total
-      in
-      let total = List.fold_left (fun sum e -> sum + e.size) 0 entries in
-      let oldest_first =
-        List.sort (fun a b -> Float.compare a.last_used b.last_used) entries
-      in
-      ignore (List.fold_left evict total oldest_first)
+  | Some budget -> evict ~budget ~keep dir entries
 
 (** Store data in cache with given key; see {!write_atomically} for what a
     concurrent {!get} can observe. Then {!trim} the directory. No-op when the
