@@ -443,10 +443,11 @@ let register_sarek_module_item ~loc:_ item =
          Format.eprintf "Sarek PPX: register module const %s@." name) ;
   registered_mods := item :: !registered_mods
 
-(** Turn a [Sarek_parse.Parse_error_exn] into a located PPX diagnostic. Every
-    entry point that parses Sarek source ([%kernel], the [@sarek.module] impl
-    pass, the current-file scan) goes through this one conversion, so a refusal
-    is always reported with its message and location (issue #391). *)
+(** Turn a [Sarek_parse.Parse_error_exn] into a located PPX diagnostic. This is
+    the one conversion: the [%kernel] handler and the [@sarek.module] impl pass
+    call it, and the scan of the file being compiled re-raises the exception to
+    the former, so a refusal reaches the user with its own message and location
+    (issue #391). *)
 let raise_parse_error msg loc =
   Location.raise_errorf ~loc "Sarek parse error: %s" msg
 
@@ -487,11 +488,15 @@ let raise_parse_error msg loc =
     "the build succeeds".
 
     One exception to "never raises": with [~reraise_parse_errors:true] a
-    [Sarek_parse.Parse_error_exn] is re-raised instead of reported. That is for
-    scanning the file being compiled, where the [@sarek.module] declaration the
-    user just wrote is refused and swallowing it only moves the failure to an
-    unrelated "Unbound variable" at the use site (issue #391). The callers
-    scanning another file keep the default and never raise. *)
+    [Sarek_parse.Parse_error_exn], or an already-located [Location.Error] (the
+    refusals of a malformed [@sarek.module] binding: no variable name, a
+    pattern-matching function, a constant without a type annotation; or of a
+    [@@sarek.type] declaration [register_sarek_type_decl] rejects), is re-raised
+    instead of reported. That is for scanning the file being compiled, where the
+    [@sarek.module] declaration the user just wrote is refused and swallowing it
+    only moves the failure to an unrelated "Unbound variable" at the use site
+    (issue #391). The callers scanning another file keep the default and never
+    raise. *)
 let scan_file_for_sarek_types ?(reraise_parse_errors = false) path :
     string option =
   try
@@ -598,7 +603,9 @@ let scan_file_for_sarek_types ?(reraise_parse_errors = false) path :
       st ;
     None
   with
-  | Sarek_parse.Parse_error_exn _ as e when reraise_parse_errors -> raise e
+  | (Sarek_parse.Parse_error_exn _ | Location.Error _) as e
+    when reraise_parse_errors ->
+      raise e
   | e ->
       let msg =
         Printf.sprintf
@@ -1887,10 +1894,11 @@ let expand_kernel ~ctxt payload : expression =
        runs AFTER extensions are expanded, so we need to scan now. *)
     let current_file = loc.loc_start.pos_fname in
     (* A scan failure is reported via eprintf as a side effect, so its return
-       value is not needed here. A Sarek parse refusal in the current file is
-       the exception: it is re-raised and converted to a located error by the
-       handler below, instead of surfacing later as an unrelated unbound
-       variable (issue #391). *)
+       value is not needed here. A refusal of a declaration in the current file
+       (Parse_error_exn, or an already-located Location.Error) is the
+       exception: it is re-raised to the handler below, which reports it at its
+       own location, instead of surfacing later as an unrelated unbound variable
+       (issue #391). *)
     if Sys.file_exists current_file then
       ignore
         (scan_file_for_sarek_types ~reraise_parse_errors:true current_file
@@ -2367,68 +2375,71 @@ let kernel_real64_extension =
     so they become available to kernels in other compilation units. *)
 let process_structure_for_module_items (str : structure) : structure =
   let process_vb ~is_rec vb =
-    let has_attr name a = String.equal a.attr_name.txt name in
-    let is_private =
-      List.exists (has_attr "sarek.module_private") vb.pvb_attributes
-    in
-    if List.exists (has_attr "sarek.module") vb.pvb_attributes || is_private
-    then (
-      let loc = vb.pvb_loc in
-      let name =
-        match Sarek_parse.extract_name_from_pattern vb.pvb_pat with
-        | Some n -> n
-        | None ->
-            Location.raise_errorf
-              ~loc:vb.pvb_pat.ppat_loc
-              "Expected variable name"
+    try
+      let has_attr name a = String.equal a.attr_name.txt name in
+      let is_private =
+        List.exists (has_attr "sarek.module_private") vb.pvb_attributes
       in
-      let ty = Sarek_parse.extract_type_from_pattern vb.pvb_pat in
-      let item =
-        match Sarek_parse.collect_fun_params vb.pvb_expr with
-        | params, Some (Fun_body body_expr) when params <> [] ->
-            let params =
-              List.map
-                (fun p ->
-                  Sarek_parse.extract_param_from_pattern
-                    (Sarek_parse.pattern_of_param p))
-                params
-            in
-            let body = Sarek_parse.parse_expression body_expr in
-            Sarek_ast.MFun (name, is_rec, params, body)
-        | _, Some (Fun_cases _) ->
-            Location.raise_errorf
-              ~loc:vb.pvb_expr.pexp_loc
-              "Pattern-matching functions are not supported for [@sarek.module]"
-        | _ ->
-            let value = Sarek_parse.parse_expression vb.pvb_expr in
-            let ty =
-              match ty with
-              | Some t -> t
-              | None ->
-                  Location.raise_errorf
-                    ~loc:vb.pvb_pat.ppat_loc
-                    "[@sarek.module] constants require a type annotation"
-            in
-            Sarek_ast.MConst (name, ty, value)
-      in
-      (* Register locally for this compilation unit *)
-      register_sarek_module_item ~loc item ;
-      (* For non-private items, generate registration code for cross-module use *)
-      if is_private then None
-      else
-        let module_name = module_name_of_loc loc in
-        let name_str = Ast_builder.Default.estring ~loc name in
-        let module_name_str = Ast_builder.Default.estring ~loc module_name in
-        let item_expr = Sarek_quote.quote_sarek_module_item ~loc item in
-        Some
-          [%stri
-            let () =
-              Sarek_ppx_registry.register_module_item
-                (Sarek_ppx_registry.make_module_item_info
-                   ~name:[%e name_str]
-                   ~module_name:[%e module_name_str]
-                   ~item:[%e item_expr])])
-    else None
+      if List.exists (has_attr "sarek.module") vb.pvb_attributes || is_private
+      then (
+        let loc = vb.pvb_loc in
+        let name =
+          match Sarek_parse.extract_name_from_pattern vb.pvb_pat with
+          | Some n -> n
+          | None ->
+              Location.raise_errorf
+                ~loc:vb.pvb_pat.ppat_loc
+                "Expected variable name"
+        in
+        let ty = Sarek_parse.extract_type_from_pattern vb.pvb_pat in
+        let item =
+          match Sarek_parse.collect_fun_params vb.pvb_expr with
+          | params, Some (Fun_body body_expr) when params <> [] ->
+              let params =
+                List.map
+                  (fun p ->
+                    Sarek_parse.extract_param_from_pattern
+                      (Sarek_parse.pattern_of_param p))
+                  params
+              in
+              let body = Sarek_parse.parse_expression body_expr in
+              Sarek_ast.MFun (name, is_rec, params, body)
+          | _, Some (Fun_cases _) ->
+              Location.raise_errorf
+                ~loc:vb.pvb_expr.pexp_loc
+                "Pattern-matching functions are not supported for \
+                 [@sarek.module]"
+          | _ ->
+              let value = Sarek_parse.parse_expression vb.pvb_expr in
+              let ty =
+                match ty with
+                | Some t -> t
+                | None ->
+                    Location.raise_errorf
+                      ~loc:vb.pvb_pat.ppat_loc
+                      "[@sarek.module] constants require a type annotation"
+              in
+              Sarek_ast.MConst (name, ty, value)
+        in
+        (* Register locally for this compilation unit *)
+        register_sarek_module_item ~loc item ;
+        (* For non-private items, generate registration code for cross-module use *)
+        if is_private then None
+        else
+          let module_name = module_name_of_loc loc in
+          let name_str = Ast_builder.Default.estring ~loc name in
+          let module_name_str = Ast_builder.Default.estring ~loc module_name in
+          let item_expr = Sarek_quote.quote_sarek_module_item ~loc item in
+          Some
+            [%stri
+              let () =
+                Sarek_ppx_registry.register_module_item
+                  (Sarek_ppx_registry.make_module_item_info
+                     ~name:[%e name_str]
+                     ~module_name:[%e module_name_str]
+                     ~item:[%e item_expr])])
+      else None
+    with Sarek_parse.Parse_error_exn (msg, ploc) -> raise_parse_error msg ploc
   in
   let extra_items =
     List.filter_map
@@ -2436,11 +2447,6 @@ let process_structure_for_module_items (str : structure) : structure =
         match item.pstr_desc with
         | Pstr_value (rf, vbs) ->
             let is_rec = rf = Recursive in
-            let process_vb ~is_rec vb =
-              try process_vb ~is_rec vb
-              with Sarek_parse.Parse_error_exn (msg, ploc) ->
-                raise_parse_error msg ploc
-            in
             let registrations = List.filter_map (process_vb ~is_rec) vbs in
             if registrations = [] then None else Some registrations
         | _ -> None)

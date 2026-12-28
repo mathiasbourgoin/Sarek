@@ -113,6 +113,10 @@
 ; - test_module_parse_error_no_kernel: the same located error from the
 ;   [@sarek.module] impl pass of a file with no kernel, NOT "Fatal error:
 ;   exception" (issue #391)
+; - test_module_cases_same_file: "Pattern-matching functions are not supported
+;   for [@sarek.module]", located, NOT "Unbound variable: pick" (issue #391)
+; - test_module_untyped_const_same_file: "[@sarek.module] constants require a
+;   type annotation", located, NOT "Unbound variable: three" (issue #391)
 ; - test_inline_type_field_store: "cannot assign to field ... of a record type
 ;   declared inside the kernel" + "register it with [@@sarek.type]"
 ; - test_record_update: "functional record update" (backlog-192)
@@ -528,7 +532,10 @@
 ; [%kernel] expander converted Parse_error_exn to a located error; the other two
 ; routes did not. Same file as the kernel: the current-file scan swallowed it and
 ; the build failed on "Unbound variable". No kernel in the file: the impl pass
-; let the exception escape as an unlocated "Fatal error".
+; let the exception escape as an unlocated "Fatal error". The current-file scan
+; also refuses with a located Location.raise_errorf (a pattern-matching
+; function, an untyped constant): the two same-file cases below keep that error
+; from being swallowed too.
 
 (library
  (name neg_test_module_parse_error_same_file)
@@ -544,6 +551,28 @@
 (library
  (name neg_test_module_parse_error_no_kernel)
  (modules test_module_parse_error_no_kernel)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_module_cases_same_file)
+ (modules test_module_cases_same_file)
+ (libraries sarek sarek.stdlib sarek.ppx.lib)
+ (preprocess
+  (pps sarek_ppx))
+ (flags
+  (:standard -w -33))
+ (enabled_if
+  (= %{profile} "negative")))
+
+(library
+ (name neg_test_module_untyped_const_same_file)
+ (modules test_module_untyped_const_same_file)
  (libraries sarek sarek.stdlib sarek.ppx.lib)
  (preprocess
   (pps sarek_ppx))
