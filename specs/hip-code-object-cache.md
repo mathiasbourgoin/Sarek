@@ -10,6 +10,7 @@ A HIP kernel compiled by hiprtc in one process is loaded from disk by later proc
 - **Miss:** hiprtc runs as before; once the object has loaded and its kernel resolved, it is stored, sealed with its MD5 (`Hip_disk_cache.seal`).
 - **Bad entry:** an entry that fails the seal, fails to load (another ISA, garbage) or has no such kernel is replaced: one compilation, then the entry is overwritten. A module whose kernel cannot be resolved is unloaded first.
 - **Compile error:** propagates as without the cache; nothing is written.
+- **Eviction:** each store trims the cache directory to `SAREK_DISK_CACHE_MAX_MB` (512 MiB by default, `0` for no limit), removing the least recently used entries first; the entry just written is kept.
 - **Off:** `SAREK_DISK_CACHE=0` (checked before any identity work), an untrusted cache directory (`Framework_cache.trusted_dir`), or an identity that cannot be read.
 - **Bypass** (`Hip_cache_bypass.bypass_reason`), neither read nor write the cache; the first reason is logged under `SAREK_DEBUG=device`:
   - a caller option, or a word of `HIPRTC_COMPILE_OPTIONS_APPEND` / `HIPRTC_LINK_OPTIONS_APPEND` / `RC_DEBUG_OPTIONS`, outside `safe_option`: `-D`, `-U`, `-O<alnum>`, `-std=<alnum,+>`, `-W<name>[=value]` (no comma), `-w`, `-g<name>`, and `-f`/`-m` flags whose lowercase name holds none of the file words (`profile`, `list`, `file`, `module`, `bitcode`, `embed`, `dir`, `path`, `sanitize`, `plugin`, `pass`, `include`, `sysroot`, `config`, `prefix-map`, `ms-`) and whose value has no `/` or `.`;
@@ -37,7 +38,6 @@ The device ordinal is not keyed (enumeration order is not stable). There is no `
 
 - A ROCm component changed without changing the versions or the size and mtime of libhiprtc and libamd_comgr (device libraries, HIP headers, `libhiprtc-builtins`, a rebuilt comgr restored with the same date and size, GPU firmware) leaves old entries in use. Delete `$XDG_CACHE_HOME/spoc` (running with `SAREK_DISK_CACHE=0` only skips the cache; the old entries stay and are used again once it is back on).
 - An object the driver accepts but that computes differently is not detected.
-- Entries are never evicted.
 
 ## Tests
 
@@ -46,4 +46,4 @@ The device ordinal is not keyed (enumeration order is not stable). There is no `
 
 ## Follow-ups
 
-A CUDA/NVRTC equivalent (#585); bounding the cache size and removing orphaned temporary files, all backends (#586); hardening the cache directory: parent directory, symlinks, check-then-use races, `Unix_error` escaping (#587).
+A CUDA/NVRTC equivalent (#585).

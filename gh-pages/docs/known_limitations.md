@@ -77,14 +77,14 @@ each backend is tested is in the [backend matrix](backends.html#how-each-backend
 
 OpenCL, HIP and Vulkan keep compiled kernels under `$XDG_CACHE_HOME/spoc` (or `~/.cache/spoc`).
 OpenCL and HIP entries are native code that the driver loads, so the directory is a trust
-boundary. Sarek creates it with mode 0700, uses it only if the current user owns it and group and
-others cannot write to it, and validates entry keys. Open hardening points
-([#587](https://github.com/mathiasbourgoin/Sarek/issues/587)): the parent directory is not
-checked, a symlink in the cache is followed, and the directory is checked before entries are
-opened, not at the moment they are opened. On a machine shared with other users, either run with
-`SAREK_DISK_CACHE=0`, which reads and writes no cache file, or keep `XDG_CACHE_HOME` under a
-directory only you control. The cache is trimmed to a size budget when an entry is stored, not
-on a lookup, so a program that only hits the cache removes nothing. The entry just stored is
-kept even if it alone is larger than the budget. Delete the `spoc` directory to clear the cache.
-The key, its limits, the budget and the variables are in
+boundary. Sarek creates it with mode 0700 and validates entry keys. It uses the directory only if
+it is a real directory (not a symlink) owned by the current user and not writable by group or
+others, and its parent is owned by the current user or root and is not writable by group or others
+(unless sticky). A symlinked parent is followed, and the directory it points to is checked. An
+entry is read only if it is a regular file owned by the current user and not writable by group or
+others, checked again on the opened file. When a check fails, Sarek warns once and compiles
+without the cache. `SAREK_DISK_CACHE=0` reads and writes no cache file. The cache is trimmed to a
+size budget when an entry is stored, not on a lookup, so a program that only hits the cache removes
+nothing. The entry just stored is kept even if it alone is larger than the budget. Delete the
+`spoc` directory to clear the cache. The key, its limits, the budget and the variables are in
 [Environment variables](environment.html#compile-cache).
