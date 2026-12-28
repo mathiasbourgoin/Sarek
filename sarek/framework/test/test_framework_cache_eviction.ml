@@ -27,6 +27,8 @@ let fresh_cache ~max_mb =
   Unix.mkdir root 0o700 ;
   at_exit (fun () -> try delete_tree root with Unix.Unix_error _ -> ()) ;
   Unix.putenv "XDG_CACHE_HOME" root ;
+  (* The caller's [SAREK_DISK_CACHE=0] would turn every store off. *)
+  Unix.putenv "SAREK_DISK_CACHE" "" ;
   Unix.putenv "SAREK_DISK_CACHE_MAX_MB" max_mb ;
   Framework_cache.get_cache_dir ()
 
@@ -122,7 +124,10 @@ let test_bad_value_is_default () =
           let dir = fresh_cache ~max_mb in
           sparse_entry dir "old" ~mb ;
           Framework_cache.put ~key:"new" ~data:"x" ;
-          check_present dir kept "old")
+          check_present dir kept "old" ;
+          (* Do not keep every large file until exit: without sparse files
+             they would add up to gigabytes. *)
+          delete_tree (Filename.dirname dir))
         [(511, true); (513, false)])
     [""; "-1"; "1MB"; "0x1"; "1_0"]
 
@@ -134,7 +139,8 @@ let test_huge_value_is_unlimited () =
       let dir = fresh_cache ~max_mb in
       sparse_entry dir "old" ~mb:513 ;
       Framework_cache.put ~key:"new" ~data:"x" ;
-      check_present dir true "old")
+      check_present dir true "old" ;
+      delete_tree (Filename.dirname dir))
     [
       string_of_int ((max_int / (kib * kib)) + 1);
       string_of_int max_int;
@@ -169,7 +175,15 @@ let test_foreign_files_left_alone () =
   Alcotest.(check bool)
     "link"
     true
-    ((Unix.lstat (Filename.concat dir "link")).Unix.st_kind = Unix.S_LNK)
+    ((Unix.lstat (Filename.concat dir "link")).Unix.st_kind = Unix.S_LNK) ;
+  (* The eviction rechecks each entry, so a [scan] that followed the link would
+     still leave it in place: check what [scan] lists. *)
+  Alcotest.(check (list string))
+    "scanned"
+    ["k"]
+    (List.map
+       (fun (e : Framework_cache.cached_file) -> e.name)
+       (Framework_cache.scan ~uid:(Unix.getuid ()) dir))
 
 (* The next three tests change an entry between the scan and the eviction, as
    another process can. The entries are stored with no budget and [evict] is
