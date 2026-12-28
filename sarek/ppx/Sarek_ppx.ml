@@ -443,6 +443,13 @@ let register_sarek_module_item ~loc:_ item =
          Format.eprintf "Sarek PPX: register module const %s@." name) ;
   registered_mods := item :: !registered_mods
 
+(** Turn a [Sarek_parse.Parse_error_exn] into a located PPX diagnostic. Every
+    entry point that parses Sarek source ([%kernel], the [@sarek.module] impl
+    pass, the current-file scan) goes through this one conversion, so a refusal
+    is always reported with its message and location (issue #391). *)
+let raise_parse_error msg loc =
+  Location.raise_errorf ~loc "Sarek parse error: %s" msg
+
 (** Scan a single .ml file for [@@sarek.type] and [@sarek.module] declarations
     and register them as a side effect (see [register_sarek_type_decl],
     [register_sarek_module_item]).
@@ -477,8 +484,16 @@ let register_sarek_module_item ~loc:_ item =
     lint-error-to-attribute conversion) and has the same fatality problem. Plain
     stderr output has no interaction with the warning/error machinery, so it is
     the only one of the three ranked options that is testable while satisfying
-    "the build succeeds". *)
-let scan_file_for_sarek_types path : string option =
+    "the build succeeds".
+
+    One exception to "never raises": with [~reraise_parse_errors:true] a
+    [Sarek_parse.Parse_error_exn] is re-raised instead of reported. That is for
+    scanning the file being compiled, where the [@sarek.module] declaration the
+    user just wrote is refused and swallowing it only moves the failure to an
+    unrelated "Unbound variable" at the use site (issue #391). The callers
+    scanning another file keep the default and never raise. *)
+let scan_file_for_sarek_types ?(reraise_parse_errors = false) path :
+    string option =
   try
     let ic = open_in path in
     (* close_in must run whether or not Parse.implementation raises: this
@@ -582,16 +597,18 @@ let scan_file_for_sarek_types path : string option =
         | _ -> ())
       st ;
     None
-  with e ->
-    let msg =
-      Printf.sprintf
-        "Sarek PPX: scanning %s for [@sarek.*] declarations failed (%s); \
-         skipping this file's Sarek registrations."
-        path
-        (Printexc.to_string e)
-    in
-    Printf.eprintf "%s\n%!" msg ;
-    Some msg
+  with
+  | Sarek_parse.Parse_error_exn _ as e when reraise_parse_errors -> raise e
+  | e ->
+      let msg =
+        Printf.sprintf
+          "Sarek PPX: scanning %s for [@sarek.*] declarations failed (%s); \
+           skipping this file's Sarek registrations."
+          path
+          (Printexc.to_string e)
+      in
+      Printf.eprintf "%s\n%!" msg ;
+      Some msg
 
 (** Scan a directory for .ml files with Sarek declarations, or scan a single
     file. Not currently invoked (dead code, pre-existing - flagged, not removed:
@@ -1869,11 +1886,15 @@ let expand_kernel ~ctxt payload : expression =
        This is needed because the impl pass (process_structure_for_module_items)
        runs AFTER extensions are expanded, so we need to scan now. *)
     let current_file = loc.loc_start.pos_fname in
-    (* scan_file_for_sarek_types never raises (see its doc comment); a scan
-       failure is reported via eprintf as a side effect, so its return value
-       is not needed here. *)
+    (* A scan failure is reported via eprintf as a side effect, so its return
+       value is not needed here. A Sarek parse refusal in the current file is
+       the exception: it is re-raised and converted to a located error by the
+       handler below, instead of surfacing later as an unrelated unbound
+       variable (issue #391). *)
     if Sys.file_exists current_file then
-      ignore (scan_file_for_sarek_types current_file : string option) ;
+      ignore
+        (scan_file_for_sarek_types ~reraise_parse_errors:true current_file
+          : string option) ;
     (* Types and module items registered in the current compilation unit.
        Registration conses, so the refs hold items in REVERSE declaration
        order; restore file order here - module items are typed sequentially
@@ -2059,8 +2080,7 @@ let expand_kernel ~ctxt payload : expression =
                  (t1 -. t0)) ;
             result)
   with
-  | Sarek_parse.Parse_error_exn (msg, ploc) ->
-      Location.raise_errorf ~loc:ploc "Sarek parse error: %s" msg
+  | Sarek_parse.Parse_error_exn (msg, ploc) -> raise_parse_error msg ploc
   | Sarek_error.Sarek_error e ->
       let eloc = Sarek_ast.loc_to_ppxlib (Sarek_error.error_loc e) in
       Location.raise_errorf ~loc:eloc "%a" Sarek_error.pp_error e
@@ -2416,6 +2436,11 @@ let process_structure_for_module_items (str : structure) : structure =
         match item.pstr_desc with
         | Pstr_value (rf, vbs) ->
             let is_rec = rf = Recursive in
+            let process_vb ~is_rec vb =
+              try process_vb ~is_rec vb
+              with Sarek_parse.Parse_error_exn (msg, ploc) ->
+                raise_parse_error msg ploc
+            in
             let registrations = List.filter_map (process_vb ~is_rec) vbs in
             if registrations = [] then None else Some registrations
         | _ -> None)
