@@ -82,9 +82,12 @@ it is a real directory (not a symlink) owned by the current user and not writabl
 others, and its parent is owned by the current user or root and is not writable by group or others
 (unless sticky). A symlinked parent is followed, and the directory it points to is checked. An
 entry is read only if it is a regular file owned by the current user and not writable by group or
-others, checked again on the opened file. When a check fails, Sarek warns once and compiles
-without the cache. `SAREK_DISK_CACHE=0` reads and writes no cache file. The cache is trimmed to a
-size budget when an entry is stored, not on a lookup, so a program that only hits the cache removes
-nothing. The entry just stored is kept even if it alone is larger than the budget. Delete the
-`spoc` directory to clear the cache. The key, its limits, the budget and the variables are in
-[Environment variables](environment.html#compile-cache).
+others, checked again on the opened file. A refused cache entry warns once, is compiled again, and
+is rewritten on the next store. On shared machines, put `XDG_CACHE_HOME` under a path only you
+control, including any symlinked parent folders, or set `SAREK_DISK_CACHE=0`. Eviction rechecks
+entries before unlinking, but another process can still change a file between the recheck and
+unlink; this race can cost at most one recompile. `SAREK_DISK_CACHE=0` reads and writes no cache
+file. The cache is trimmed to a size budget when an entry is stored, not on a lookup, so a program
+that only hits the cache removes nothing. The entry just stored is kept even if it alone is larger
+than the budget. Delete the `spoc` directory to clear the cache. The key, its limits, the budget and
+the variables are in [Environment variables](environment.html#compile-cache).
