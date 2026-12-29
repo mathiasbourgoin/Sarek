@@ -139,17 +139,20 @@ available” when no backend exposes any device, CPU backends included.</li>
 
 <p>OpenCL, HIP and Vulkan keep compiled kernels under <code class="language-plaintext highlighter-rouge">$XDG_CACHE_HOME/spoc</code> (or <code class="language-plaintext highlighter-rouge">~/.cache/spoc</code>).
 OpenCL and HIP entries are native code that the driver loads, so the directory is a trust
-boundary. Sarek creates it with mode 0700, uses it only if the current user owns it and group and
-others cannot write to it, and validates entry keys. Open hardening points
-(<a href="https://github.com/mathiasbourgoin/Sarek/issues/587">#587</a>): the parent directory is not
-checked, a symlink in the cache is followed, and the directory is checked before entries are
-opened, not at the moment they are opened. On a machine shared with other users, either run with
-<code class="language-plaintext highlighter-rouge">SAREK_DISK_CACHE=0</code>, which reads and writes no cache file, or keep <code class="language-plaintext highlighter-rouge">XDG_CACHE_HOME</code> under a
-directory only you control. The cache is trimmed to a size budget when an entry is stored, not
-on a lookup, so a program that only hits the cache removes nothing. The entry just stored is
-kept even if it alone is larger than the budget. Delete the <code class="language-plaintext highlighter-rouge">spoc</code> directory to clear the cache.
-The key, its limits, the budget and the variables are in
-<a href="environment.html#compile-cache">Environment variables</a>.</p>
+boundary. Sarek creates it with mode 0700 and validates entry keys. It uses the directory only if
+it is a real directory (not a symlink) owned by the current user and not writable by group or
+others, and its parent is owned by the current user or root and is not writable by group or others
+(unless sticky). A symlinked parent is followed, and the directory it points to is checked. An
+entry is read only if it is a regular file owned by the current user and not writable by group or
+others, checked again on the opened file. A refused cache entry warns once, is compiled again, and
+is rewritten on the next store. On shared machines, put <code class="language-plaintext highlighter-rouge">XDG_CACHE_HOME</code> under a path only you
+control, including any symlinked parent folders, or set <code class="language-plaintext highlighter-rouge">SAREK_DISK_CACHE=0</code>. Eviction rechecks
+entries before unlinking, but another process can still change a file between the recheck and
+unlink; this race can cost at most one recompile. <code class="language-plaintext highlighter-rouge">SAREK_DISK_CACHE=0</code> reads and writes no cache
+file. The cache is trimmed to a size budget when an entry is stored, not on a lookup, so a program
+that only hits the cache removes nothing. The entry just stored is kept even if it alone is larger
+than the budget. Delete the <code class="language-plaintext highlighter-rouge">spoc</code> directory to clear the cache. The key, its limits, the budget and
+the variables are in <a href="environment.html#compile-cache">Environment variables</a>.</p>
 
       </div>
     </main>
