@@ -166,8 +166,7 @@ let test_foreign_files_left_alone () =
   write_file (Filename.concat dir "not a key") (block 2048) ;
   let sub = Filename.concat dir "subdir" in
   Unix.mkdir sub 0o700 ;
-  let target = Filename.concat dir "not a key" in
-  Unix.symlink target (Filename.concat dir "link") ;
+  Unix.symlink "not a key" (Filename.concat dir "link") ;
   age dir ".hidden" 1000000.0 ;
   age dir "not a key" 1000000.0 ;
   Framework_cache.put ~key:"k" ~data:(block 2048) ;
